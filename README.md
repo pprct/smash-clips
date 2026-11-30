@@ -49,8 +49,12 @@ browser, pick In/Out, choose which video and audio to include, and get a share l
 smash-clips/
 ├── docker-compose.yml        app + Caddy
 ├── Caddyfile                 HTTPS front door
-├── .env.example              server settings → copy to .env on the droplet
-├── .github/workflows/deploy.yml   push to main = deploy
+├── .env.example              server settings (becomes /opt/smash-clips/.env on the droplet)
+├── deploy/
+│   ├── cloud-init.sh         first-boot script given to the droplet
+│   ├── install.sh            one-time setup: swap, Docker, .env, auto-update timer
+│   ├── update.sh             every 2 min: pull from GitHub, rebuild if changed
+│   └── smash-clips-update.{service,timer}
 ├── server/
 │   ├── Dockerfile            Python 3.12 + ffmpeg
 │   ├── requirements.txt
@@ -112,47 +116,51 @@ plays all audio mixed; only the checked tracks go in the clip.
 
 | Piece | Recommendation | Approx. cost |
 |---|---|---|
-| Server | DigitalOcean Droplet, Basic **2 vCPU / 4 GB**, Ubuntu, same region as storage | ~$24/mo |
+| Server | DigitalOcean Droplet, Basic **1 vCPU / 1 GB** (`s-1vcpu-1gb`), NYC3, plus 2 GB swap | $6/mo |
 | Storage | **DO Spaces** in the same region (one bill, low latency for clipping) | $5/mo incl. 250 GB + 1 TB transfer, then ~$0.02/GB |
 | Alternative | **Cloudflare R2**: no download fees, ~$0.015/GB-month | cheaper once you store over ~1 TB |
-| Domain | any registrar, or free `<ip-with-dashes>.sslip.io` | ~$10/yr or free |
+| Domain | free `<ip-with-dashes>.sslip.io` (a public service that turns an IP into a name, so HTTPS works), or your own | free / ~$10/yr |
 
 Storage is what grows. 1080p60 at ~20 Mbps is ~9 GB/hour plus ~1–2 GB/hour of webcam, so
 weekly 3-hour sessions add ~130 GB/month. Switching between Spaces and R2 is only a change of
 the `S3_*` settings. The code is the same.
 
-A 2-vCPU droplet encodes a 1080p60 clip with overlay at around real time (a 30 s clip takes
-~30 s). Clips queue one at a time (`MAX_PARALLEL_CLIPS`). Upgrade the droplet if that's too slow.
+The $6 droplet is idle most of the time (videos stream straight from storage). Making a clip is
+the only heavy work: on 1 vCPU, expect very roughly 1–2 minutes for a 30 s 1080p60 clip with the
+overlay. Clips queue one at a time (`MAX_PARALLEL_CLIPS`). If that's too slow, set
+`CLIP_PRESET=superfast` or resize the droplet's CPU/RAM (about a minute, and reversible).
 
 ## Deploying
 
-### Storage
-1. Create a Space (or R2 bucket), **private**, e.g. `smash-clips`, in the same region as the droplet.
-2. Create two access keys limited to that bucket: one for your PC, one for the server.
+### How deploys work
+The droplet updates itself: every 2 minutes it checks GitHub, and if `main` has a new commit
+(or `.env` was edited, or the site isn't running) it rebuilds and restarts. **Push to `main` =
+live within ~2 minutes.** No SSH keys or GitHub secrets needed (the repo is public; all secrets
+live only in the droplet's `.env`). See what it did: `journalctl -u smash-clips-update -n 50`.
 
-### Droplet (one time)
-1. Create an Ubuntu 24.04 droplet and add your SSH key. Point your domain's A record at its IP.
-2. SSH in and install Docker:
-   ```bash
-   curl -fsSL https://get.docker.com | sh
-   ```
-3. Give the droplet read access to the GitHub repo: generate a key with `ssh-keygen -t ed25519`,
-   add the `.pub` as a **read-only deploy key** in the repo's settings, then:
-   ```bash
-   git clone git@github.com:<you>/smash-clips.git /opt/smash-clips
-   ```
-4. Create `/opt/smash-clips/.env` from `.env.example` (domain, password, `SECRET_KEY` from
-   `openssl rand -hex 32`, storage keys), then start it:
-   ```bash
-   cd /opt/smash-clips && docker compose up -d --build
-   ```
-5. Firewall: allow only 22, 80, 443 (DO Cloud Firewall, or `ufw allow 22,80,443/tcp`).
+### Storage (Spaces)
+1. In DigitalOcean: **Spaces Object Storage → Create**, region **NYC3**, a unique bucket name,
+   CDN off, **restrict file listing** (private).
+2. **Spaces Object Storage → Access Keys**: create two keys limited to that bucket, Read/Write:
+   one for the server, one for your PC (`uploader/uploader.env`).
 
-### Automatic deploys from GitHub
-`.github/workflows/deploy.yml` runs on every push to `main`: it SSHes in, pulls, and rebuilds.
-Add these repo secrets (Settings → Secrets and variables → Actions):
-`DROPLET_HOST` (IP), `DROPLET_USER` (e.g. `root`), `DROPLET_SSH_KEY` (a private key whose
-public half is in the droplet's `~/.ssh/authorized_keys`; make a separate key just for this).
+### Droplet
+Created with: Ubuntu 24.04, `s-1vcpu-1gb`, NYC3, project `smash-clips`, a cloud firewall
+(inbound 22/80/443 only), and `deploy/cloud-init.sh` as user data. That script turns off SSH
+password logins, clones this repo to `/opt/smash-clips` and runs `deploy/install.sh` (swap,
+Docker, `.env`, auto-update timer).
+
+To finish setup, open the droplet in DigitalOcean → **Access → Launch Droplet Console**, then:
+```bash
+nano /opt/smash-clips/.env
+```
+Fill in `SITE_PASSWORD`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY` (DOMAIN and SECRET_KEY
+are already filled). Save with Ctrl+O, Enter, Ctrl+X. The site starts within 2 minutes at
+`https://<ip-with-dashes>.sslip.io`.
+
+### Using your own domain later
+Point an A record at the droplet's IP, change `DOMAIN` in `.env`, and the next update restarts
+Caddy with a certificate for the new name. Old sslip.io share links stop working.
 
 ## Testing locally
 Needs Python and ffmpeg. Any S3-compatible storage works; for an offline fake, `pip install "moto[server]"`
