@@ -191,7 +191,7 @@ def main():
     p = argparse.ArgumentParser(description="Upload a Smash session to the clip site.")
     p.add_argument("--game", required=True, type=Path, help="Main recording (game feed + 3 audio tracks)")
     p.add_argument("--webcam", type=Path, help="Webcam recording from the Source Record plugin")
-    p.add_argument("--title", help="Session name shown on the site (default: file name)")
+    p.add_argument("--title", help='Session name shown on the site (default: "Session <today\'s date>")')
     p.add_argument("--date", help="Recording date/time, e.g. 2026-11-28T20:00 (default: file's modified time)")
     p.add_argument("--webcam-offset", type=float, default=0.0,
                    help="Seconds the webcam recording started AFTER the game recording (negative if before). Default 0.")
@@ -254,7 +254,8 @@ def main():
                 else datetime.fromtimestamp(args.game.stat().st_mtime - game["duration"]))
     if recorded.tzinfo is None:
         recorded = recorded.astimezone()
-    title = args.title or args.game.stem
+    today = datetime.now()
+    title = args.title or f"Session {today:%b} {today.day}, {today.year}"  # e.g. "Session Nov 30, 2026"
     session_id = f"{recorded:%Y-%m-%d}-{slugify(title)}-{secrets.token_hex(2)}"
     base = f"sessions/{session_id}"
     game_key = f"{base}/original/game{args.game.suffix.lower()}"

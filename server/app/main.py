@@ -384,3 +384,45 @@ def admin_delete_clip(clip_id: str):
     storage.delete_keys(meta_keys + clip_keys)
     log.info("admin deleted clip %s", clip_id)
     return {"deleted_files": len(meta_keys) + len(clip_keys)}
+
+
+class RenameBody(BaseModel):
+    title: str = Field(min_length=1, max_length=100)
+
+
+@app.patch("/api/admin/sessions/{sid}")
+def admin_rename_session(sid: str, body: RenameBody):
+    session = _load_session(sid)
+    title = body.title.strip()
+    if not title:
+        raise HTTPException(400, "The name can't be empty.")
+    session["title"] = title
+    storage.put_json(f"sessions/{sid}/session.json", session)
+    _cache["at"] = 0
+    return {"title": title}
+
+
+@app.patch("/api/admin/clips/{clip_id}")
+def admin_rename_clip(clip_id: str, body: RenameBody):
+    """Renames the clip and its download file (clips/<id>/<new-name>.mp4). The share link
+    (/c/<id>) doesn't change."""
+    if not CLIP_ID.match(clip_id):
+        raise HTTPException(404, "No such clip")
+    meta_key = next((k for k in storage.list_keys("sessions/") if k.endswith(f"/clips/{clip_id}.json")), None)
+    meta = storage.get_json(meta_key) if meta_key else None
+    if not meta:
+        raise HTTPException(404, "No such clip")
+    title = body.title.strip()
+    if not title:
+        raise HTTPException(400, "The name can't be empty.")
+    old_key = meta["key"]
+    ext = "." + old_key.rsplit(".", 1)[-1]
+    new_name = _slug(title) + ext
+    new_key = f"clips/{clip_id}/{new_name}"
+    if new_key != old_key:
+        storage.copy(old_key, new_key, "video/mp4" if ext == ".mp4" else "audio/mp4")
+    meta.update(title=title, key=new_key, filename=new_name)
+    storage.put_json(meta_key, meta)
+    if new_key != old_key:
+        storage.delete_keys([old_key])
+    return _clip_view(meta)

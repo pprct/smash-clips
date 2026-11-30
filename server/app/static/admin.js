@@ -61,6 +61,19 @@ $("logoutBtn").onclick = async () => {
   showLogin();
 };
 
+// ---------- rename ----------
+async function rename(kind, id, current) {
+  const title = prompt(`New name for this ${kind}:`, current || "");
+  if (title === null || !title.trim() || title.trim() === current) return;
+  try {
+    await api(`/api/admin/${kind === "clip" ? "clips" : "sessions"}/${id}`,
+              { method: "PATCH", body: JSON.stringify({ title: title.trim() }) });
+    load();
+  } catch (err) {
+    if (err.message !== "login") showError(err.message);
+  }
+}
+
 // ---------- overview ----------
 async function load() {
   showError("");
@@ -94,6 +107,7 @@ function sessionRow(s) {
   });
   const del = el("button", { className: "danger", textContent: "Delete session" });
   del.onclick = () => deleteSession(s, del);
+  const ren = el("button", { textContent: "Rename", onclick: () => rename("session", s.id, s.title) });
 
   const li = el("li", {},
     el("div", { className: "admin-row" },
@@ -103,6 +117,7 @@ function sessionRow(s) {
           [s.recorded_at && new Date(s.recorded_at).toLocaleDateString(), length(s.duration)].filter(Boolean).join(" · ") })),
       el("div", { className: "admin-size", textContent: size(s.bytes) }),
       toggle,
+      ren,
       del));
   if (isOpen && s.clips.length) {
     li.append(el("ul", { className: "admin-clips" }, ...s.clips.map((c) => clipRow(c))));
@@ -118,6 +133,7 @@ function clipRow(c) {
     try { await api(`/api/admin/clips/${c.id}`, { method: "DELETE" }); load(); }
     catch (err) { if (err.message !== "login") showError(err.message); del.disabled = false; }
   };
+  const ren = el("button", { className: "small-btn", textContent: "Rename", onclick: () => rename("clip", c.id, c.title) });
   return el("li", { className: "admin-row" },
     el("div", { className: "admin-main" },
       c.share_url ? el("a", { href: c.share_url, target: "_blank", rel: "noopener", textContent: c.title || c.id })
@@ -125,6 +141,7 @@ function clipRow(c) {
       el("div", { className: "muted small", textContent:
         [c.created_at && new Date(c.created_at).toLocaleDateString(), c.duration && `${c.duration.toFixed(1)}s`].filter(Boolean).join(" · ") })),
     el("div", { className: "admin-size", textContent: size(c.bytes) }),
+    ren,
     del);
 }
 

@@ -106,9 +106,10 @@ def find_webcam_for(game):
     return best if diff <= 120 else None
 
 
-def default_title(game):
-    when = stamp_of(game) or datetime.fromtimestamp(game.stat().st_mtime)
-    return f"{when:%A} session"  # e.g. "Friday session"
+def default_title(game=None):
+    """e.g. "Session Nov 30, 2026", using today's (upload) date."""
+    today = datetime.now()
+    return f"Session {today:%b} {today.day}, {today.year}"
 
 
 def python_for_child():

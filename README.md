@@ -132,7 +132,8 @@ plays all audio mixed; only the checked tracks go in the clip.
 ### 4. Admin page
 `https://<your site>/admin`, with its own password (`ADMIN_PASSWORD` in the droplet's `.env`;
 empty = admin page off). Shows how much storage each session and clip uses and deletes whole
-sessions (recordings, previews and their clips; you type DELETE to confirm) or single clips.
+sessions (recordings, previews and their clips; you type DELETE to confirm) or single clips,
+and renames sessions and clips (renaming a clip also renames its download file; links keep working).
 Deleting can't be undone, and links to deleted clips stop working. The admin password also
 opens the normal site; your friends' password doesn't open the admin page.
 

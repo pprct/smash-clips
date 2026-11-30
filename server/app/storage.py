@@ -59,6 +59,11 @@ class Storage:
             sizes.update({o["Key"]: o["Size"] for o in page.get("Contents", [])})
         return sizes
 
+    def copy(self, src_key, dst_key, content_type):
+        """Server-side copy inside the bucket (nothing is downloaded)."""
+        self.s3.copy({"Bucket": self.bucket, "Key": src_key}, self.bucket, dst_key,
+                     ExtraArgs={"ContentType": content_type, "MetadataDirective": "REPLACE"})
+
     def delete_keys(self, keys):
         keys = list(keys)
         for i in range(0, len(keys), 1000):  # the API takes at most 1000 per call
