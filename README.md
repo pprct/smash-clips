@@ -50,6 +50,8 @@ browser, pick In/Out, choose which video and audio to include, and get a share l
 smash-clips/
 ├── docker-compose.yml        app + Caddy
 ├── Caddyfile                 HTTPS front door
+├── CONTRIBUTING.md           how to run it locally and submit changes
+├── dev/run_local.py          the whole site on your computer, with fake storage
 ├── .env.example              server settings (becomes /opt/smash-clips/.env on the droplet)
 ├── deploy/
 │   ├── cloud-init.sh         first-boot script given to the droplet
@@ -188,14 +190,15 @@ Point an A record at the droplet's IP, change `DOMAIN` in `.env`, and the next u
 Caddy with a certificate for the new name. Old sslip.io share links stop working.
 
 ## Testing locally
-Needs Python and ffmpeg. Any S3-compatible storage works; for an offline fake, `pip install "moto[server]"`
-and run `moto_server -p 5555`.
+One command runs the whole site on your computer with fake storage and a test recording:
 ```bash
-cd server && pip install -r requirements.txt
+pip install -r dev/requirements.txt
 ```
 ```bash
-SITE_PASSWORD=test SECRET_KEY=dev COOKIE_SECURE=false WORK_DIR=./work S3_ENDPOINT=... S3_BUCKET=... S3_ACCESS_KEY=... S3_SECRET_KEY=... uvicorn app.main:app --reload
+python dev/run_local.py
 ```
+Then open http://localhost:8000 (password `test`, admin password `admin`). See
+[CONTRIBUTING.md](CONTRIBUTING.md) for details and how to submit changes.
 
 ## Phase 2 plan
 

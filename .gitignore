@@ -6,3 +6,4 @@ __pycache__/
 venv/
 .deployed
 uploader/uploader_gui.json
+dev/.work/
