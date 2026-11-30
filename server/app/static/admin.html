@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex">
+  <title>Smash Clips · Admin</title>
+  <link rel="stylesheet" href="/static/style.css?v=4">
+</head>
+<body>
+  <header class="topbar">
+    <a href="/" class="brand">Smash Clips <span class="admin-tag">Admin</span></a>
+    <button id="logoutBtn" class="link" hidden>Log out of admin</button>
+  </header>
+
+  <!-- Admin login -->
+  <main id="loginView" hidden>
+    <form id="loginForm" class="card login-card admin-login">
+      <h2>Admin login</h2>
+      <label for="pw">Admin password</label>
+      <input id="pw" type="password" autocomplete="current-password" required autofocus>
+      <button type="submit" class="primary">Log in</button>
+      <p id="loginErr" class="error" hidden></p>
+    </form>
+  </main>
+
+  <!-- Overview -->
+  <main id="adminView" hidden>
+    <div class="row-between">
+      <h2>Storage</h2>
+      <button id="refreshBtn">Refresh</button>
+    </div>
+    <p id="totals" class="muted"></p>
+    <p id="adminErr" class="error" hidden></p>
+    <ul id="sessions" class="admin-list"></ul>
+    <p id="empty" class="muted" hidden>No sessions.</p>
+  </main>
+
+  <script src="/static/admin.js?v=4"></script>
+</body>
+</html>

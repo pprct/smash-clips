@@ -151,3 +151,21 @@ button.link { background: none; border: none; color: var(--muted); }
   .nudge button { flex: 1 1 28%; }
   .make button { width: 100%; }
 }
+
+/* Admin page */
+.admin-tag { font-size: 12px; font-weight: 700; background: var(--accent); color: var(--accent-text); padding: 2px 6px; border-radius: 4px; vertical-align: middle; }
+.admin-login { margin: 40px auto; }
+.admin-list, .admin-clips { list-style: none; padding: 0; margin: 0; }
+.admin-list > li { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; margin-bottom: 8px; padding: 10px 14px; }
+.admin-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.admin-main { flex: 1 1 220px; min-width: 0; }
+.admin-main a { color: var(--text); font-weight: 600; }
+.admin-size { font-variant-numeric: tabular-nums; color: var(--muted); min-width: 70px; text-align: right; }
+.admin-clips { margin-top: 10px; border-top: 1px solid var(--line); }
+.admin-clips > li { padding: 8px 0 8px 14px; border-bottom: 1px solid var(--line); }
+.admin-clips > li:last-child { border-bottom: none; }
+.admin-clips .admin-main a { font-weight: 500; }
+button.danger { color: #ff7b72; border-color: #5c2b2b; }
+button.danger:hover:not(:disabled) { background: #3a1d1d; border-color: #ff7b72; }
+button.small-btn { min-height: 34px; padding: 4px 10px; font-size: 15px; }
+button.link.expand { color: var(--muted); padding: 8px 4px; }

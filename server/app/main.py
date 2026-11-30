@@ -33,14 +33,21 @@ CLIP_ID = re.compile(r"^[A-Za-z0-9_-]{8,32}$")
 # Login: everything except these paths needs the password cookie.
 # ---------------------------------------------------------------------------
 def _is_public(path):
-    if path in ("/login", "/healthz") or path.startswith("/static/"):
+    # /admin pages handle their own (separate) login; /api/admin/* is checked below.
+    if path in ("/login", "/healthz", "/admin", "/admin/login", "/admin/logout") or path.startswith("/static/"):
         return True
     return settings.public_clip_links and path.startswith("/c/")
 
 
 @app.middleware("http")
 async def require_login(request: Request, call_next):
-    if _is_public(request.url.path) or auth.token_valid(settings, request.cookies.get(auth.COOKIE_NAME)):
+    if request.url.path.startswith("/api/admin/"):
+        if auth.admin_token_valid(settings, request.cookies.get(auth.ADMIN_COOKIE_NAME)):
+            return await call_next(request)
+        return JSONResponse({"detail": "Admin login needed"}, status_code=401)
+    if (_is_public(request.url.path)
+            or auth.token_valid(settings, request.cookies.get(auth.COOKIE_NAME))
+            or auth.admin_token_valid(settings, request.cookies.get(auth.ADMIN_COOKIE_NAME))):
         return await call_next(request)
     if request.url.path.startswith("/api/"):
         return JSONResponse({"detail": "Not logged in"}, status_code=401)
@@ -271,3 +278,109 @@ def share_clip(clip_id: str, dl: bool = False):
     key = keys[0]
     url = storage.presign(key, settings.presign_seconds, download_name=key.rsplit("/", 1)[-1] if dl else None)
     return RedirectResponse(url, status_code=302)
+
+
+# ---------------------------------------------------------------------------
+# Admin page: separate password (ADMIN_PASSWORD). Lists what's stored and how
+# big it is, and deletes whole sessions or single clips.
+# ---------------------------------------------------------------------------
+@app.get("/admin")
+def admin_page():
+    return FileResponse(STATIC / "admin.html")
+
+
+@app.post("/admin/login")
+async def admin_login(body: LoginBody):
+    if not auth.admin_enabled(settings):
+        raise HTTPException(403, "The admin page is switched off (set ADMIN_PASSWORD in .env).")
+    if not auth.check_admin_password(settings, body.password):
+        await asyncio.sleep(1)
+        raise HTTPException(401, "Wrong password")
+    resp = JSONResponse({"ok": True})
+    resp.set_cookie(
+        auth.ADMIN_COOKIE_NAME, auth.make_admin_token(settings), max_age=auth.ADMIN_LOGIN_DAYS * 86400,
+        httponly=True, secure=settings.cookie_secure, samesite="strict",
+    )
+    return resp
+
+
+@app.post("/admin/logout")
+def admin_logout():
+    resp = JSONResponse({"ok": True})
+    resp.delete_cookie(auth.ADMIN_COOKIE_NAME)
+    return resp
+
+
+def _clip_ids_by_session(session_sizes):
+    """{session_id: [clip_id, ...]} from the sessions/<sid>/clips/<cid>.json files."""
+    out = {}
+    for key in session_sizes:
+        parts = key.split("/")
+        if len(parts) == 4 and parts[2] == "clips" and parts[3].endswith(".json"):
+            out.setdefault(parts[1], []).append(parts[3][:-5])
+    return out
+
+
+@app.get("/api/admin/overview")
+def admin_overview():
+    session_sizes = storage.list_sizes("sessions/")
+    clip_sizes = storage.list_sizes("clips/")
+    clip_bytes = {}
+    for key, size in clip_sizes.items():
+        cid = key.split("/")[1]
+        clip_bytes[cid] = clip_bytes.get(cid, 0) + size
+    clips_of = _clip_ids_by_session(session_sizes)
+
+    sessions = []
+    known_clips = set()
+    for s in _all_sessions(force=True):
+        sid = s["id"]
+        own = sum(v for k, v in session_sizes.items() if k.startswith(f"sessions/{sid}/"))
+        clips = []
+        for cid in clips_of.get(sid, []):
+            known_clips.add(cid)
+            meta = storage.get_json(f"sessions/{sid}/clips/{cid}.json") or {"id": cid}
+            view = _clip_view(meta) if "title" in meta else meta
+            clips.append({**view, "bytes": clip_bytes.get(cid, 0)})
+        clips.sort(key=lambda c: c.get("created_at", ""), reverse=True)
+        sessions.append({
+            "id": sid, "title": s.get("title"), "recorded_at": s.get("recorded_at"), "duration": s.get("duration"),
+            "bytes": own + sum(c["bytes"] for c in clips), "clips": clips,
+        })
+    # Clip files with no session (e.g. left over from a cancelled job) still count.
+    orphan_bytes = sum(v for cid, v in clip_bytes.items() if cid not in known_clips)
+    return {
+        "sessions": sessions,
+        "total_bytes": sum(session_sizes.values()) + sum(clip_sizes.values()),
+        "orphan_clip_bytes": orphan_bytes,
+    }
+
+
+@app.delete("/api/admin/sessions/{sid}")
+def admin_delete_session(sid: str):
+    if not SESSION_ID.match(sid):
+        raise HTTPException(404, "No such session")
+    session_keys = storage.list_keys(f"sessions/{sid}/")
+    if not session_keys:
+        raise HTTPException(404, "No such session")
+    clip_ids = _clip_ids_by_session(session_keys).get(sid, [])
+    clip_keys = [k for cid in clip_ids for k in storage.list_keys(f"clips/{cid}/")]
+    # Delete session.json first so the session disappears from the site right away.
+    storage.delete_keys([f"sessions/{sid}/session.json"])
+    storage.delete_keys([k for k in session_keys if not k.endswith("/session.json")] + clip_keys)
+    _cache["at"] = 0
+    log.info("admin deleted session %s (%d files)", sid, len(session_keys) + len(clip_keys))
+    return {"deleted_files": len(session_keys) + len(clip_keys)}
+
+
+@app.delete("/api/admin/clips/{clip_id}")
+def admin_delete_clip(clip_id: str):
+    if not CLIP_ID.match(clip_id):
+        raise HTTPException(404, "No such clip")
+    meta_keys = [k for k in storage.list_keys("sessions/") if k.endswith(f"/clips/{clip_id}.json")]
+    clip_keys = storage.list_keys(f"clips/{clip_id}/")
+    if not meta_keys and not clip_keys:
+        raise HTTPException(404, "No such clip")
+    storage.delete_keys(meta_keys + clip_keys)
+    log.info("admin deleted clip %s", clip_id)
+    return {"deleted_files": len(meta_keys) + len(clip_keys)}

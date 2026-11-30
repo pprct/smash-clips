@@ -35,3 +35,38 @@ def token_valid(settings, token):
     if not hmac.compare_digest(sig, _sign(settings, expires)):
         return False
     return expires.isdigit() and int(expires) > time.time()
+
+
+# --- Admin login (separate password, separate cookie) ------------------------
+ADMIN_COOKIE_NAME = "smashclips_admin"
+ADMIN_LOGIN_DAYS = 7
+
+
+def _admin_key(settings):
+    return hashlib.sha256(f"{settings.secret_key}:admin:{settings.admin_password}".encode()).digest()
+
+
+def _admin_sign(settings, payload):
+    return hmac.new(_admin_key(settings), f"admin:{payload}".encode(), hashlib.sha256).hexdigest()
+
+
+def admin_enabled(settings):
+    return bool(settings.admin_password)
+
+
+def check_admin_password(settings, password):
+    return admin_enabled(settings) and hmac.compare_digest(password.encode(), settings.admin_password.encode())
+
+
+def make_admin_token(settings):
+    expires = str(int(time.time()) + ADMIN_LOGIN_DAYS * 86400)
+    return f"{expires}.{_admin_sign(settings, expires)}"
+
+
+def admin_token_valid(settings, token):
+    if not admin_enabled(settings) or not token or "." not in token:
+        return False
+    expires, sig = token.split(".", 1)
+    if not hmac.compare_digest(sig, _admin_sign(settings, expires)):
+        return False
+    return expires.isdigit() and int(expires) > time.time()

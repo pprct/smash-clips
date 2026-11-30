@@ -21,6 +21,9 @@ class Settings:
         self.site_password = _env("SITE_PASSWORD", required=True)
         # Random string used to sign login cookies. Changing it logs everyone out.
         self.secret_key = _env("SECRET_KEY", required=True)
+        # Separate password for the admin page (/admin: delete sessions and clips).
+        # Leave empty to switch the admin page off.
+        self.admin_password = _env("ADMIN_PASSWORD", "")
         # Days a login lasts before asking for the password again.
         self.login_days = int(_env("LOGIN_DAYS", "30"))
         # Only send the cookie over HTTPS. Set to false for local testing on http://.

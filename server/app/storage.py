@@ -52,6 +52,21 @@ class Storage:
             keys += [o["Key"] for o in page.get("Contents", [])]
         return keys
 
+    def list_sizes(self, prefix):
+        """{key: size in bytes} for every file under prefix."""
+        sizes = {}
+        for page in self.s3.get_paginator("list_objects_v2").paginate(Bucket=self.bucket, Prefix=prefix):
+            sizes.update({o["Key"]: o["Size"] for o in page.get("Contents", [])})
+        return sizes
+
+    def delete_keys(self, keys):
+        keys = list(keys)
+        for i in range(0, len(keys), 1000):  # the API takes at most 1000 per call
+            batch = [{"Key": k} for k in keys[i:i + 1000]]
+            resp = self.s3.delete_objects(Bucket=self.bucket, Delete={"Objects": batch, "Quiet": True})
+            if resp.get("Errors"):
+                raise RuntimeError(f"Couldn't delete {len(resp['Errors'])} file(s): {resp['Errors'][0].get('Message')}")
+
     def list_folders(self, prefix):
         """Names of the 'folders' directly under prefix, e.g. session ids under sessions/."""
         names = []
