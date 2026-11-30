@@ -210,6 +210,13 @@ def main():
                    help="Where to put previews/remuxes while working (default: the recording's folder)")
     args = p.parse_args()
 
+    if not (args.check or args.dry_run):
+        try:
+            import boto3  # noqa: F401  (checked now so we don't make previews and then fail)
+        except ImportError:
+            sys.exit("The 'boto3' package isn't installed for this Python. Install it with:\n"
+                     f'  "{sys.executable}" -m pip install boto3\n'
+                     "then try again.")
     for tool in ("ffmpeg", "ffprobe"):
         if not shutil.which(tool):
             sys.exit(f"{tool} not found. Install ffmpeg and make sure it's on your PATH.")
