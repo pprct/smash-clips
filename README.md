@@ -120,7 +120,9 @@ Intel, `h264_amf` for AMD), `--webcam-offset 0.4`, `--dry-run`. The session show
 site when the upload finishes.
 
 ### 3. Making a clip
-Open a session, play or scrub, press **Set In** (`I`) and **Set Out** (`O`). Fine-tune with the
+Open a session, play or scrub, press **Set In** (`I`) and **Set Out** (`O`). The bar under the
+video shows the In→Out range: click/drag it to seek, drag the **IN**/**OUT** flags to adjust them
+(the video follows, so you see the exact frame). Yellow ticks are markers. Fine-tune with the
 ±frame/±second buttons (`,` and `.` step one frame), check **Play In→Out**, tick what to
 include, then **Make clip**. The clip shows up in the list with Watch / Download / Copy link.
 The webcam box in the player matches where it will appear in the clip. The preview always

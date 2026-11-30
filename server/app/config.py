@@ -46,8 +46,8 @@ class Settings:
         self.clip_preset = _env("CLIP_PRESET", "veryfast")
         self.clip_audio_bitrate = _env("CLIP_AUDIO_BITRATE", "192k")
         # Webcam overlay: width as a fraction of the game video's width, corner, and gap in pixels.
-        self.webcam_scale = float(_env("WEBCAM_SCALE", "0.25"))
-        self.webcam_corner = _env("WEBCAM_CORNER", "bottom-right")  # top-left/top-right/bottom-left/bottom-right
+        self.webcam_scale = float(_env("WEBCAM_SCALE", "0.2"))
+        self.webcam_corner = _env("WEBCAM_CORNER", "top-left")  # top-left/top-right/bottom-left/bottom-right
         self.webcam_margin = int(_env("WEBCAM_MARGIN", "24"))
 
         # --- Sharing -----------------------------------------------------------

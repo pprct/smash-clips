@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Smash Clips</title>
-  <link rel="stylesheet" href="/static/style.css?v=1">
+  <link rel="stylesheet" href="/static/style.css?v=2">
 </head>
 <body>
   <header class="topbar">
@@ -30,6 +30,18 @@
     <div id="stage" class="stage">
       <video id="mainVideo" controls playsinline preload="metadata"></video>
       <video id="camVideo" class="cam" muted playsinline preload="auto"></video>
+    </div>
+
+    <!-- Clip timeline: In→Out range, draggable In/Out handles, playhead, OBS markers -->
+    <div id="timeline" class="timeline">
+      <div id="tlTrack" class="tl-track">
+        <div id="tlRange" class="tl-range" hidden></div>
+        <div id="tlMarkers"></div>
+        <div id="tlPlayhead" class="tl-playhead"></div>
+        <div id="tlIn" class="tl-handle tl-in" hidden title="In: drag to adjust"><span>IN</span></div>
+        <div id="tlOut" class="tl-handle tl-out" hidden title="Out: drag to adjust"><span>OUT</span></div>
+      </div>
+      <div id="tlHover" class="tl-hover" hidden></div>
     </div>
 
     <div id="markers" class="markers" hidden></div>
@@ -84,6 +96,6 @@
     </section>
   </main>
 
-  <script src="/static/app.js?v=1"></script>
+  <script src="/static/app.js?v=2"></script>
 </body>
 </html>

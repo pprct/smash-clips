@@ -73,6 +73,48 @@ button.link { background: none; border: none; color: var(--muted); }
 }
 .markers { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 
+/* Clip timeline under the video */
+.timeline {
+  position: relative; margin-top: 10px; padding: 18px 0 10px;
+  cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none;
+}
+.tl-track { position: relative; height: 10px; background: var(--line); border-radius: 5px; }
+.tl-range {
+  position: absolute; top: 0; bottom: 0;
+  background: color-mix(in srgb, var(--accent) 55%, transparent);
+  border-radius: 2px;
+}
+.tl-playhead {
+  position: absolute; top: -6px; bottom: -6px; width: 2px; margin-left: -1px;
+  background: var(--text); border-radius: 1px; pointer-events: none;
+}
+.tl-marker {
+  position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px;
+  background: #f2c744; pointer-events: none;
+}
+.tl-handle {
+  /* wide invisible hit area, thin visible line + label */
+  position: absolute; top: -16px; bottom: -8px; width: 28px; margin-left: -14px;
+  cursor: ew-resize; z-index: 2;
+}
+.tl-handle::before {
+  content: ""; position: absolute; left: 50%; top: 12px; bottom: 0; width: 4px; margin-left: -2px;
+  background: var(--accent); border-radius: 2px;
+}
+.tl-handle span {
+  position: absolute; top: 0; font-size: 10px; font-weight: 800; line-height: 1;
+  color: var(--accent-text); background: var(--accent); padding: 2px 4px; border-radius: 3px;
+}
+.tl-in span { left: 50%; margin-left: -2px; border-bottom-left-radius: 0; }
+.tl-out span { right: 50%; margin-right: -2px; border-bottom-right-radius: 0; }
+.tl-hover {
+  position: absolute; bottom: 100%; transform: translateX(-50%);
+  font-size: 12px; font-variant-numeric: tabular-nums;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 1px 6px;
+  pointer-events: none; white-space: nowrap;
+}
+.timeline.dragging { cursor: grabbing; }
+
 .inout { display: flex; flex-wrap: wrap; gap: 16px 28px; align-items: center; }
 .time { font-variant-numeric: tabular-nums; margin-left: 8px; cursor: pointer; text-decoration: underline dotted; }
 .nudge { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; }
