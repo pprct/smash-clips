@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Smash Clips · Log in</title>
-  <link rel="stylesheet" href="/static/style.css?v=2">
+  <link rel="stylesheet" href="/static/style.css?v=3">
 </head>
 <body class="login-page">
   <form id="loginForm" class="card login-card">
@@ -24,7 +24,9 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ password: document.getElementById("pw").value }),
       });
-      if (res.ok) location.href = "/";
+      // Go back to the page that asked for the login (only paths on this site).
+      const next = new URLSearchParams(location.search).get("next") || "/";
+      if (res.ok) location.href = next.startsWith("/") && !next.startsWith("//") ? next : "/";
       else { err.textContent = "Wrong password."; err.hidden = false; }
     });
   </script>

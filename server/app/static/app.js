@@ -179,6 +179,12 @@ document.querySelectorAll("[data-nudge]").forEach((b) => {
   };
 });
 
+function togglePlay() { main.paused ? main.play() : main.pause(); }
+function updatePlayButton() { $("playPauseBtn").innerHTML = main.paused ? "&#9654; Play" : "&#10074;&#10074; Pause"; }
+$("playPauseBtn").onclick = () => { stopAt = null; togglePlay(); };
+main.addEventListener("play", updatePlayButton);
+main.addEventListener("pause", updatePlayButton);
+
 $("playRangeBtn").onclick = () => {
   main.currentTime = inPoint;
   stopAt = outPoint;
@@ -193,7 +199,7 @@ document.addEventListener("keydown", (e) => {
   else if (k === "o") setOut();
   else if (k === ",") { main.pause(); main.currentTime -= 1 / 30; }
   else if (k === ".") { main.pause(); main.currentTime += 1 / 30; }
-  else if (k === " " && e.target === document.body) { e.preventDefault(); main.paused ? main.play() : main.pause(); }
+  else if (k === " " && !e.target.matches("button, video")) { e.preventDefault(); togglePlay(); }
 });
 
 // ---------- timeline under the video ----------

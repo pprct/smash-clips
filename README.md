@@ -39,8 +39,9 @@ browser, pick In/Out, choose which video and audio to include, and get a share l
 - **One shared password.** Logging in sets a signed cookie for 30 days. Changing
   `SITE_PASSWORD` logs everyone out.
 - **Share links** look like `https://your.site/c/Xk3...`. Each one forwards to a fresh
-  temporary storage link, so links pasted in Discord keep working. They're unguessable but
-  don't need the password (set `PUBLIC_CLIP_LINKS=false` to require it).
+  temporary storage link, so links pasted in Discord keep working. They need the site
+  password (someone not logged in gets the login page, then the clip). Set
+  `PUBLIC_CLIP_LINKS=true` to let anyone with the link watch, e.g. for Discord previews.
 - **Caddy** sits in front of the app and gets a free HTTPS certificate automatically.
 
 ## Files

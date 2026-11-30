@@ -118,6 +118,7 @@ button.link { background: none; border: none; color: var(--muted); }
 .inout { display: flex; flex-wrap: wrap; gap: 16px 28px; align-items: center; }
 .time { font-variant-numeric: tabular-nums; margin-left: 8px; cursor: pointer; text-decoration: underline dotted; }
 .nudge { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; }
+.nudge .play { min-width: 96px; font-weight: 700; background: var(--text); color: var(--bg); border-color: var(--text); }
 
 .sources { border: 1px solid var(--line); border-radius: 10px; display: flex; flex-wrap: wrap; gap: 6px 20px; padding: 10px 14px; margin: 0; }
 .sources legend { color: var(--muted); padding: 0 6px; }

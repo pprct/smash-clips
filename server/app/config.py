@@ -51,9 +51,9 @@ class Settings:
         self.webcam_margin = int(_env("WEBCAM_MARGIN", "24"))
 
         # --- Sharing -----------------------------------------------------------
-        # true: anyone with a clip link (/c/<random id>) can watch it, so you can paste
-        # it in Discord. false: clip links need the site password too.
-        self.public_clip_links = _bool("PUBLIC_CLIP_LINKS", "true")
+        # false (default): clip links (/c/<id>) need the site password, like everything else.
+        # true: anyone with a clip link can watch it (Discord then shows the video inline).
+        self.public_clip_links = _bool("PUBLIC_CLIP_LINKS", "false")
         # How long the direct video links handed to the browser stay valid, in seconds.
         self.presign_seconds = int(_env("PRESIGN_SECONDS", str(6 * 3600)))
 

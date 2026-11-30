@@ -3,6 +3,7 @@ import asyncio
 import logging
 import re
 import secrets
+from urllib.parse import quote
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -43,7 +44,9 @@ async def require_login(request: Request, call_next):
         return await call_next(request)
     if request.url.path.startswith("/api/"):
         return JSONResponse({"detail": "Not logged in"}, status_code=401)
-    return RedirectResponse("/login", status_code=303)
+    # Send them back to what they asked for (e.g. a clip link) after logging in.
+    target = request.url.path + (f"?{request.url.query}" if request.url.query else "")
+    return RedirectResponse(f"/login?next={quote(target, safe='')}" if target != "/" else "/login", status_code=303)
 
 
 class LoginBody(BaseModel):
