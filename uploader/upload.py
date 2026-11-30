@@ -11,7 +11,10 @@ Runs on the PC that recorded the session. It:
      last, so a session only shows up on the site once everything is there.
 
 Example (Windows PowerShell):
-  python upload.py --game "D:\\OBS\\2026-11-28 20-01-12.mkv" --webcam "D:\\OBS\\2026-11-28 20-01-12_cam.mkv" --title "Friday netplay"
+  python upload.py --game "D:\\OBS\\2026-11-28 20-01-12.mkv" --webcam "D:\\OBS\\2026-11-28 20-01-12 webcam Sam.mkv" --title "Friday netplay"
+
+Up to 5 webcams: repeat --webcam (and optionally --webcam-label / --webcam-offset, in the
+same order). Labels default to the text after "webcam" in the file name ("Sam" above).
 
 Needs: Python 3.10+, `pip install -r requirements.txt`, and ffmpeg/ffprobe on PATH.
 Storage settings come from uploader.env next to this script (copy uploader.env.example).
@@ -150,6 +153,16 @@ def make_game_preview(src, dst, track_indexes, args):
     ], "Making game preview")
 
 
+MAX_WEBCAMS = 5
+
+
+def webcam_label(path, number):
+    """'2026-11-30 20-15-03 webcam Mark.mkv' -> 'Mark'; no name after 'webcam' -> 'Webcam 2'."""
+    m = re.search(r"webcam[\s_-]*(.+)$", path.stem, re.IGNORECASE)
+    name = m.group(1).strip(" _-") if m else ""
+    return name[:40] or f"Webcam {number}"
+
+
 def make_webcam_preview(src, dst, args):
     fps = args.preview_fps
     run_ffmpeg([
@@ -190,11 +203,15 @@ def main():
     here = Path(__file__).resolve().parent
     p = argparse.ArgumentParser(description="Upload a Smash session to the clip site.")
     p.add_argument("--game", required=True, type=Path, help="Main recording (game feed + 3 audio tracks)")
-    p.add_argument("--webcam", type=Path, help="Webcam recording from the Source Record plugin")
+    p.add_argument("--webcam", type=Path, action="append", default=[],
+                   help="A webcam recording (Source Record plugin). Repeat for up to 5 webcams.")
+    p.add_argument("--webcam-label", action="append", default=[],
+                   help="Name shown on the site for each --webcam, in the same order (default: from the file name)")
     p.add_argument("--title", help='Session name shown on the site (default: "Session <today\'s date>")')
     p.add_argument("--date", help="Recording date/time, e.g. 2026-11-28T20:00 (default: file's modified time)")
-    p.add_argument("--webcam-offset", type=float, default=0.0,
-                   help="Seconds the webcam recording started AFTER the game recording (negative if before). Default 0.")
+    p.add_argument("--webcam-offset", type=float, action="append", default=[],
+                   help="For each --webcam, in the same order: seconds it started AFTER the game recording "
+                        "(negative if before). Default 0. vdo.ninja cams are often a little late.")
     p.add_argument("--tracks", default="game,mic,discord",
                    help="What each audio track is, in order. Default: game,mic,discord")
     p.add_argument("--encoder", default="libx264", choices=["libx264", "h264_nvenc", "h264_qsv", "h264_amf"],
@@ -222,8 +239,11 @@ def main():
             sys.exit(f"{tool} not found. Install ffmpeg and make sure it's on your PATH.")
     if not args.game.exists():
         sys.exit(f"Not found: {args.game}")
-    if args.webcam and not args.webcam.exists():
-        sys.exit(f"Not found: {args.webcam}")
+    if len(args.webcam) > MAX_WEBCAMS:
+        sys.exit(f"At most {MAX_WEBCAMS} webcams per session.")
+    for w in args.webcam:
+        if not w.exists():
+            sys.exit(f"Not found: {w}")
 
     track_names = [t.strip() for t in args.tracks.split(",") if t.strip()]
     for t in track_names:
@@ -232,19 +252,26 @@ def main():
 
     print("Reading recordings…")
     game = probe(args.game)
-    cam = probe(args.webcam) if args.webcam else None
     print(f"  game:   {game['width']}x{game['height']} @ {game['fps']}fps, {game['duration'] / 60:.1f} min, "
           f"{game['audio_streams']} audio track(s), {len(game['markers'])} marker(s)")
-    if cam:
-        print(f"  webcam: {cam['width']}x{cam['height']} @ {cam['fps']}fps, {cam['duration'] / 60:.1f} min")
+    cams = []  # one dict per webcam: path, label, offset + probe info
+    for i, path in enumerate(args.webcam):
+        info = probe(path)
+        label = args.webcam_label[i] if i < len(args.webcam_label) and args.webcam_label[i].strip() \
+            else webcam_label(path, i + 1)
+        offset = args.webcam_offset[i] if i < len(args.webcam_offset) else 0.0
+        cams.append({"id": f"cam{i + 1}", "path": path, "label": label, "offset": offset, **info})
+        print(f"  webcam {label!r}: {info['width']}x{info['height']} @ {info['fps']}fps, "
+              f"{info['duration'] / 60:.1f} min" + (f", offset {offset:+.2f}s" if offset else ""))
     if game["audio_streams"] < len(track_names):
         print(f"  Note: only {game['audio_streams']} audio track(s) found; expected {len(track_names)}. "
               "Check OBS > Output > Recording > Audio Track.")
     audio_tracks = {name: i for i, name in enumerate(track_names[:game["audio_streams"]]) if name != "skip"}
-    if cam and abs(cam["duration"] - game["duration"]) > 10:
-        print(f"  Note: the webcam recording is {abs(cam['duration'] - game['duration']):.0f}s "
-              f"{'longer' if cam['duration'] > game['duration'] else 'shorter'} than the game recording. "
-              "Is it the matching file?")
+    for cam in cams:
+        if abs(cam["duration"] - game["duration"]) > 10:
+            print(f"  Note: webcam {cam['label']!r} is {abs(cam['duration'] - game['duration']):.0f}s "
+                  f"{'longer' if cam['duration'] > game['duration'] else 'shorter'} than the game recording. "
+                  "Is it the matching file?")
     if args.check:
         print(f"  audio used on the site: {', '.join(audio_tracks) or 'none'}")
         print("\nCheck OK. Nothing was uploaded.")
@@ -259,9 +286,11 @@ def main():
     session_id = f"{recorded:%Y-%m-%d}-{slugify(title)}-{secrets.token_hex(2)}"
     base = f"sessions/{session_id}"
     game_key = f"{base}/original/game{args.game.suffix.lower()}"
-    cam_key = f"{base}/original/webcam{args.webcam.suffix.lower()}" if args.webcam else None
+    for cam in cams:
+        cam["original"] = f"{base}/original/{cam['id']}{cam['path'].suffix.lower()}"
+        cam["preview"] = f"{base}/preview/{cam['id']}.mp4"
 
-    source_files = {"game": args.game.name, "webcam": args.webcam.name if args.webcam else None}
+    source_files = {"game": args.game.name, "webcams": [c["path"].name for c in cams]}
     temp_root = args.temp_dir or args.game.parent  # next to the recordings: big remuxes need room
     with tempfile.TemporaryDirectory(prefix="smashclips-", dir=temp_root) as tmp:
         tmp = Path(tmp)
@@ -270,20 +299,21 @@ def main():
             fixed = tmp / "game-remux.mp4"
             remux_to_plain_mp4(args.game, fixed)
             args.game, game_key = fixed, f"{base}/original/game.mp4"
-        if args.webcam and is_fragmented_mp4(args.webcam):
-            fixed = tmp / "webcam-remux.mp4"
-            remux_to_plain_mp4(args.webcam, fixed)
-            args.webcam, cam_key = fixed, f"{base}/original/webcam.mp4"
+        for cam in cams:
+            if is_fragmented_mp4(cam["path"]):
+                fixed = tmp / f"{cam['id']}-remux.mp4"
+                remux_to_plain_mp4(cam["path"], fixed)
+                cam["path"], cam["original"] = fixed, f"{base}/original/{cam['id']}.mp4"
         game_prev = tmp / "game.mp4"
-        cam_prev = tmp / "webcam.mp4"
         make_game_preview(args.game, game_prev, sorted(audio_tracks.values()), args)
-        if args.webcam:
-            make_webcam_preview(args.webcam, cam_prev, args)
+        for cam in cams:
+            cam["preview_file"] = tmp / f"{cam['id']}.mp4"
+            make_webcam_preview(cam["path"], cam["preview_file"], args)
         if args.keep_previews:
             args.keep_previews.mkdir(parents=True, exist_ok=True)
             shutil.copy(game_prev, args.keep_previews / f"{session_id}-game.mp4")
-            if args.webcam:
-                shutil.copy(cam_prev, args.keep_previews / f"{session_id}-webcam.mp4")
+            for cam in cams:
+                shutil.copy(cam["preview_file"], args.keep_previews / f"{session_id}-{cam['id']}.mp4")
 
         session = {
             "id": session_id,
@@ -292,18 +322,18 @@ def main():
             "uploaded_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "duration": game["duration"],
             "game": {k: game[k] for k in ("width", "height", "fps")},
-            "webcam": {k: cam[k] for k in ("width", "height", "fps")} if cam else None,
-            "webcam_offset": args.webcam_offset,
+            "webcams": [{k: cam[k] for k in ("id", "label", "width", "height", "fps", "offset", "original", "preview")}
+                        for cam in cams],
             "audio_tracks": audio_tracks,
             "markers": game["markers"],
-            "original": {"game": game_key, "webcam": cam_key},
-            "preview": {"game": f"{base}/preview/game.mp4", "webcam": f"{base}/preview/webcam.mp4" if cam else None},
+            "original": {"game": game_key},
+            "preview": {"game": f"{base}/preview/game.mp4"},
             "source_files": source_files,
         }
 
         uploads = [(args.game, game_key), (game_prev, session["preview"]["game"])]
-        if args.webcam:
-            uploads += [(args.webcam, cam_key), (cam_prev, session["preview"]["webcam"])]
+        for cam in cams:
+            uploads += [(cam["path"], cam["original"]), (cam["preview_file"], cam["preview"])]
 
         if args.dry_run:
             print("\nDry run. Would upload:")
@@ -327,7 +357,7 @@ def main():
         for path, key in uploads:
             ctype = CONTENT_TYPES.get(path.suffix.lower(), "application/octet-stream")
             s3.upload_file(str(path), bucket, key, ExtraArgs={"ContentType": ctype},
-                           Config=transfer, Callback=Progress(path, key.rsplit("/", 2)[-2] + "/" + path.name))
+                           Config=transfer, Callback=Progress(path, key.rsplit("/", 2)[-2] + "/" + key.rsplit("/", 1)[-1]))
         s3.put_object(Bucket=bucket, Key=f"{base}/session.json",
                       Body=json.dumps(session, indent=2).encode(), ContentType="application/json")
 

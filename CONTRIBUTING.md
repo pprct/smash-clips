@@ -53,7 +53,7 @@ Open **http://localhost:8000** (password `test`; admin page at `/admin`, passwor
 
 `run_local.py` starts a fake storage server in memory, makes a 2-minute test recording
 (colour bars; three audio tracks are tones: game = low, mic = middle, Discord = high, plus
-two markers and a webcam file) and uploads it with the real uploader. Nothing touches the
+two markers and two webcam files, "Sam" and "Mark") and uploads it with the real uploader. Nothing touches the
 real site. Stopping it (Ctrl+C) forgets everything; the next start makes a fresh session.
 
 **While it runs:** edit anything in `server/app`, save, refresh the browser. Python changes

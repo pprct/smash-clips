@@ -38,11 +38,11 @@ FAKE_S3 = {
 
 def make_test_recordings():
     """2-minute 'game' recording (3 audio tracks: 440/660/880 Hz tones for game/mic/discord,
-    two chapter markers) and a matching webcam file, like OBS + Source Record would make."""
+    two chapter markers) and two webcam files, like OBS + Source Record would make."""
     game = WORK / "2026-01-01 20-00-00.mkv"
-    cam = WORK / "2026-01-01 20-00-00 webcam.mkv"
-    if game.exists() and cam.exists():
-        return game, cam
+    cams = [WORK / "2026-01-01 20-00-00 webcam Sam.mkv", WORK / "2026-01-01 20-00-01 webcam Mark.mkv"]
+    if game.exists() and all(c.exists() for c in cams):
+        return game, cams
     print("Making test recordings (first run only)…")
     chapters = WORK / "chapters.txt"
     chapters.write_text(";FFMETADATA1\n"
@@ -56,11 +56,12 @@ def make_test_recordings():
         "-map", "0:v", "-map", "1:a", "-map", "2:a", "-map", "3:a", "-map_chapters", "4",
         "-t", "120", "-c:v", "libx264", "-preset", "ultrafast", "-g", "60", "-c:a", "aac", str(game),
     ], check=True)
-    subprocess.run(ff + [
-        "-f", "lavfi", "-i", "smptebars=size=640x360:rate=30",
-        "-t", "120", "-c:v", "libx264", "-preset", "ultrafast", "-g", "30", str(cam),
-    ], check=True)
-    return game, cam
+    for cam, source in zip(cams, ("smptebars=size=640x360:rate=30", "mandelbrot=size=640x480:rate=30")):
+        subprocess.run(ff + [
+            "-f", "lavfi", "-i", source,
+            "-t", "120", "-c:v", "libx264", "-preset", "ultrafast", "-g", "30", str(cam),
+        ], check=True)
+    return game, cams
 
 
 def main():
@@ -84,11 +85,12 @@ def main():
                  aws_access_key_id="test", aws_secret_access_key="test").create_bucket(Bucket=BUCKET)
 
     # 2. A test session, uploaded with the real uploader
-    game, cam = make_test_recordings()
+    game, cams = make_test_recordings()
     env_file = WORK / "uploader.env"
     env_file.write_text("".join(f"{k}={v}\n" for k, v in FAKE_S3.items()))
     print("Uploading the test session…")
-    up = subprocess.run([sys.executable, str(ROOT / "uploader" / "upload.py"), "--game", str(game), "--webcam", str(cam),
+    cam_args = [a for c in cams for a in ("--webcam", str(c))]
+    up = subprocess.run([sys.executable, str(ROOT / "uploader" / "upload.py"), "--game", str(game), *cam_args,
                          "--title", "Test session", "--env", str(env_file), "--temp-dir", str(WORK)],
                         capture_output=True, text=True)
     if up.returncode != 0:

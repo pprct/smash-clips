@@ -134,7 +134,7 @@ def _clip_view(meta):
 def list_sessions(refresh: bool = False):
     return [
         {k: s.get(k) for k in ("id", "title", "recorded_at", "duration", "markers")}
-        | {"has_webcam": s.get("webcam") is not None}
+        | {"has_webcam": bool(clipper.session_webcams(s)), "webcam_count": len(clipper.session_webcams(s))}
         for s in _all_sessions(force=refresh)
     ]
 
@@ -148,9 +148,14 @@ def get_session(sid: str):
     return {
         **s,
         "preview_url": storage.presign(s["preview"]["game"], ttl),
-        "webcam_preview_url": storage.presign(s["preview"]["webcam"], ttl) if s["preview"].get("webcam") else None,
+        "webcams": [
+            {"id": c["id"], "label": c.get("label") or c["id"], "width": c.get("width"), "height": c.get("height"),
+             "offset": float(c.get("offset", 0)),
+             "preview_url": storage.presign(c["preview"], ttl) if c.get("preview") else None}
+            for c in clipper.session_webcams(s)
+        ],
+        "default_layout": clipper.default_layout(s, settings),
         "audio_names": [n for n in clipper.AUDIO_NAMES if n in s.get("audio_tracks", {})],
-        "overlay": {"scale": settings.webcam_scale, "corner": settings.webcam_corner},
         "max_clip_seconds": settings.max_clip_seconds,
         "clips": [_clip_view(c) for c in clips],
     }
@@ -160,12 +165,23 @@ def get_session(sid: str):
 # Clip jobs. Encoding takes a while, so the browser gets a job id and polls it.
 # Jobs live in memory: run the server with ONE worker process.
 # ---------------------------------------------------------------------------
+class CamPlacement(BaseModel):
+    """Where one webcam goes in the clip, as fractions of the game frame."""
+    id: str = Field(max_length=20)
+    x: float = Field(ge=-1, le=1)   # left edge (0 = left side of the frame)
+    y: float = Field(ge=-1, le=1)   # top edge (0 = top of the frame)
+    w: float = Field(gt=0.02, le=1)  # width (0.2 = a fifth of the frame width)
+
+
 class ClipRequest(BaseModel):
     start: float = Field(ge=0)
     end: float = Field(gt=0)
     title: str = Field(default="", max_length=100)
     game_video: bool = True
-    webcam: bool = True
+    # Webcams to show, in drawing order (later = on top). Leave out to use the default
+    # layout for every webcam; [] = no webcams.
+    cams: list[CamPlacement] | None = None
+    webcam: bool | None = None  # older pages: true/false = all webcams in default spots / none
     audio: list[str] = Field(default_factory=lambda: list(clipper.AUDIO_NAMES))
 
 
@@ -198,9 +214,15 @@ async def create_clip(sid: str, req: ClipRequest):
     bad = [a for a in req.audio if a not in clipper.AUDIO_NAMES]
     if bad:
         raise HTTPException(400, f"Unknown audio track(s): {bad}")
-    if req.webcam and not session.get("webcam"):
-        req.webcam = False
-    if not (req.game_video or req.webcam or req.audio):
+    known = {c["id"] for c in clipper.session_webcams(session)}
+    if req.cams is None:
+        req.cams = [] if req.webcam is False else [CamPlacement(**p) for p in clipper.default_layout(session, settings)]
+    unknown = [c.id for c in req.cams if c.id not in known]
+    if unknown:
+        raise HTTPException(400, f"This session has no webcam {unknown[0]!r}.")
+    if len({c.id for c in req.cams}) != len(req.cams):
+        raise HTTPException(400, "Each webcam can only be placed once.")
+    if not (req.game_video or req.cams or req.audio):
         raise HTTPException(400, "Pick at least one video or audio source.")
 
     for job_id in [j for j, job in JOBS.items() if time.time() - job["created"] > 86400]:
@@ -225,8 +247,9 @@ async def _run_job(job, session, req):
     if _slots is None:
         _slots = asyncio.Semaphore(settings.max_parallel_clips)
     clip_id = secrets.token_urlsafe(9)
-    has_video = req.game_video or req.webcam
+    has_video = req.game_video or bool(req.cams)
     ext = ".mp4" if has_video else ".m4a"
+    cams = clipper.session_webcams(session)
     settings.work_dir.mkdir(parents=True, exist_ok=True)
     out = settings.work_dir / f"{clip_id}{ext}"
     try:
@@ -234,9 +257,10 @@ async def _run_job(job, session, req):
             job["status"] = "encoding"
             ttl = 3 * 3600
             game_url = storage.presign(session["original"]["game"], ttl)
-            cam_url = storage.presign(session["original"]["webcam"], ttl) if session["original"].get("webcam") else None
-            cmd = clipper.build_command(session, req.start, req.end, req.game_video, req.webcam, req.audio,
-                                        game_url, cam_url, out, settings)
+            cam_urls = {c["id"]: storage.presign(c["original"], ttl) for c in cams if c.get("original")}
+            placements = [c.model_dump() for c in req.cams]
+            cmd = clipper.build_command(session, req.start, req.end, req.game_video, placements, req.audio,
+                                        game_url, cam_urls, out, settings)
             log.info("clip %s: %s", clip_id, " ".join(a if "://" not in a else "<url>" for a in cmd))
 
             def progress(p):
@@ -254,7 +278,9 @@ async def _run_job(job, session, req):
         meta = {
             "id": clip_id, "session_id": session["id"], "title": req.title or name.rsplit(".", 1)[0],
             "start": req.start, "end": req.end, "duration": round(req.end - req.start, 3),
-            "game_video": req.game_video, "webcam": req.webcam, "audio": req.audio,
+            "game_video": req.game_video, "webcam": bool(req.cams), "audio": req.audio,
+            "cams": [{"id": c.id, "label": next((w.get("label") for w in cams if w["id"] == c.id), c.id)}
+                     for c in req.cams],
             "key": key, "filename": name, "size": out.stat().st_size,
             "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         }

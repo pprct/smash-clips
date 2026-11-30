@@ -85,9 +85,13 @@ smash-clips/
   seeks well). The uploader automatically and losslessly fixes any MP4 that ended up
   *fragmented* (e.g. a crashed Hybrid MP4), because the server can't jump around in those.
 - **Keyframe interval** 1–2 s, as you planned. It makes clipping faster.
-- **Webcam**: Source Record filter on the webcam source, set to record when the main recording
-  starts, so both files start together. If they're out of sync, measure the gap once
-  (e.g. a clap) and pass `--webcam-offset` (seconds the webcam started *after* the game; negative if before).
+- **Webcams (0–5)**: a Source Record filter on each webcam source, set to record when the main
+  recording starts. That includes friends' cams brought in with vdo.ninja as Browser sources.
+  End each filter's file name with `webcam <name>`, e.g. `%CCYY-%MM-%DD %hh-%mm-%ss webcam Mark`:
+  the uploader finds them by the word "webcam" and the time, and uses `<name>` as the label.
+  If a cam is out of sync (vdo.ninja is often a bit late), measure the gap once (e.g. a clap)
+  and set its offset in the upload window (remembered per name), or pass `--webcam-offset`
+  (seconds that webcam started *after* the game; negative if before).
 
 ## Using it
 
@@ -118,7 +122,8 @@ Prefer the command line? Same thing:
 ```bash
 python upload.py --game "D:\OBS\2026-11-28 20-01-12.mkv" --webcam "D:\OBS\2026-11-28 20-01-12 webcam.mkv" --title "Friday netplay"
 ```
-Useful options: `--encoder h264_nvenc` (much faster previews on an NVIDIA GPU; `h264_qsv` for
+Several webcams: repeat `--webcam` (with optional `--webcam-label` / `--webcam-offset` in the same
+order). Useful options: `--encoder h264_nvenc` (much faster previews on an NVIDIA GPU; `h264_qsv` for
 Intel, `h264_amf` for AMD), `--webcam-offset 0.4`, `--dry-run`. The session shows up on the
 site when the upload finishes.
 
@@ -128,7 +133,9 @@ video shows the In→Out range: click/drag it to seek, drag the **IN**/**OUT** f
 (the video follows, so you see the exact frame). Yellow ticks are markers. Fine-tune with the
 ±frame/±second buttons (`,` and `.` step one frame), check **Play In→Out**, tick what to
 include, then **Make clip**. The clip shows up in the list with Watch / Download / Copy link.
-The webcam box in the player matches where it will appear in the clip. The preview always
+Each webcam has its own checkbox; drag a webcam to move it and drag its corner to resize it.
+The clip uses exactly the layout you see (remembered per session in your browser; **Reset layout**
+puts them back). With **Game video** unticked, the webcams are placed on black. The preview always
 plays all audio mixed; only the checked tracks go in the clip.
 
 ### 4. Admin page

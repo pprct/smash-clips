@@ -3,7 +3,7 @@
 
 const $ = (id) => document.getElementById(id);
 const main = $("mainVideo");
-const cam = $("camVideo");
+const frame = $("frame");
 
 let session = null;   // current session (from /api/sessions/<id>)
 let inPoint = null;   // seconds
@@ -56,7 +56,7 @@ async function showList(refresh = false) {
   $("sessionView").hidden = true;
   $("listView").hidden = false;
   main.removeAttribute("src"); main.load();
-  cam.removeAttribute("src"); cam.load();
+  clearCams();
   const sessions = await api(`/api/sessions${refresh ? "?refresh=1" : ""}`);
   const list = $("sessionList");
   list.replaceChildren(...sessions.map((s) => el("li", {},
@@ -64,7 +64,7 @@ async function showList(refresh = false) {
       el("strong", { textContent: s.title }),
       el("span", { className: "muted", textContent:
         ` ${new Date(s.recorded_at).toLocaleDateString()} · ${fmt(s.duration, false)}` +
-        (s.has_webcam ? " · webcam" : "") +
+        (s.webcam_count ? ` · ${s.webcam_count} webcam${s.webcam_count > 1 ? "s" : ""}` : "") +
         (s.markers && s.markers.length ? ` · ${s.markers.length} markers` : "") }),
     ))));
   $("emptyList").hidden = sessions.length > 0;
@@ -82,14 +82,11 @@ async function openSession(id) {
   document.title = `${session.title} · Smash Clips`;
 
   main.src = session.preview_url;
-  if (session.webcam_preview_url) {
-    cam.src = session.webcam_preview_url;
-    placeCam();
-  } else {
-    cam.removeAttribute("src");
-  }
-  $("optCamLabel").hidden = !session.webcam_preview_url;
-  $("optCam").checked = !!session.webcam_preview_url;
+  const g = session.game || { width: 16, height: 9 };
+  frame.style.setProperty("--ratio", `${g.width} / ${g.height}`);
+  frame.style.setProperty("--r", g.width / g.height);
+  setupCams();
+  updateGameVisibility();
   document.querySelectorAll("[data-audio]").forEach((label) => {
     label.hidden = !session.audio_names.includes(label.dataset.audio);
   });
@@ -99,7 +96,6 @@ async function openSession(id) {
   renderMarkers();
   renderTimelineMarkers();
   renderClips();
-  updateCamVisibility();
 }
 
 // Markers (OBS chapter markers, if the uploader found any) as jump buttons.
@@ -111,40 +107,133 @@ function renderMarkers() {
   box.hidden = markers.length === 0;
 }
 
-// ---------- webcam overlay preview, kept in sync with the main video ----------
-function placeCam() {
-  const { scale, corner } = session.overlay;
-  cam.style.width = `${scale * 100}%`;
-  cam.style.top = cam.style.bottom = cam.style.left = cam.style.right = "";
-  cam.style[corner.includes("top") ? "top" : "bottom"] = "2%";
-  cam.style[corner.includes("left") ? "left" : "right"] = "1.5%";
+// ---------- webcams: placed on the frame, draggable/resizable, synced to the main video ----------
+// Positions are fractions of the game frame: x, y = top-left corner, w = width. The same
+// numbers are sent with the clip, so what you see is what the clip gets.
+let cams = [];  // {id, label, offset, aspect, wrap, video, cb}, in drawing order (last = on top)
+let layout = {}; // id -> {x, y, w}
+const layoutKey = () => `smashclips.layout.${session.id}`;
+
+function clearCams() {
+  cams.forEach((c) => { c.video.removeAttribute("src"); c.video.load(); c.wrap.remove(); });
+  cams = [];
+  $("camChecks").replaceChildren();
 }
 
-function camTarget() { return main.currentTime - (session?.webcam_offset || 0); }
-
-function syncCam(force = false) {
-  if (!cam.getAttribute("src")) return;
-  const t = camTarget();
-  const inRange = t >= 0 && (!cam.duration || t <= cam.duration);
-  cam.style.visibility = inRange ? "visible" : "hidden";
-  if (!inRange) return;
-  if (force || Math.abs(cam.currentTime - t) > 0.3) cam.currentTime = t;
-  if (main.paused !== cam.paused) main.paused ? cam.pause() : cam.play().catch(() => {});
+function loadLayout() {
+  try { return JSON.parse(localStorage.getItem(layoutKey())) || {}; } catch { return {}; }
+}
+function saveLayout() {
+  try {
+    localStorage.setItem(layoutKey(), JSON.stringify({
+      pos: layout, on: Object.fromEntries(cams.map((c) => [c.id, c.cb.checked])), order: cams.map((c) => c.id),
+    }));
+  } catch { /* private mode etc.: layout just isn't remembered */ }
 }
 
-function updateCamVisibility() {
-  cam.hidden = !$("optCam").checked || !cam.getAttribute("src");
+function setupCams(reset = false) {
+  clearCams();
+  const saved = reset ? {} : loadLayout();
+  const defaults = Object.fromEntries((session.default_layout || []).map((p) => [p.id, p]));
+  let list = (session.webcams || []).filter((c) => c.preview_url);
+  if (saved.order) list.sort((a, b) => saved.order.indexOf(a.id) - saved.order.indexOf(b.id));
+  for (const c of list) {
+    const video = el("video", { muted: true, playsInline: true, preload: "auto", src: c.preview_url });
+    video.muted = true;
+    const handle = el("div", { className: "cam-resize", title: "Drag to resize" });
+    const wrap = el("div", { className: "cam", title: `${c.label}: drag to move` },
+      video, el("span", { className: "cam-label", textContent: c.label }), handle);
+    wrap.style.aspectRatio = `${c.width || 16} / ${c.height || 9}`;
+    frame.append(wrap);
+    const cb = el("input", { type: "checkbox", checked: saved.on?.[c.id] ?? true });
+    cb.onchange = () => { applyCams(); saveLayout(); };
+    $("camChecks").append(el("label", {}, cb, ` ${c.label}${/webcam/i.test(c.label) ? "" : " cam"}`));
+    const cam = { ...c, aspect: (c.height || 9) / (c.width || 16), wrap, video, cb };
+    cams.push(cam);
+    layout[c.id] = saved.pos?.[c.id] || defaults[c.id] || { x: 0.02, y: 0.02, w: 0.2 };
+    enableDrag(cam, handle);
+  }
+  $("camHelp").hidden = cams.length === 0;
+  applyCams();
+  syncCams(true);
+}
+$("resetLayoutBtn").onclick = () => {
+  try { localStorage.removeItem(layoutKey()); } catch { /* ignore */ }
+  setupCams(true);
+};
+
+function frameRatio() { const r = frame.getBoundingClientRect(); return r.width / r.height || 16 / 9; }
+
+function applyCams() {
+  cams.forEach((c, i) => {
+    const p = layout[c.id];
+    c.wrap.hidden = !c.cb.checked;
+    c.wrap.style.left = `${p.x * 100}%`;
+    c.wrap.style.top = `${p.y * 100}%`;
+    c.wrap.style.width = `${p.w * 100}%`;
+    c.wrap.style.zIndex = 2 + i;
+  });
 }
 
-main.addEventListener("play", () => syncCam(true));
-main.addEventListener("pause", () => { cam.pause(); syncCam(true); });
-main.addEventListener("seeked", () => syncCam(true));
-main.addEventListener("ratechange", () => { cam.playbackRate = main.playbackRate; });
+function enableDrag(cam, handle) {
+  let start = null;
+  cam.wrap.addEventListener("pointerdown", (e) => {
+    const box = frame.getBoundingClientRect();
+    start = { mode: e.target === handle ? "resize" : "move", px: e.clientX, py: e.clientY,
+              box, ...layout[cam.id] };
+    cams.push(...cams.splice(cams.indexOf(cam), 1)); // bring to front (drawn last = on top)
+    applyCams();
+    try { cam.wrap.setPointerCapture(e.pointerId); } catch { /* keeps working without capture */ }
+    cam.wrap.classList.add("dragging");
+    e.preventDefault();
+    e.stopPropagation();
+  });
+  cam.wrap.addEventListener("pointermove", (e) => {
+    if (!start) return;
+    const dx = (e.clientX - start.px) / start.box.width;
+    const dy = (e.clientY - start.py) / start.box.height;
+    const p = layout[cam.id];
+    if (start.mode === "move") {
+      const h = start.w * cam.aspect * frameRatio(); // height as a fraction of the frame
+      p.x = Math.min(1 - 0.05, Math.max(-start.w + 0.05, start.x + dx)); // keep a bit on screen
+      p.y = Math.min(1 - 0.05, Math.max(-h + 0.05, start.y + dy));
+    } else {
+      p.w = Math.min(1, Math.max(0.06, start.w + dx));
+    }
+    applyCams();
+  });
+  const end = () => {
+    if (!start) return;
+    start = null;
+    cam.wrap.classList.remove("dragging");
+    saveLayout();
+  };
+  cam.wrap.addEventListener("pointerup", end);
+  cam.wrap.addEventListener("pointercancel", end);
+}
+
+function syncCams(force = false) {
+  for (const c of cams) {
+    const t = main.currentTime - (c.offset || 0); // webcam time = game time - offset
+    const inRange = t >= 0 && (!c.video.duration || t <= c.video.duration);
+    c.video.style.visibility = inRange ? "visible" : "hidden";
+    if (!inRange) { c.video.pause(); continue; }
+    if (force || Math.abs(c.video.currentTime - t) > 0.3) c.video.currentTime = t;
+    if (main.paused !== c.video.paused) main.paused ? c.video.pause() : c.video.play().catch(() => {});
+  }
+}
+
+function updateGameVisibility() { frame.classList.toggle("no-game", !$("optGame").checked); }
+$("optGame").addEventListener("change", updateGameVisibility);
+
+main.addEventListener("play", () => syncCams(true));
+main.addEventListener("pause", () => { cams.forEach((c) => c.video.pause()); syncCams(true); });
+main.addEventListener("seeked", () => syncCams(true));
+main.addEventListener("ratechange", () => { cams.forEach((c) => { c.video.playbackRate = main.playbackRate; }); });
 main.addEventListener("timeupdate", () => {
-  syncCam();
+  syncCams();
   if (stopAt != null && main.currentTime >= stopAt) { main.pause(); stopAt = null; }
 });
-$("optCam").addEventListener("change", updateCamVisibility);
 
 // ---------- In / Out ----------
 function updateInOut() {
@@ -262,7 +351,7 @@ $("timeline").addEventListener("pointerdown", (e) => {
   }
   dragStartX = e.clientX;
   main.pause();
-  $("timeline").setPointerCapture(e.pointerId);
+  try { $("timeline").setPointerCapture(e.pointerId); } catch { /* keeps working without capture */ }
   $("timeline").classList.add("dragging");
   if (drag !== "pair") dragTo(e.clientX);
   e.preventDefault();
@@ -303,10 +392,10 @@ $("makeClipBtn").onclick = async () => {
   const body = {
     start: inPoint, end: outPoint, title: $("clipTitle").value.trim(),
     game_video: $("optGame").checked,
-    webcam: $("optCam").checked && !!session.webcam_preview_url,
+    cams: cams.filter((c) => c.cb.checked).map((c) => ({ id: c.id, ...layout[c.id] })), // drawing order
     audio,
   };
-  if (!body.game_video && !body.webcam && audio.length === 0) return showError("Pick at least one thing to include.");
+  if (!body.game_video && !body.cams.length && audio.length === 0) return showError("Pick at least one thing to include.");
   if (outPoint - inPoint > session.max_clip_seconds) return showError(`Clips can be at most ${session.max_clip_seconds} seconds.`);
 
   $("makeClipBtn").disabled = true;
@@ -350,7 +439,8 @@ function renderClips(highlightId) {
   const list = $("clipList");
   list.replaceChildren(...session.clips.map((c) => {
     const parts = [
-      c.game_video && "game", c.webcam && "webcam",
+      c.game_video && "game",
+      ...(c.cams ? c.cams.map((w) => w.label) : [c.webcam && "webcam"]),
       ...c.audio.map((a) => ({ game: "game audio", mic: "mic", discord: "discord" }[a])),
     ].filter(Boolean).join(", ");
     const shareUrl = new URL(c.share_url, location.origin).href;

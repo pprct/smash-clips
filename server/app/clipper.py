@@ -20,62 +20,109 @@ def _even(n):
     return n - (n % 2)
 
 
-def overlay_position(corner, margin):
-    x = f"{margin}" if "left" in corner else f"W-w-{margin}"
-    y = f"{margin}" if "top" in corner else f"H-h-{margin}"
-    return x, y
+MAX_WEBCAMS = 5
 
 
-def build_command(session, start, end, game_video, webcam, audio, game_url, cam_url, out_path, settings):
+def session_webcams(session):
+    """The session's webcams as a list (0-5 items), each:
+    {id, label, width, height, fps, offset, original, preview}.
+    Sessions uploaded before multi-webcam support have a single "webcam" entry; they're
+    read as a one-item list with id "cam1", so old sessions keep working."""
+    if "webcams" in session:
+        return session["webcams"] or []
+    if session.get("webcam"):
+        return [{
+            "id": "cam1", "label": "Webcam", **session["webcam"],
+            "offset": float(session.get("webcam_offset", 0)),
+            "original": session["original"].get("webcam"),
+            "preview": session.get("preview", {}).get("webcam"),
+        }]
+    return []
+
+
+def default_layout(session, settings):
+    """Where webcams go if nobody has moved them: WEBCAM_SCALE wide, stacked down the
+    WEBCAM_CORNER side (top-left by default), wrapping to the other side after three.
+    Positions are fractions of the game frame: x, y = top-left corner, w = width."""
+    game = session.get("game") or {"width": 1920, "height": 1080}
+    frame_ratio = game["width"] / game["height"]
+    margin_x = settings.webcam_margin / game["width"]
+    margin_y = settings.webcam_margin / game["height"]
+    w = settings.webcam_scale
+    left = "left" in settings.webcam_corner
+    top = "top" in settings.webcam_corner
+    layout, y_used = [], {True: 0.0, False: 0.0}
+    for i, cam in enumerate(session_webcams(session)):
+        side_left = left if i < 3 else not left
+        h = w * frame_ratio * cam.get("height", 9) / max(1, cam.get("width", 16))  # height as a fraction
+        x = margin_x if side_left else 1 - w - margin_x
+        y = margin_y + y_used[side_left] if top else 1 - margin_y - h - y_used[side_left]
+        y_used[side_left] += h + margin_y
+        layout.append({"id": cam["id"], "x": round(x, 4), "y": round(y, 4), "w": w})
+    return layout
+
+
+def build_command(session, start, end, game_video, cams, audio, game_url, cam_urls, out_path, settings):
     """Returns the ffmpeg argument list. Pure function (no I/O) so it's easy to test.
 
     session  : the session.json dict
     start/end: In and Out, in seconds on the game recording's timeline
+    cams     : webcams to show, in drawing order (later ones on top), each
+               {"id", "x", "y", "w"}: position and width as fractions of the game frame
     audio    : list of names from AUDIO_NAMES to mix
+    cam_urls : {cam id: link to that webcam's original}
     """
     duration = end - start
     tracks = session.get("audio_tracks", {})
     audio_idx = [tracks[name] for name in audio if name in tracks]
+    by_id = {c["id"]: c for c in session_webcams(session)}
+    cams = [c for c in cams if c["id"] in by_id and cam_urls.get(c["id"])]
     use_game = game_video or bool(audio_idx)
-    use_cam = webcam and session.get("webcam") is not None
-    if not (game_video or use_cam or audio_idx):
+    if not (game_video or cams or audio_idx):
         raise ValueError("Nothing selected: pick at least one video or audio source.")
 
     cmd = ["ffmpeg", "-hide_banner", "-nostdin", "-y", "-nostats", "-progress", "pipe:1"]
     n = 0
-    g = c = None
+    g = None
     if use_game:
         # -ss before -i = jump close to the In point first, then decode precisely from there.
         cmd += ["-ss", f"{start:.3f}", "-i", game_url]
         g, n = n, n + 1
-    cam_delay = 0.0
-    if use_cam:
-        # webcam_offset = how many seconds after the game recording the webcam recording
-        # started. Webcam time = game time - offset.
-        cam_start = start - float(session.get("webcam_offset", 0))
-        if cam_start < 0:  # clip starts before the webcam existed: show it once it begins
-            cam_delay, cam_start = -cam_start, 0.0
-        cmd += ["-ss", f"{cam_start:.3f}", "-i", cam_url]
-        c, n = n, n + 1
+    cam_inputs = []  # (input index, placement, delay)
+    for place in cams:
+        # offset = how many seconds after the game recording this webcam recording started.
+        # Webcam time = game time - offset.
+        cam_start = start - float(by_id[place["id"]].get("offset", 0))
+        delay = 0.0
+        if cam_start < 0:  # clip starts before this webcam existed: show it once it begins
+            delay, cam_start = -cam_start, 0.0
+        cmd += ["-ss", f"{cam_start:.3f}", "-i", cam_urls[place["id"]]]
+        cam_inputs.append((n, place, delay))
+        n += 1
 
     filters, maps = [], []
 
     # --- video ---
-    has_video = game_video or use_cam
-    if game_video and use_cam:
-        width = _even(session["game"]["width"] * settings.webcam_scale)
-        x, y = overlay_position(settings.webcam_corner, settings.webcam_margin)
-        filters.append(f"[{c}:v]scale={width}:-2,setpts=PTS-STARTPTS+{cam_delay:.3f}/TB[cam]")
-        filters.append(f"[{g}:v][cam]overlay={x}:{y}:eof_action=pass[v]")
+    has_video = game_video or bool(cam_inputs)
+    game = session.get("game") or {"width": 1920, "height": 1080, "fps": 30}
+    W, H = _even(game["width"]), _even(game["height"])
+    if cam_inputs:
+        if game_video:
+            base = f"[{g}:v]"
+        else:  # webcams only: same layout, on a black frame the size of the game video
+            fps = game.get("fps") or 30
+            filters.append(f"color=c=black:s={W}x{H}:r={fps}:d={duration:.3f}[bg]")
+            base = "[bg]"
+        for k, (idx, place, delay) in enumerate(cam_inputs):
+            width = max(16, _even(place["w"] * W))
+            x, y = round(place["x"] * W), round(place["y"] * H)
+            filters.append(f"[{idx}:v]scale={width}:-2,setpts=PTS-STARTPTS+{delay:.3f}/TB[c{k}]")
+            out = "[v]" if k == len(cam_inputs) - 1 else f"[o{k}]"
+            filters.append(f"{base}[c{k}]overlay={x}:{y}:eof_action=pass{out}")
+            base = out
         maps += ["-map", "[v]"]
     elif game_video:
         maps += ["-map", f"{g}:v:0"]
-    elif use_cam:  # webcam only, full frame
-        if cam_delay > 0:
-            filters.append(f"[{c}:v]tpad=start_duration={cam_delay:.3f}:start_mode=clone[v]")
-            maps += ["-map", "[v]"]
-        else:
-            maps += ["-map", f"{c}:v:0"]
 
     # --- audio ---
     if len(audio_idx) == 1:

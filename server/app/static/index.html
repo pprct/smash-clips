@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Smash Clips</title>
-  <link rel="stylesheet" href="/static/style.css?v=4">
+  <link rel="stylesheet" href="/static/style.css?v=5">
 </head>
 <body>
   <header class="topbar">
@@ -28,8 +28,10 @@
     <h2 id="sessionTitle"></h2>
 
     <div id="stage" class="stage">
-      <video id="mainVideo" controls playsinline preload="metadata"></video>
-      <video id="camVideo" class="cam" muted playsinline preload="auto"></video>
+      <!-- #frame has the game video's exact shape, so webcam positions here = positions in the clip -->
+      <div id="frame" class="frame">
+        <video id="mainVideo" controls playsinline preload="metadata"></video>
+      </div>
     </div>
 
     <!-- Clip timeline: In→Out range, draggable In/Out handles, playhead, OBS markers -->
@@ -72,11 +74,13 @@
       <fieldset class="sources">
         <legend>Include in clip</legend>
         <label><input type="checkbox" id="optGame" checked> Game video</label>
-        <label id="optCamLabel"><input type="checkbox" id="optCam" checked> Webcam overlay</label>
+        <span id="camChecks" class="cam-checks"></span>
         <label data-audio="game"><input type="checkbox" id="optAudioGame" checked> Game audio</label>
         <label data-audio="mic"><input type="checkbox" id="optAudioMic" checked> My mic</label>
         <label data-audio="discord"><input type="checkbox" id="optAudioDiscord" checked> Discord audio</label>
       </fieldset>
+      <p id="camHelp" class="muted small" hidden>Drag a webcam to move it, drag its corner to resize. The clip uses
+        exactly this layout. <button id="resetLayoutBtn" class="link small">Reset layout</button></p>
       <p class="muted small">The preview always plays all audio mixed together; the clip uses only what's checked.</p>
 
       <div class="make">
@@ -97,6 +101,6 @@
     </section>
   </main>
 
-  <script src="/static/app.js?v=5"></script>
+  <script src="/static/app.js?v=6"></script>
 </body>
 </html>

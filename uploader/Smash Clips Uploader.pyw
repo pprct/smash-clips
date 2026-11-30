@@ -88,22 +88,33 @@ def stamp_of(path):
         return None
 
 
-def find_webcam_for(game):
-    """The webcam file recorded alongside this game file: a file with 'webcam' in its name,
-    in the same folder or a subfolder, whose time stamp (or modified time) is closest."""
+MAX_WEBCAMS = 5
+
+
+def find_webcams_for(game):
+    """The webcam files recorded alongside this game file (up to 5): files with 'webcam' in
+    their name, in the same folder or a subfolder, whose time stamp is within 15 s of the
+    game's (or, for files without a time stamp in the name, modified within 2 minutes)."""
     folders = [game.parent] + [d for d in game.parent.iterdir() if d.is_dir()]
     cams = [p for d in folders for p in video_files(d) if is_webcam_file(p)]
-    if not cams:
-        return None
-    game_stamp = stamp_of(game)
-    if game_stamp:
-        scored = [(abs((s - game_stamp).total_seconds()), p) for p in cams if (s := stamp_of(p))]
-        best = min(scored, default=None, key=lambda x: x[0])
-        if best and best[0] <= 15:
-            return best[1]
-    game_mtime = game.stat().st_mtime
-    diff, best = min((abs(p.stat().st_mtime - game_mtime), p) for p in cams)
-    return best if diff <= 120 else None
+    game_stamp, game_mtime = stamp_of(game), game.stat().st_mtime
+    found = []
+    for p in cams:
+        stamp = stamp_of(p)
+        if game_stamp and stamp:
+            close = abs((stamp - game_stamp).total_seconds()) <= 15
+        else:
+            close = abs(p.stat().st_mtime - game_mtime) <= 120
+        if close:
+            found.append(p)
+    return sorted(found, key=lambda p: p.name.lower())[:MAX_WEBCAMS]
+
+
+def webcam_label(path, number):
+    """'2026-11-30 20-15-03 webcam Mark.mkv' -> 'Mark'; nothing after 'webcam' -> 'Webcam 2'."""
+    m = re.search(r"webcam[\s_-]*(.+)$", path.stem, re.IGNORECASE)
+    name = m.group(1).strip(" _-") if m else ""
+    return name[:40] or f"Webcam {number}"
 
 
 def default_title(game=None):
@@ -159,22 +170,20 @@ class App:
         self.game_note = ttk.Label(f, text="", foreground="#b36b00")
         self.game_note.grid(row=row, column=1, sticky="w", padx=6)
         row += 1
-        ttk.Label(f, text="Webcam recording").grid(row=row, column=0, sticky="w", pady=3)
-        self.cam = tk.StringVar()
-        self.cam_entry = ttk.Entry(f, textvariable=self.cam)
-        self.cam_entry.grid(row=row, column=1, sticky="ew", padx=6)
-        cam_buttons = ttk.Frame(f)
-        cam_buttons.grid(row=row, column=2, sticky="ew")
-        self.cam_browse = ttk.Button(cam_buttons, text="Browse…", command=self.pick_cam)
-        self.cam_browse.pack(side="left")
-        self.cam_clear = ttk.Button(cam_buttons, text="✕", width=3, command=lambda: self.cam.set(""))
-        self.cam_clear.pack(side="left", padx=(4, 0))
+        # Webcams: one row each (include, name, file, sync offset, remove)
+        ttk.Label(f, text="Webcams").grid(row=row, column=0, sticky="nw", pady=3)
+        self.cam_box = ttk.Frame(f)
+        self.cam_box.grid(row=row, column=1, columnspan=2, sticky="ew", padx=6)
+        self.cam_box.columnconfigure(2, weight=1)
+        self.cam_rows = []  # dicts: path, use (BooleanVar), label (StringVar), offset (StringVar), widgets
         row += 1
         cam_opts = ttk.Frame(f)
-        cam_opts.grid(row=row, column=1, columnspan=2, sticky="w", padx=6)
+        cam_opts.grid(row=row, column=1, columnspan=2, sticky="w", padx=6, pady=(2, 0))
         self.use_cam = tk.BooleanVar(value=self.settings.get("upload_webcam", True))
-        ttk.Checkbutton(cam_opts, text="Upload webcam", variable=self.use_cam,
+        ttk.Checkbutton(cam_opts, text="Upload webcams", variable=self.use_cam,
                         command=self.on_use_cam_changed).pack(side="left")
+        self.add_cam_btn = ttk.Button(cam_opts, text="Add webcam…", command=self.pick_cam)
+        self.add_cam_btn.pack(side="left", padx=(10, 0))
         self.cam_hint = ttk.Label(cam_opts, foreground="gray")
         self.cam_hint.pack(side="left", padx=(10, 0))
         row += 1
@@ -203,10 +212,6 @@ class App:
         self.encoder = tk.StringVar(value=next((n for n in enc_names if ENCODERS[n] == saved_enc), enc_names[0]))
         ttk.Combobox(adv, textvariable=self.encoder, values=enc_names, state="readonly", width=24).grid(
             row=0, column=1, sticky="w", padx=6)
-        ttk.Label(adv, text="Webcam offset (s)").grid(row=0, column=2, sticky="w", padx=(16, 0))
-        self.offset = tk.StringVar(value=str(self.settings.get("webcam_offset", 0)))
-        ttk.Spinbox(adv, textvariable=self.offset, from_=-10, to=10, increment=0.1, width=7).grid(
-            row=0, column=3, sticky="w", padx=6)
         row += 1
 
         # Buttons
@@ -244,7 +249,7 @@ class App:
         def show_end(entry):
             entry.icursor("end")
             entry.xview("end")
-        for var, entry in ((self.folder, self.folder_entry), (self.game, self.game_entry), (self.cam, self.cam_entry)):
+        for var, entry in ((self.folder, self.folder_entry), (self.game, self.game_entry)):
             var.trace_add("write", lambda *_, e=entry: e.after(50, show_end, e))
             entry.bind("<Configure>", lambda _ev, e=entry: show_end(e))
         root.protocol("WM_DELETE_WINDOW", self.on_close)
@@ -272,10 +277,47 @@ class App:
             self.fill_from_game(Path(p))
 
     def pick_cam(self):
+        if len(self.cam_rows) >= MAX_WEBCAMS:
+            messagebox.showinfo("Smash Clips", f"At most {MAX_WEBCAMS} webcams per session.")
+            return
         start = Path(self.game.get()).parent if self.game.get() else self.folder.get() or None
         p = filedialog.askopenfilename(initialdir=start, filetypes=[("Videos", "*.mkv *.mp4 *.mov"), ("All files", "*.*")])
-        if p:
-            self.cam.set(p)
+        if p and Path(p) not in [r["path"] for r in self.cam_rows]:
+            self.add_cam_row(Path(p))
+
+    def add_cam_row(self, path):
+        """One webcam row. The name defaults to the text after 'webcam' in the file name; the
+        sync offset is remembered per name (e.g. a friend's vdo.ninja cam that's always late)."""
+        label = webcam_label(path, len(self.cam_rows) + 1)
+        remembered = self.settings.get("cam_offsets", {}).get(label, 0)
+        r = {"path": path, "use": tk.BooleanVar(value=True), "label": tk.StringVar(value=label),
+             "offset": tk.StringVar(value=str(remembered))}
+        i = len(self.cam_rows)
+        r["widgets"] = [
+            ttk.Checkbutton(self.cam_box, variable=r["use"]),
+            ttk.Entry(self.cam_box, textvariable=r["label"], width=12),
+            ttk.Label(self.cam_box, text=path.name, foreground="gray"),
+            ttk.Label(self.cam_box, text="offset s"),
+            ttk.Spinbox(self.cam_box, textvariable=r["offset"], from_=-10, to=10, increment=0.1, width=6),
+            ttk.Button(self.cam_box, text="✕", width=3, command=lambda: self.remove_cam_row(r)),
+        ]
+        for col, w in enumerate(r["widgets"]):
+            w.grid(row=i, column=col, sticky="w" if col != 2 else "ew", padx=(0, 6), pady=1)
+        self.cam_rows.append(r)
+        self.on_use_cam_changed(save=False)
+
+    def remove_cam_row(self, r):
+        for w in r["widgets"]:
+            w.destroy()
+        self.cam_rows.remove(r)
+        for i, other in enumerate(self.cam_rows):  # close the gap
+            for col, w in enumerate(other["widgets"]):
+                w.grid_configure(row=i)
+        self.on_use_cam_changed(save=False)
+
+    def clear_cam_rows(self):
+        for r in list(self.cam_rows):
+            self.remove_cam_row(r)
 
     def use_newest(self, quiet=False):
         folder = self.folder.get()
@@ -292,18 +334,27 @@ class App:
         self.fill_from_game(game)
 
     def fill_from_game(self, game):
-        cam = find_webcam_for(game) if game.exists() else None
-        self.cam.set(str(cam) if cam else "")
+        self.clear_cam_rows()
+        if game.exists():
+            for cam in find_webcams_for(game):
+                self.add_cam_row(cam)
         self.title.set(default_title(game) if game.exists() else "")
 
     def on_use_cam_changed(self, save=True):
-        """'Upload webcam' unticked: the webcam box is greyed out and ignored (still filled in,
+        """'Upload webcams' unticked: the webcam rows are greyed out and ignored (still listed,
         so ticking it again needs no re-picking). The choice is remembered."""
-        state = "normal" if self.use_cam.get() else "disabled"
-        for w in (self.cam_entry, self.cam_browse, self.cam_clear):
-            w.configure(state=state)
-        self.cam_hint.configure(text="Leave the box empty if there's no webcam file." if self.use_cam.get()
-                                else "Only the game recording will be uploaded.")
+        on = self.use_cam.get()
+        for r in self.cam_rows:
+            for w in r["widgets"]:
+                w.configure(state="normal" if on else "disabled")
+        self.add_cam_btn.configure(state="normal" if on else "disabled")
+        if not on:
+            hint = "Only the game recording will be uploaded."
+        elif not self.cam_rows:
+            hint = "No webcam files found for this recording."
+        else:
+            hint = "Offset: + seconds if that cam is late."
+        self.cam_hint.configure(text=hint)
         if save:
             self.remember()
 
@@ -314,14 +365,18 @@ class App:
     def remember(self):
         self.settings.update(
             folder=self.folder.get(), audio=self.audio.get(),
-            encoder=ENCODERS.get(self.encoder.get(), "libx264"), webcam_offset=self.offset_value(),
-            upload_webcam=self.use_cam.get(),
+            encoder=ENCODERS.get(self.encoder.get(), "libx264"), upload_webcam=self.use_cam.get(),
         )
+        offsets = self.settings.setdefault("cam_offsets", {})
+        for r in self.cam_rows:  # remember each webcam's offset by its name
+            if r["label"].get().strip():
+                offsets[r["label"].get().strip()] = self.offset_of(r)
         save_settings(self.settings)
 
-    def offset_value(self):
+    @staticmethod
+    def offset_of(r):
         try:
-            return float(self.offset.get())
+            return float(r["offset"].get())
         except ValueError:
             return 0.0
 
@@ -331,9 +386,10 @@ class App:
         if not game.is_file():
             messagebox.showerror("Smash Clips", "Pick the game recording first.")
             return
-        cam = self.cam.get().strip() if self.use_cam.get() else ""
-        if cam and not Path(cam).is_file():
-            messagebox.showerror("Smash Clips", "The webcam file doesn't exist. Clear it or pick another.")
+        cams = [r for r in self.cam_rows if r["use"].get()] if self.use_cam.get() else []
+        missing = [r["path"].name for r in cams if not r["path"].is_file()]
+        if missing:
+            messagebox.showerror("Smash Clips", f"Webcam file not found: {missing[0]}. Remove it with ✕.")
             return
         if mode == "upload" and str(game) in self.settings.get("uploaded", []):
             if not messagebox.askyesno("Smash Clips", "This recording was already uploaded. Upload it again as a new session?"):
@@ -341,10 +397,10 @@ class App:
         self.remember()
         args = [python_for_child(), "-u", str(UPLOAD_SCRIPT), "--game", str(game),
                 "--tracks", AUDIO_CHOICES[self.audio.get()][1],
-                "--encoder", ENCODERS[self.encoder.get()],
-                "--webcam-offset", str(self.offset_value())]
-        if cam:
-            args += ["--webcam", cam]
+                "--encoder", ENCODERS[self.encoder.get()]]
+        for i, r in enumerate(cams):
+            args += ["--webcam", str(r["path"]), "--webcam-label", r["label"].get().strip() or f"Webcam {i + 1}",
+                     "--webcam-offset", str(self.offset_of(r))]
         if self.title.get().strip():
             args += ["--title", self.title.get().strip()]
         if mode == "check":
