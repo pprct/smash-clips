@@ -103,7 +103,8 @@ Double-click **`Smash Clips Uploader.pyw`** (in `uploader/`). The first time, pi
 recordings folder; it's remembered. Then:
 1. **Use newest recording** fills in the game recording, finds the matching webcam file
    (a file with "webcam" in its name, recorded at the same time) and suggests a title.
-2. Choose the audio: **Game audio only** or **Game + my mic + Discord**.
+2. Choose the audio: **Game audio only** or **Game + my mic + Discord**. Untick
+   **Upload webcam** to upload the game recording only (remembered for next time).
 3. **Check files** (a few seconds: confirms resolution, audio tracks, webcam), then **Upload**.
 
 It shows progress, can be cancelled (nothing is added to the site), and marks recordings it

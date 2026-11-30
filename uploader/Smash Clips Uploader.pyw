@@ -164,11 +164,18 @@ class App:
         self.cam_entry.grid(row=row, column=1, sticky="ew", padx=6)
         cam_buttons = ttk.Frame(f)
         cam_buttons.grid(row=row, column=2, sticky="ew")
-        ttk.Button(cam_buttons, text="Browse…", command=self.pick_cam).pack(side="left")
-        ttk.Button(cam_buttons, text="✕", width=3, command=lambda: self.cam.set("")).pack(side="left", padx=(4, 0))
+        self.cam_browse = ttk.Button(cam_buttons, text="Browse…", command=self.pick_cam)
+        self.cam_browse.pack(side="left")
+        self.cam_clear = ttk.Button(cam_buttons, text="✕", width=3, command=lambda: self.cam.set(""))
+        self.cam_clear.pack(side="left", padx=(4, 0))
         row += 1
-        ttk.Label(f, text="Leave empty if there's no separate webcam file.", foreground="gray").grid(
-            row=row, column=1, sticky="w", padx=6)
+        cam_opts = ttk.Frame(f)
+        cam_opts.grid(row=row, column=1, columnspan=2, sticky="w", padx=6)
+        self.use_cam = tk.BooleanVar(value=self.settings.get("upload_webcam", True))
+        ttk.Checkbutton(cam_opts, text="Upload webcam", variable=self.use_cam,
+                        command=self.on_use_cam_changed).pack(side="left")
+        self.cam_hint = ttk.Label(cam_opts, foreground="gray")
+        self.cam_hint.pack(side="left", padx=(10, 0))
         row += 1
 
         # Title
@@ -242,6 +249,7 @@ class App:
         root.protocol("WM_DELETE_WINDOW", self.on_close)
         root.after(100, self.pump)
 
+        self.on_use_cam_changed(save=False)
         if not ENV_FILE.exists():
             self.write(f"First set up {ENV_FILE.name} in {HERE} (copy uploader.env.example and fill it in).\n")
         if self.folder.get():
@@ -287,6 +295,17 @@ class App:
         self.cam.set(str(cam) if cam else "")
         self.title.set(default_title(game) if game.exists() else "")
 
+    def on_use_cam_changed(self, save=True):
+        """'Upload webcam' unticked: the webcam box is greyed out and ignored (still filled in,
+        so ticking it again needs no re-picking). The choice is remembered."""
+        state = "normal" if self.use_cam.get() else "disabled"
+        for w in (self.cam_entry, self.cam_browse, self.cam_clear):
+            w.configure(state=state)
+        self.cam_hint.configure(text="Leave the box empty if there's no webcam file." if self.use_cam.get()
+                                else "Only the game recording will be uploaded.")
+        if save:
+            self.remember()
+
     def on_game_changed(self):
         uploaded = self.settings.get("uploaded", [])
         self.game_note.configure(text="✓ Already uploaded" if self.game.get() in uploaded else "")
@@ -295,6 +314,7 @@ class App:
         self.settings.update(
             folder=self.folder.get(), audio=self.audio.get(),
             encoder=ENCODERS.get(self.encoder.get(), "libx264"), webcam_offset=self.offset_value(),
+            upload_webcam=self.use_cam.get(),
         )
         save_settings(self.settings)
 
@@ -310,7 +330,7 @@ class App:
         if not game.is_file():
             messagebox.showerror("Smash Clips", "Pick the game recording first.")
             return
-        cam = self.cam.get().strip()
+        cam = self.cam.get().strip() if self.use_cam.get() else ""
         if cam and not Path(cam).is_file():
             messagebox.showerror("Smash Clips", "The webcam file doesn't exist. Clear it or pick another.")
             return
