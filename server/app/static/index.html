@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Smash Clips</title>
+  <link rel="stylesheet" href="/static/style.css?v=1">
+</head>
+<body>
+  <header class="topbar">
+    <a href="#/" class="brand">Smash Clips</a>
+    <button id="logoutBtn" class="link">Log out</button>
+  </header>
+
+  <!-- Session list -->
+  <main id="listView" hidden>
+    <div class="row-between">
+      <h2>Sessions</h2>
+      <button id="refreshBtn">Refresh</button>
+    </div>
+    <ul id="sessionList" class="session-list"></ul>
+    <p id="emptyList" class="muted" hidden>No sessions yet. Upload one with <code>uploader/upload.py</code>.</p>
+  </main>
+
+  <!-- One session: player + clip tools -->
+  <main id="sessionView" hidden>
+    <a href="#/" class="back">&larr; All sessions</a>
+    <h2 id="sessionTitle"></h2>
+
+    <div id="stage" class="stage">
+      <video id="mainVideo" controls playsinline preload="metadata"></video>
+      <video id="camVideo" class="cam" muted playsinline preload="auto"></video>
+    </div>
+
+    <div id="markers" class="markers" hidden></div>
+
+    <section class="card">
+      <div class="inout">
+        <div>
+          <button id="setInBtn" class="primary" title="Shortcut: I">Set In</button>
+          <span class="time" id="inTime">--</span>
+        </div>
+        <div>
+          <button id="setOutBtn" class="primary" title="Shortcut: O">Set Out</button>
+          <span class="time" id="outTime">--</span>
+        </div>
+        <div class="muted">Length: <span id="clipLen">--</span></div>
+      </div>
+      <div class="nudge">
+        <button data-nudge="-5">&minus;5s</button>
+        <button data-nudge="-1">&minus;1s</button>
+        <button data-nudge="-0.0333" title="Shortcut: ,">&minus;1 frame</button>
+        <button data-nudge="0.0333" title="Shortcut: .">+1 frame</button>
+        <button data-nudge="1">+1s</button>
+        <button data-nudge="5">+5s</button>
+        <button id="playRangeBtn">&#9654; Play In&rarr;Out</button>
+      </div>
+
+      <fieldset class="sources">
+        <legend>Include in clip</legend>
+        <label><input type="checkbox" id="optGame" checked> Game video</label>
+        <label id="optCamLabel"><input type="checkbox" id="optCam" checked> Webcam overlay</label>
+        <label data-audio="game"><input type="checkbox" id="optAudioGame" checked> Game audio</label>
+        <label data-audio="mic"><input type="checkbox" id="optAudioMic" checked> My mic</label>
+        <label data-audio="discord"><input type="checkbox" id="optAudioDiscord" checked> Discord audio</label>
+      </fieldset>
+      <p class="muted small">The preview always plays all audio mixed together; the clip uses only what's checked.</p>
+
+      <div class="make">
+        <input id="clipTitle" type="text" maxlength="100" placeholder="Clip title (optional)">
+        <button id="makeClipBtn" class="primary big">Make clip</button>
+      </div>
+      <div id="jobStatus" class="job" hidden>
+        <div class="progress"><div id="jobBar"></div></div>
+        <span id="jobText"></span>
+      </div>
+      <p id="formError" class="error" hidden></p>
+    </section>
+
+    <section>
+      <h3>Clips from this session</h3>
+      <ul id="clipList" class="clip-list"></ul>
+      <p id="noClips" class="muted">No clips yet.</p>
+    </section>
+  </main>
+
+  <script src="/static/app.js?v=1"></script>
+</body>
+</html>

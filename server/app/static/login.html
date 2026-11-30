@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Smash Clips · Log in</title>
+  <link rel="stylesheet" href="/static/style.css?v=1">
+</head>
+<body class="login-page">
+  <form id="loginForm" class="card login-card">
+    <h1>Smash Clips</h1>
+    <label for="pw">Password</label>
+    <input id="pw" type="password" autocomplete="current-password" required autofocus>
+    <button type="submit" class="primary">Log in</button>
+    <p id="err" class="error" hidden></p>
+  </form>
+  <script>
+    document.getElementById("loginForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const err = document.getElementById("err");
+      err.hidden = true;
+      const res = await fetch("/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password: document.getElementById("pw").value }),
+      });
+      if (res.ok) location.href = "/";
+      else { err.textContent = "Wrong password."; err.hidden = false; }
+    });
+  </script>
+</body>
+</html>

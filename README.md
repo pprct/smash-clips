@@ -1,0 +1,188 @@
+# Smash Clips
+
+A private clip site for our Smash sessions. Upload a recording, scrub through it in the
+browser, pick In/Out, choose which video and audio to include, and get a share link.
+
+```
+ Your PC (OBS)                        Storage (Spaces or R2)            Droplet (Docker)
+ ─────────────                        ──────────────────────            ────────────────
+ game.mkv ──┐                          sessions/<id>/original/*  ◀─────── ffmpeg reads only the
+ webcam.mkv ┴─ upload.py ─────────────▶ sessions/<id>/preview/*            seconds it needs
+             (makes previews,          sessions/<id>/session.json          │
+              uploads everything)      clips/<clip>/name.mp4     ◀──────── uploads finished clip
+                                              ▲                            │
+ Friends' browsers ── password ──▶ site ──────┘ (videos stream straight    ▼
+                                                 from storage)          /c/<clip> share link
+```
+
+## How it works, in plain language
+
+- **Two copies of every session.** The *originals* are your untouched recordings: big, with
+  3 separate audio tracks and the webcam as its own file. The *preview* is a small 720p copy
+  with all audio mixed together, which a browser can play and scrub smoothly. You browse the
+  preview, and clips are cut from the originals so they keep full quality.
+- **Previews are made on your PC, not the server.** Your PC already has the files and a
+  much stronger CPU/GPU than a cheap droplet. Making them there also means the server never
+  has to download a whole session.
+- **The server never streams the big videos itself.** The site hands your browser a temporary,
+  private link straight into storage (a "presigned URL"). The droplet's bandwidth and CPU are
+  only used for making clips.
+- **Clips are cut by asking storage for just the bytes needed.** ffmpeg jumps to the In point
+  inside the original over HTTPS (storage supports "range requests"), so a 30-second clip
+  from a 3-hour recording reads a few dozen MB, not the whole file. (Measured: a 5-second
+  clip from 9 minutes into a test file read 8 MB.)
+- **Clips are re-encoded, not just copied.** The webcam overlay and the audio mix need a
+  re-encode anyway, and it makes cuts frame-accurate (copying can only cut at keyframes).
+  Output is H.264 + AAC MP4, which plays in Discord, phones and every browser.
+- **No database.** Each session is a folder in the bucket with a `session.json`, and each clip
+  gets a small JSON file. Nothing extra to run, back up, or migrate.
+- **One shared password.** Logging in sets a signed cookie for 30 days. Changing
+  `SITE_PASSWORD` logs everyone out.
+- **Share links** look like `https://your.site/c/Xk3...`. Each one forwards to a fresh
+  temporary storage link, so links pasted in Discord keep working. They're unguessable but
+  don't need the password (set `PUBLIC_CLIP_LINKS=false` to require it).
+- **Caddy** sits in front of the app and gets a free HTTPS certificate automatically.
+
+## Files
+
+```
+smash-clips/
+├── docker-compose.yml        app + Caddy
+├── Caddyfile                 HTTPS front door
+├── .env.example              server settings → copy to .env on the droplet
+├── .github/workflows/deploy.yml   push to main = deploy
+├── server/
+│   ├── Dockerfile            Python 3.12 + ffmpeg
+│   ├── requirements.txt
+│   └── app/
+│       ├── main.py           routes: login, sessions, clip jobs, share links
+│       ├── config.py         every setting (env vars, with comments)
+│       ├── auth.py           password → signed cookie
+│       ├── storage.py        Spaces/R2 access; describes the bucket layout
+│       ├── clipper.py        builds + runs the ffmpeg command
+│       └── static/           index.html, login.html, app.js, style.css (no build step)
+└── uploader/
+    ├── upload.py             run on your PC after a session
+    ├── requirements.txt
+    └── uploader.env.example  storage keys → copy to uploader.env
+```
+
+## OBS setup
+
+- **Settings → Output → Recording → Audio Track**: tick 1, 2, 3.
+  Then in **Advanced Audio Properties**: game capture on track 1 only, your mic on track 2 only,
+  Discord (Application Audio Capture) on track 3 only. If you also want a "everything" track,
+  put it on track 4 and pass `--tracks game,mic,discord,skip` to the uploader.
+- **Format**: MKV or Hybrid MP4 both work. MKV is the safest choice (it survives crashes and
+  seeks well). The uploader automatically and losslessly fixes any MP4 that ended up
+  *fragmented* (e.g. a crashed Hybrid MP4), because the server can't jump around in those.
+- **Keyframe interval** 1–2 s, as you planned. It makes clipping faster.
+- **Webcam**: Source Record filter on the webcam source, set to record when the main recording
+  starts, so both files start together. If they're out of sync, measure the gap once
+  (e.g. a clap) and pass `--webcam-offset` (seconds the webcam started *after* the game; negative if before).
+
+## Using it
+
+### 1. One-time on your PC
+Install Python 3.10+ and ffmpeg (`winget install Gyan.FFmpeg`), then:
+```bash
+cd uploader
+```
+```bash
+pip install -r requirements.txt
+```
+Copy `uploader.env.example` to `uploader.env` and fill in the storage keys.
+
+### 2. After each session
+```bash
+python upload.py --game "D:\OBS\2026-11-28 20-01-12.mkv" --webcam "D:\OBS\2026-11-28 20-01-12 webcam.mkv" --title "Friday netplay"
+```
+Useful options: `--encoder h264_nvenc` (much faster previews on an NVIDIA GPU; `h264_qsv` for
+Intel, `h264_amf` for AMD), `--webcam-offset 0.4`, `--dry-run`. The session shows up on the
+site when the upload finishes.
+
+### 3. Making a clip
+Open a session, play or scrub, press **Set In** (`I`) and **Set Out** (`O`). Fine-tune with the
+±frame/±second buttons (`,` and `.` step one frame), check **Play In→Out**, tick what to
+include, then **Make clip**. The clip shows up in the list with Watch / Download / Copy link.
+The webcam box in the player matches where it will appear in the clip. The preview always
+plays all audio mixed; only the checked tracks go in the clip.
+
+## Hosting and costs (approximate, check current prices)
+
+| Piece | Recommendation | Approx. cost |
+|---|---|---|
+| Server | DigitalOcean Droplet, Basic **2 vCPU / 4 GB**, Ubuntu, same region as storage | ~$24/mo |
+| Storage | **DO Spaces** in the same region (one bill, low latency for clipping) | $5/mo incl. 250 GB + 1 TB transfer, then ~$0.02/GB |
+| Alternative | **Cloudflare R2**: no download fees, ~$0.015/GB-month | cheaper once you store over ~1 TB |
+| Domain | any registrar, or free `<ip-with-dashes>.sslip.io` | ~$10/yr or free |
+
+Storage is what grows. 1080p60 at ~20 Mbps is ~9 GB/hour plus ~1–2 GB/hour of webcam, so
+weekly 3-hour sessions add ~130 GB/month. Switching between Spaces and R2 is only a change of
+the `S3_*` settings. The code is the same.
+
+A 2-vCPU droplet encodes a 1080p60 clip with overlay at around real time (a 30 s clip takes
+~30 s). Clips queue one at a time (`MAX_PARALLEL_CLIPS`). Upgrade the droplet if that's too slow.
+
+## Deploying
+
+### Storage
+1. Create a Space (or R2 bucket), **private**, e.g. `smash-clips`, in the same region as the droplet.
+2. Create two access keys limited to that bucket: one for your PC, one for the server.
+
+### Droplet (one time)
+1. Create an Ubuntu 24.04 droplet and add your SSH key. Point your domain's A record at its IP.
+2. SSH in and install Docker:
+   ```bash
+   curl -fsSL https://get.docker.com | sh
+   ```
+3. Give the droplet read access to the GitHub repo: generate a key with `ssh-keygen -t ed25519`,
+   add the `.pub` as a **read-only deploy key** in the repo's settings, then:
+   ```bash
+   git clone git@github.com:<you>/smash-clips.git /opt/smash-clips
+   ```
+4. Create `/opt/smash-clips/.env` from `.env.example` (domain, password, `SECRET_KEY` from
+   `openssl rand -hex 32`, storage keys), then start it:
+   ```bash
+   cd /opt/smash-clips && docker compose up -d --build
+   ```
+5. Firewall: allow only 22, 80, 443 (DO Cloud Firewall, or `ufw allow 22,80,443/tcp`).
+
+### Automatic deploys from GitHub
+`.github/workflows/deploy.yml` runs on every push to `main`: it SSHes in, pulls, and rebuilds.
+Add these repo secrets (Settings → Secrets and variables → Actions):
+`DROPLET_HOST` (IP), `DROPLET_USER` (e.g. `root`), `DROPLET_SSH_KEY` (a private key whose
+public half is in the droplet's `~/.ssh/authorized_keys`; make a separate key just for this).
+
+## Testing locally
+Needs Python and ffmpeg. Any S3-compatible storage works; for an offline fake, `pip install "moto[server]"`
+and run `moto_server -p 5555`.
+```bash
+cd server && pip install -r requirements.txt
+```
+```bash
+SITE_PASSWORD=test SECRET_KEY=dev COOKIE_SECURE=false WORK_DIR=./work S3_ENDPOINT=... S3_BUCKET=... S3_ACCESS_KEY=... S3_SECRET_KEY=... uvicorn app.main:app --reload
+```
+
+## Phase 2 plan
+
+1. **OBS chapter markers → jump buttons.** *Already working:* the uploader reads chapters with
+   ffprobe into `session.json` → `markers`, and the viewer shows them as buttons. Use OBS's
+   "Add Chapter Marker" hotkey (Hybrid MP4 only; MKV has no OBS chapter support).
+2. **Discord bot `!clip`.** A small `bot/` service (discord.py) in docker-compose. On `!clip`
+   it needs "time since the recording started". Best source: **OBS WebSocket** (built into OBS 28+):
+   on your PC, a tiny helper listens to the bot (or the bot calls OBS directly through a tunnel)
+   and asks OBS for `GetRecordStatus` → `outputDuration`. Simpler alternative: the bot logs
+   the wall-clock time of each `!clip`, and the uploader turns those into offsets using the
+   recording's start time (from the OBS file name `2026-11-28 20-01-12`). The second needs no
+   connection to your PC, so start with that. Markers are merged into `session.json` →
+   `markers` with label `!clip by <name>`, so they show up as buttons with no viewer changes.
+3. **Auto-split games on "GAME!".** In the uploader (your PC, fast): sample the preview at ~4 fps,
+   grayscale, downscale, OpenCV `matchTemplate` against a cropped "GAME!" image; a match above
+   a threshold (with a ~20 s cooldown) = end of a game. Saved as markers
+   `Game 1 end`, `Game 2 end`…, plus `games: [{start, end}]` in `session.json`, so the viewer
+   can offer "clip whole game" (In/Out preset). Template images go in `uploader/templates/`.
+   Needs a few real screenshots to tune the threshold.
+4. Nice-to-haves: per-track audio in the preview (separate audio files toggled with Web Audio),
+   webcam corner/size picker per clip, deleting old originals after N days (bucket lifecycle
+   rule) while keeping previews and clips, and a Discord message when a clip is ready.

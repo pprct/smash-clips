@@ -1,0 +1,6 @@
+.env
+uploader/uploader.env
+__pycache__/
+*.pyc
+.venv/
+venv/

@@ -1,0 +1,32 @@
+# Two containers:
+#   app   - the Python site + ffmpeg
+#   caddy - the front door: gets a free HTTPS certificate automatically and passes requests to app
+services:
+  app:
+    build: ./server
+    env_file: .env
+    restart: unless-stopped
+    volumes:
+      - work:/work          # scratch space for clips while they encode
+    expose:
+      - "8000"
+
+  caddy:
+    image: caddy:2.8
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data    # keeps the HTTPS certificate between restarts
+      - caddy_config:/config
+    depends_on:
+      - app
+
+volumes:
+  work:
+  caddy_data:
+  caddy_config:

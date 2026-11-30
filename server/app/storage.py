@@ -1,0 +1,73 @@
+"""Thin wrapper around S3-compatible object storage (DO Spaces / Cloudflare R2).
+
+The bucket is also our "database": every session is a folder with a session.json,
+and every clip has a small JSON file next to its session. No separate DB to run.
+
+Bucket layout:
+  sessions/<session_id>/session.json          metadata written by the uploader
+  sessions/<session_id>/original/game.mkv     full-quality recordings
+  sessions/<session_id>/original/webcam.mkv
+  sessions/<session_id>/preview/game.mp4      light browser preview (mixed audio)
+  sessions/<session_id>/preview/webcam.mp4
+  sessions/<session_id>/clips/<clip_id>.json  one file per finished clip
+  clips/<clip_id>/<nice-name>.mp4             the clip video itself
+"""
+import json
+
+import boto3
+from botocore.config import Config
+from botocore.exceptions import ClientError
+
+
+class Storage:
+    def __init__(self, settings):
+        self.bucket = settings.s3_bucket
+        self.s3 = boto3.client(
+            "s3",
+            endpoint_url=settings.s3_endpoint,
+            region_name=settings.s3_region,
+            aws_access_key_id=settings.s3_key,
+            aws_secret_access_key=settings.s3_secret,
+            config=Config(signature_version="s3v4", retries={"max_attempts": 5, "mode": "standard"}),
+        )
+
+    def get_json(self, key):
+        try:
+            obj = self.s3.get_object(Bucket=self.bucket, Key=key)
+        except ClientError as e:
+            if e.response.get("Error", {}).get("Code") in ("NoSuchKey", "404"):
+                return None
+            raise
+        return json.loads(obj["Body"].read())
+
+    def put_json(self, key, data):
+        self.s3.put_object(
+            Bucket=self.bucket, Key=key,
+            Body=json.dumps(data, indent=2).encode(), ContentType="application/json",
+        )
+
+    def list_keys(self, prefix):
+        keys = []
+        for page in self.s3.get_paginator("list_objects_v2").paginate(Bucket=self.bucket, Prefix=prefix):
+            keys += [o["Key"] for o in page.get("Contents", [])]
+        return keys
+
+    def list_folders(self, prefix):
+        """Names of the 'folders' directly under prefix, e.g. session ids under sessions/."""
+        names = []
+        for page in self.s3.get_paginator("list_objects_v2").paginate(
+            Bucket=self.bucket, Prefix=prefix, Delimiter="/"
+        ):
+            names += [p["Prefix"][len(prefix):].rstrip("/") for p in page.get("CommonPrefixes", [])]
+        return names
+
+    def upload_file(self, path, key, content_type):
+        self.s3.upload_file(str(path), self.bucket, key, ExtraArgs={"ContentType": content_type})
+
+    def presign(self, key, seconds, download_name=None):
+        """A temporary direct link to a private file. Browsers and ffmpeg read it straight
+        from storage (with seeking), so big videos never pass through our small server."""
+        params = {"Bucket": self.bucket, "Key": key}
+        if download_name:
+            params["ResponseContentDisposition"] = f'attachment; filename="{download_name}"'
+        return self.s3.generate_presigned_url("get_object", Params=params, ExpiresIn=seconds)
