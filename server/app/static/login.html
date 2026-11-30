@@ -3,14 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Smash Clips · Log in</title>
+  <title>Log in</title>
   <link rel="stylesheet" href="/static/style.css?v=4">
 </head>
 <body class="login-page">
   <form id="loginForm" class="card login-card">
-    <h1>Smash Clips</h1>
-    <label for="pw">Password</label>
-    <input id="pw" type="password" autocomplete="current-password" required autofocus>
+    <input id="pw" type="password" autocomplete="current-password" placeholder="Password" aria-label="Password" required autofocus>
     <button type="submit" class="primary">Log in</button>
     <p id="err" class="error" hidden></p>
   </form>
@@ -26,8 +24,10 @@
       });
       // Go back to the page that asked for the login (only paths on this site).
       const next = new URLSearchParams(location.search).get("next") || "/";
-      if (res.ok) location.href = next.startsWith("/") && !next.startsWith("//") ? next : "/";
-      else { err.textContent = "Wrong password."; err.hidden = false; }
+      if (!res.ok) { err.textContent = "Wrong password."; err.hidden = false; return; }
+      const target = next.startsWith("/") && !next.startsWith("//") ? next : "/";
+      if (target === location.pathname + location.search || (target === "/" && location.pathname === "/")) location.reload();
+      else location.href = target;
     });
   </script>
 </body>

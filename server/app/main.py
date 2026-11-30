@@ -51,6 +51,8 @@ async def require_login(request: Request, call_next):
         return await call_next(request)
     if request.url.path.startswith("/api/"):
         return JSONResponse({"detail": "Not logged in"}, status_code=401)
+    if request.url.path == "/":  # the home page itself is the password prompt
+        return FileResponse(STATIC / "login.html", headers={"Cache-Control": "no-store"})
     # Send them back to what they asked for (e.g. a clip link) after logging in.
     target = request.url.path + (f"?{request.url.query}" if request.url.query else "")
     return RedirectResponse(f"/login?next={quote(target, safe='')}" if target != "/" else "/login", status_code=303)
@@ -92,7 +94,8 @@ def healthz():
 
 @app.get("/")
 def index():
-    return FileResponse(STATIC / "index.html")
+    # no-store: "/" is either the password prompt or the site, depending on the login.
+    return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-store"})
 
 
 # ---------------------------------------------------------------------------

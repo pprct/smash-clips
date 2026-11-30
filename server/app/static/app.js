@@ -16,7 +16,7 @@ async function api(path, options = {}) {
     ...options,
     headers: { "Content-Type": "application/json", ...(options.headers || {}) },
   });
-  if (res.status === 401) { location.href = "/login"; throw new Error("Not logged in"); }
+  if (res.status === 401) { location.href = "/"; throw new Error("Not logged in"); }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : `Error ${res.status}`);
   return data;
@@ -375,7 +375,7 @@ function renderClips(highlightId) {
 
 $("logoutBtn").onclick = async () => {
   await fetch("/logout", { method: "POST" });
-  location.href = "/login";
+  location.href = "/";
 };
 
 route();
