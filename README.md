@@ -66,7 +66,8 @@ smash-clips/
 │       ├── clipper.py        builds + runs the ffmpeg command
 │       └── static/           index.html, login.html, app.js, style.css (no build step)
 └── uploader/
-    ├── upload.py             run on your PC after a session
+    ├── Smash Clips Uploader.pyw   the upload window (double-click it)
+    ├── upload.py             run on your PC after a session (the window uses this)
     ├── requirements.txt
     └── uploader.env.example  storage keys → copy to uploader.env
 ```
@@ -97,7 +98,19 @@ pip install -r requirements.txt
 ```
 Copy `uploader.env.example` to `uploader.env` and fill in the storage keys.
 
-### 2. After each session
+### 2. After each session: the upload window
+Double-click **`Smash Clips Uploader.pyw`** (in `uploader/`). The first time, pick your OBS
+recordings folder; it's remembered. Then:
+1. **Use newest recording** fills in the game recording, finds the matching webcam file
+   (a file with "webcam" in its name, recorded at the same time) and suggests a title.
+2. Choose the audio: **Game audio only** or **Game + my mic + Discord**.
+3. **Check files** (a few seconds: confirms resolution, audio tracks, webcam), then **Upload**.
+
+It shows progress, can be cancelled (nothing is added to the site), and marks recordings it
+already uploaded. If you have an NVIDIA card, set **Advanced → Make previews with** to it:
+much faster. Tip: right-click the file → Send to → Desktop (create shortcut).
+
+Prefer the command line? Same thing:
 ```bash
 python upload.py --game "D:\OBS\2026-11-28 20-01-12.mkv" --webcam "D:\OBS\2026-11-28 20-01-12 webcam.mkv" --title "Friday netplay"
 ```

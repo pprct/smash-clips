@@ -203,6 +203,7 @@ def main():
     p.add_argument("--webcam-preview-height", type=int, default=360)
     p.add_argument("--preview-fps", type=int, default=30)
     p.add_argument("--env", type=Path, default=here / "uploader.env", help="Settings file (default: uploader.env)")
+    p.add_argument("--check", action="store_true", help="Only read the files and report what was found (fast)")
     p.add_argument("--dry-run", action="store_true", help="Make previews and show what would be uploaded, but upload nothing")
     p.add_argument("--keep-previews", type=Path, help="Also save the previews to this folder")
     p.add_argument("--temp-dir", type=Path,
@@ -233,6 +234,14 @@ def main():
         print(f"  Note: only {game['audio_streams']} audio track(s) found; expected {len(track_names)}. "
               "Check OBS > Output > Recording > Audio Track.")
     audio_tracks = {name: i for i, name in enumerate(track_names[:game["audio_streams"]]) if name != "skip"}
+    if cam and abs(cam["duration"] - game["duration"]) > 10:
+        print(f"  Note: the webcam recording is {abs(cam['duration'] - game['duration']):.0f}s "
+              f"{'longer' if cam['duration'] > game['duration'] else 'shorter'} than the game recording. "
+              "Is it the matching file?")
+    if args.check:
+        print(f"  audio used on the site: {', '.join(audio_tracks) or 'none'}")
+        print("\nCheck OK. Nothing was uploaded.")
+        return
 
     recorded = (datetime.fromisoformat(args.date) if args.date
                 else datetime.fromtimestamp(args.game.stat().st_mtime - game["duration"]))
