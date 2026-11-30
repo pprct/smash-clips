@@ -128,16 +128,18 @@ def encoder_args(encoder, quality):
     sys.exit(f"Unknown encoder {encoder}")
 
 
-def make_game_preview(src, dst, audio_streams, args):
+def make_game_preview(src, dst, track_indexes, args):
+    """track_indexes: the audio tracks to mix into the preview (only the ones named in
+    --tracks, so 'skip'ped or unnamed tracks stay out)."""
     fps = args.preview_fps
     vf = f"[0:v:0]scale=-2:{args.preview_height},fps={fps},format=yuv420p[v]"
-    if audio_streams > 1:
-        mix = "".join(f"[0:a:{i}]" for i in range(audio_streams))
-        fc = f"{vf};{mix}amix=inputs={audio_streams}:normalize=0:duration=longest[a]"
+    if len(track_indexes) > 1:
+        mix = "".join(f"[0:a:{i}]" for i in track_indexes)
+        fc = f"{vf};{mix}amix=inputs={len(track_indexes)}:normalize=0:duration=longest[a]"
         maps = ["-map", "[v]", "-map", "[a]"]
     else:
         fc = vf
-        maps = ["-map", "[v]"] + (["-map", "0:a:0"] if audio_streams == 1 else [])
+        maps = ["-map", "[v]"] + (["-map", f"0:a:{track_indexes[0]}"] if track_indexes else [])
     run_ffmpeg([
         "-i", str(src), "-filter_complex", fc, *maps,
         *encoder_args(args.encoder, 26),
@@ -257,7 +259,7 @@ def main():
             args.webcam, cam_key = fixed, f"{base}/original/webcam.mp4"
         game_prev = tmp / "game.mp4"
         cam_prev = tmp / "webcam.mp4"
-        make_game_preview(args.game, game_prev, game["audio_streams"], args)
+        make_game_preview(args.game, game_prev, sorted(audio_tracks.values()), args)
         if args.webcam:
             make_webcam_preview(args.webcam, cam_prev, args)
         if args.keep_previews:
