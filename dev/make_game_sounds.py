@@ -6,7 +6,12 @@ Give it a recording (or just its game audio) and roughly where the countdown and
 them, and keeps only the moments that are the same in every game (the countdown/announcer,
 not the stage music), then saves that with the detection settings.
 
-Example (the reference shipped with the uploader was made like this):
+The more games the better: averaging many games (different characters, stages, music)
+keeps only what's the same every time. The shipped reference used 32 games from two
+sessions; to add games, run  python uploader/detect_games.py <recording>  on a session,
+take the window positions (start time - 4.3 s, end time + 0.4 s) and list them here.
+
+Example with the first two games:
     python dev/make_game_sounds.py game-audio.m4a --starts 26.3,207.96 --ends 157.0,429.48
 
 --starts / --ends: where each reference window begins (seconds), one per game. The windows
@@ -38,9 +43,12 @@ def build(fp, fps, starts, length):
         guess = int(s * fps)
         best = max(range(guess - 25, guess + 26), key=lambda o: frame_agreement(windows[0], fp[o:o + L]).mean())
         windows.append(fp[best:best + L])
-    agree = np.mean([frame_agreement(windows[0], w) for w in windows[1:]], axis=0)
-    mask = np.convolve(agree, np.ones(5) / 5, "same") > 0.6
-    return np.mean(windows, axis=0).astype(np.float32), mask
+    template = np.mean(windows, axis=0)
+    # Keep the moments that match the average most consistently (the announcer, beeps and
+    # crowd), not the ones that vary from game to game (characters, music).
+    agree = np.mean([frame_agreement(template, w) for w in windows], axis=0)
+    mask = np.convolve(agree, np.ones(5) / 5, "same") > np.quantile(agree, 0.45)
+    return template.astype(np.float32), mask
 
 
 def main():
@@ -53,8 +61,12 @@ def main():
     ap.add_argument("--end-length", type=float, default=8.8)
     ap.add_argument("--start-offset", type=float, default=4.3)
     ap.add_argument("--end-offset", type=float, default=-0.4)
-    ap.add_argument("--start-threshold", type=float, default=0.45)
-    ap.add_argument("--end-threshold", type=float, default=0.47)
+    ap.add_argument("--start-threshold", type=float, default=0.30)
+    ap.add_argument("--end-threshold", type=float, default=0.70)
+    ap.add_argument("--start-guided-floor", type=float, default=0.20,
+                    help="lower bar for a start found by searching before a known end")
+    ap.add_argument("--end-guided-floor", type=float, default=0.50,
+                    help="lower bar for an end found by searching after a known start")
     ap.add_argument("--start-whiten", type=float, default=1.0, help="seconds; 0 = off")
     ap.add_argument("--end-whiten", type=float, default=0.0, help="seconds; 0 = off")
     ap.add_argument("--out", type=Path, default=Path(dg.DATA))
@@ -69,7 +81,7 @@ def main():
         start_template=st, start_mask=sm, start_offset=a.start_offset, start_threshold=a.start_threshold,
         start_whiten=a.start_whiten,
         end_template=et, end_mask=em, end_offset=a.end_offset, end_threshold=a.end_threshold,
-        end_whiten=a.end_whiten,
+        end_whiten=a.end_whiten, start_guided_floor=a.start_guided_floor, end_guided_floor=a.end_guided_floor,
     )
     print(f"Saved {a.out} (start uses {sm.sum()}/{len(sm)} frames, end {em.sum()}/{len(em)})")
 

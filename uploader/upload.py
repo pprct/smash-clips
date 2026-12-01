@@ -160,6 +160,28 @@ def find_games(path, track):
     return found
 
 
+def redetect(args):
+    """Re-run game detection on a local recording and update that session's game markers on
+    the site, without uploading the recording again. OBS hotkey markers are left as they are."""
+    names = [t.strip() for t in args.tracks.split(",") if t.strip()]
+    track = names.index("game") if "game" in names else 0
+    found = find_games(args.game, track)
+    load_env_file(args.env)
+    import boto3
+    s3 = boto3.client("s3", endpoint_url=need("S3_ENDPOINT"), region_name=os.environ.get("S3_REGION", "auto"),
+                      aws_access_key_id=need("S3_ACCESS_KEY"), aws_secret_access_key=need("S3_SECRET_KEY"))
+    bucket, key = need("S3_BUCKET"), f"sessions/{args.redetect}/session.json"
+    try:
+        session = json.loads(s3.get_object(Bucket=bucket, Key=key)["Body"].read())
+    except s3.exceptions.NoSuchKey:
+        sys.exit(f"No session {args.redetect!r} on the site. Copy the id from the address bar (#/s/<id>).")
+    kept = [m for m in session.get("markers", []) if m.get("kind") not in ("game_start", "game_end")]
+    session["markers"] = sorted(kept + found, key=lambda m: m["time"])
+    s3.put_object(Bucket=bucket, Key=key, Body=json.dumps(session, indent=2).encode(), ContentType="application/json")
+    games = sum(1 for m in found if m["kind"] == "game_start")
+    print(f"\nDone! Session '{session.get('title')}' now has {games} game(s). Refresh its page on the site.")
+
+
 def run_ffmpeg(args, label):
     print(f"\n== {label} ==")
     cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-stats", "-y", *args]
@@ -271,6 +293,9 @@ def main():
     p.add_argument("--preview-fps", type=int, default=30)
     p.add_argument("--env", type=Path, default=here / "uploader.env", help="Settings file (default: uploader.env)")
     p.add_argument("--check", action="store_true", help="Only read the files and report what was found (fast)")
+    p.add_argument("--redetect", metavar="SESSION_ID",
+                   help="Don't upload anything: find games in --game again and replace the game markers of "
+                        "this already-uploaded session (the id is in the site's address: #/s/<id>)")
     p.add_argument("--no-detect-games", action="store_true",
                    help="Don't look for game starts/ends (the countdown and \"GAME!\") in the game audio")
     p.add_argument("--dry-run", action="store_true", help="Make previews and show what would be uploaded, but upload nothing")
@@ -296,6 +321,9 @@ def main():
     for w in args.webcam:
         if not w.exists():
             sys.exit(f"Not found: {w}")
+
+    if args.redetect:
+        return redetect(args)
 
     track_names = [t.strip() for t in args.tracks.split(",") if t.strip()]
     for t in track_names:

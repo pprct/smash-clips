@@ -161,10 +161,21 @@ While checking/uploading, the uploader listens to the game audio track for Smash
 screen). It takes well under a minute for a 2-hour session; untick **Find games automatically**
 in the upload window (or pass `--no-detect-games`) to skip it.
 
-The reference sounds are in `uploader/game_sounds.npz`, built from real recordings with
-`dev/make_game_sounds.py` (its help explains how to rebuild them from more games). Things that
-might confuse it and haven't been tested yet: Sudden Death, replays, training mode, and very
-loud music or voices on the game track.
+"GAME!" is the most reliable sound, so each sound vouches for the other: if a game's end is
+found but its countdown didn't clear the bar, the stretch before that end is searched again
+with a lower bar (and the same for a start without an end). Tested on 32 real games over two
+sessions: all found, each start and end paired.
+
+To add game markers to a session that's already uploaded (e.g. after a detection update),
+without uploading it again:
+```bash
+python upload.py --game "path\to\recording.mkv" --tracks game,skip,skip --redetect <session id>
+```
+The session id is in the site's address (`#/s/<id>`). OBS hotkey markers are kept.
+
+The reference sounds are in `uploader/game_sounds.npz`, built from 32 real games with
+`dev/make_game_sounds.py` (its help explains how to rebuild them with more). Not tested yet:
+Sudden Death, replays, training mode, other modes.
 
 ## Hosting and costs (approximate, check current prices)
 

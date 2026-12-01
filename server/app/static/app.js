@@ -115,12 +115,14 @@ const GAME_TAIL = 9;     // ...and ends this long after "GAME!" (through the win
 function games() {
   const ms = session.markers || [];
   const out = [];
+  let lastEnd = null; // end of the previous game, for games whose start wasn't found
   ms.forEach((m) => {
-    if (m.kind === "game_start") out.push({ label: m.label, start: m.time, end: null });
+    if (m.kind === "game_start") out.push({ label: m.label, start: m.time, end: null, after: lastEnd });
     else if (m.kind === "game_end") {
       const open = out.length && out[out.length - 1].end == null ? out[out.length - 1] : null;
       if (open) open.end = m.time;
-      else out.push({ label: m.label.replace(/ end$/, ""), start: null, end: m.time }); // began mid-game
+      else out.push({ label: m.label.replace(/ end$/, ""), start: null, end: m.time, after: lastEnd }); // no start found
+      lastEnd = m.time;
     }
   });
   return out;
@@ -128,7 +130,9 @@ function games() {
 
 function clipGame(g) {
   const total = totalTime();
-  inPoint = Math.max(0, (g.start ?? 0) - GAME_LEAD_IN);
+  // No start found: begin just after the previous game (or at the very start of the video).
+  const start = g.start ?? (g.after != null ? g.after + GAME_TAIL : 0);
+  inPoint = Math.max(0, start - (g.start != null ? GAME_LEAD_IN : 0));
   outPoint = g.end != null ? Math.min(total, g.end + GAME_TAIL) : total;
   if (!$("clipTitle").value.trim()) $("clipTitle").value = g.label;
   main.pause();
@@ -139,9 +143,9 @@ function clipGame(g) {
 function renderMarkers() {
   const box = $("markers");
   const gameRow = games().map((g) => el("span", { className: "game-chip" },
-    el("button", { className: "marker-btn kind-game_start", textContent: `${g.label} (${fmt(g.start ?? 0, false)})`,
-                   title: g.end != null ? `Ends ${fmt(g.end, false)}` : "No end found",
-                   onclick: () => { main.currentTime = g.start ?? 0; } }),
+    el("button", { className: "marker-btn kind-game_start", textContent: `${g.label} (${fmt(g.start ?? g.end, false)})`,
+                   title: g.start == null ? "Start not found: jumps to its end" : g.end != null ? `Ends ${fmt(g.end, false)}` : "No end found",
+                   onclick: () => { main.currentTime = g.start ?? g.end; } }),
     el("button", { className: "clip-game", textContent: "✂ Clip game", title: "Set In/Out to this whole game",
                    onclick: () => clipGame(g) })));
   const others = (session.markers || []).filter((m) => m.kind !== "game_start" && m.kind !== "game_end");

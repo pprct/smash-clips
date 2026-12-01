@@ -14,6 +14,9 @@ How it works, in plain terms:
     sound itself (and not the stage music, which is different every game).
   * The recording's fingerprint is compared against those at every 20 ms step; where the
     match is strong enough, that's a game start or end.
+  * "GAME!" is the most reliable sound, so ends are found first. Then, for any end without
+    a countdown found before it, the stretch between the previous game and that end is
+    searched again with a lower bar (a game must start somewhere in there).
   * Rules then tidy up: an end needs a start before it, a game lasts at least 30 seconds.
 
 Needs numpy (pip install numpy) and ffmpeg. Long recordings are processed in pieces, so a
@@ -125,13 +128,39 @@ def detect(path, track=0, on_progress=None):
     fps = p["sr"] / p["hop"]
     fp = audio_fingerprint(path, track, p, on_progress)
 
-    events = []
+    scores, found = {}, {}
     for kind in ("start", "end"):
         feat = prepare(fp, float(ref[f"{kind}_whiten"]), fps)
-        score = match(feat, ref[f"{kind}_template"], ref[f"{kind}_mask"].astype(bool))
-        for i in _peaks(score, float(ref[f"{kind}_threshold"]), int(MERGE_SECONDS * fps)):
-            events.append((i / fps + float(ref[f"{kind}_offset"]), kind, float(score[i])))
-    events.sort()
+        scores[kind] = match(feat, ref[f"{kind}_template"], ref[f"{kind}_mask"].astype(bool))
+        found[kind] = _peaks(scores[kind], float(ref[f"{kind}_threshold"]), int(MERGE_SECONDS * fps))
+
+    # Each sound vouches for the other. Every game end needs a start in the stretch before it
+    # (after the previous game's end and results screen, at least MIN_GAME_SECONDS before this
+    # end), and every start needs an end before the next game starts. If one of them wasn't
+    # loud enough to clear the normal bar, take the best match in that stretch, as long as it
+    # clears a lower "guided" bar. Run twice so a found end can lead to its start and back.
+    floors = {"start": float(ref["start_guided_floor"]) if "start_guided_floor" in ref else 1.0,
+              "end": float(ref["end_guided_floor"]) if "end_guided_floor" in ref else 1.0}
+    gap, min_len, n = int(15 * fps), int(MIN_GAME_SECONDS * fps), len(scores["start"])
+    for _ in range(2):
+        prev = 0
+        for e in sorted(found["end"]):  # missing starts
+            lo, hi = prev + gap, e - min_len
+            prev = e
+            if hi > lo and not any(lo <= x <= hi for x in found["start"]):
+                k = lo + int(np.argmax(scores["start"][lo:hi]))
+                if scores["start"][k] >= floors["start"]:
+                    found["start"].append(k)
+        starts = sorted(found["start"])
+        for a, b in zip(starts, starts[1:] + [len(scores["end"]) + gap]):  # missing ends
+            lo, hi = a + min_len, min(b - gap, len(scores["end"]))
+            if hi > lo and not any(lo <= x <= hi for x in found["end"]):
+                k = lo + int(np.argmax(scores["end"][lo:hi]))
+                if scores["end"][k] >= floors["end"]:
+                    found["end"].append(k)
+
+    events = sorted((i / fps + float(ref[f"{kind}_offset"]), kind, float(scores[kind][i]))
+                    for kind in ("start", "end") for i in found[kind])
 
     # Pair them into games: start -> end. A start without an end (recording stopped mid-game)
     # still counts; an end without a start (recording began mid-game) is kept as an end.
