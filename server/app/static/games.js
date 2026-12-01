@@ -29,16 +29,17 @@ function playerText(p) {
   if (p.name && p.character) return `${p.name} (${p.character})`;
   return p.name || p.character || "?";
 }
-const teamNames = (g, team) => (g.players || []).filter((p) => p.team === team).map((p) => p.name || p.character || "?").join(" & ");
+const teamNames = (g, team) => (g.players || []).filter((p) => p.team === team && (p.name || p.character)).map((p) => p.name || p.character).join(" & ");
 
 // "Sam (Kirby) vs Mark (Pikachu)", "Sam & Ana vs Mark & Joe", with a trophy for the winner.
 function matchupText(g) {
-  const ps = g.players || [];
+  // Rows not filled in yet (no name, no character) don't count.
+  const ps = (g.players || []).map((p, i) => ({ p, i })).filter(({ p }) => p.name || p.character);
   if (!ps.length) return "";
   if (g.mode === "teams") {
-    return ["red", "blue"].map((t) => teamNames(g, t) + (g.winner?.team === t ? " 🏆" : "")).join(" vs ");
+    return ["red", "blue"].map((t) => (teamNames(g, t) || "?") + (g.winner?.team === t ? " 🏆" : "")).join(" vs ");
   }
-  return ps.map((p, i) => playerText(p) + (g.winner?.player === i ? " 🏆" : "")).join(g.mode === "ffa" ? " · " : " vs ");
+  return ps.map(({ p, i }) => playerText(p) + (g.winner?.player === i ? " 🏆" : "")).join(g.mode === "ffa" ? " · " : " vs ");
 }
 function matchup(g) {
   const text = matchupText(g);
@@ -374,7 +375,7 @@ function editor(g) {
   const refreshWinnerLabels = () => winnerBtns.forEach((b) => { b.textContent = `${sideName(b.dataset.side)} won`; });
 
   const players = g.players.map((p, k) => {
-    const name = el("input", { type: "text", value: p.name || "", placeholder: `Player ${k + 1}`, maxLength: 40, "aria-label": `Player ${k + 1} name` });
+    const name = el("input", { type: "text", value: p.name || "", placeholder: "Pick a player", maxLength: 40, "aria-label": `Player ${k + 1} name` });
     name.setAttribute("list", "sessionPlayerList");
     const ch = el("input", { type: "text", value: p.character || "", placeholder: "Character", maxLength: 40, "aria-label": `Player ${k + 1} character` });
     ch.setAttribute("list", "charList");
@@ -445,8 +446,11 @@ function editor(g) {
     ...(unlocked.start || unlocked.end ? [el("p", { className: "muted small",
       textContent: "Tip: you can also drag the unlocked S / E flag on the timeline." })] : []),
     el("div", { className: "edit-label", textContent: g.mode === "ffa" && g.players.length > 2 ? "Players (free-for-all)" : "Players" }),
-    ...(noPlayers ? [el("p", { className: "muted small" }, "Add this session's players first: ",
-      el("button", { className: "link small", textContent: "Players tab", onclick: () => showTab("players") }))] : []),
+    // Where the names come from: this session's Players tab.
+    el("p", { className: "muted small players-source" },
+      ...(noPlayers ? ["Names come from the Players tab, which is empty. Add this session's players there first: "]
+        : [`From the Players tab: ${sessionPlayers().join(", ")} · `]),
+      el("button", { className: "link small", textContent: noPlayers ? "Players tab" : "Edit list", onclick: () => showTab("players") })),
     ...players,
     // An empty game gets two rows at once (most games are 1v1); ✕ one if only one is tagged.
     el("button", { className: "small-btn", textContent: "+ Add player", disabled: g.players.length >= MAX_PLAYERS,

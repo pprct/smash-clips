@@ -136,7 +136,7 @@ function showTab(name) {
     $(`tab${t[0].toUpperCase()}${t.slice(1)}`).setAttribute("aria-selected", String(t === name));
   }
   try { localStorage.setItem("smashclips.tab", name); } catch { /* not remembered */ }
-  if (name === "games") updateNowPlaying(true);
+  if (name === "games" && session) renderGames();  // picks up Players tab changes
 }
 $("tabClips").onclick = () => showTab("clips");
 $("tabGames").onclick = () => showTab("games");

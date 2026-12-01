@@ -362,3 +362,5 @@ main.session { max-width: none; }
   border: 1px solid var(--line); border-radius: 10px; }
 .player-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .player-item .link:disabled { opacity: .3; }
+.players-source { margin: 2px 0 6px; }
+.players-source .link { padding: 0; min-height: 0; }
