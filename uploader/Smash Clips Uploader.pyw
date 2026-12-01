@@ -22,7 +22,7 @@ HERE = Path(__file__).resolve().parent
 UPLOAD_SCRIPT = HERE / "upload.py"
 SETTINGS_FILE = HERE / "uploader_gui.json"
 ENV_FILE = HERE / "uploader.env"
-VIDEO_EXTS = {".mkv", ".mp4", ".mov"}
+VIDEO_EXTS = {".mkv", ".mp4", ".mov", ".webm"}
 STAMP = re.compile(r"(\d{4})-(\d{2})-(\d{2})[ _T](\d{2})[-.](\d{2})[-.](\d{2})")
 AUDIO_CHOICES = {
     "game": ("Game audio only", "game,skip,skip"),
@@ -271,7 +271,7 @@ class App:
 
     def pick_game(self):
         p = filedialog.askopenfilename(initialdir=self.folder.get() or None,
-                                       filetypes=[("Videos", "*.mkv *.mp4 *.mov"), ("All files", "*.*")])
+                                       filetypes=[("Videos", "*.mkv *.mp4 *.mov *.webm"), ("All files", "*.*")])
         if p:
             self.game.set(p)
             self.fill_from_game(Path(p))
@@ -281,7 +281,7 @@ class App:
             messagebox.showinfo("Smash Clips", f"At most {MAX_WEBCAMS} webcams per session.")
             return
         start = Path(self.game.get()).parent if self.game.get() else self.folder.get() or None
-        p = filedialog.askopenfilename(initialdir=start, filetypes=[("Videos", "*.mkv *.mp4 *.mov"), ("All files", "*.*")])
+        p = filedialog.askopenfilename(initialdir=start, filetypes=[("Videos", "*.mkv *.mp4 *.mov *.webm"), ("All files", "*.*")])
         if p and Path(p) not in [r["path"] for r in self.cam_rows]:
             self.add_cam_row(Path(p))
 

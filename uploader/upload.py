@@ -34,7 +34,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 AUDIO_NAMES = ("game", "mic", "discord")
-CONTENT_TYPES = {".mp4": "video/mp4", ".mkv": "video/x-matroska", ".mov": "video/quicktime"}
+CONTENT_TYPES = {".mp4": "video/mp4", ".mkv": "video/x-matroska", ".mov": "video/quicktime", ".webm": "video/webm"}
 
 
 # ---------------------------------------------------------------------------
@@ -71,12 +71,34 @@ def probe(path):
     num, _, den = (video.get("avg_frame_rate") or video.get("r_frame_rate") or "0/1").partition("/")
     fps = round(float(num) / float(den or 1), 3) if float(den or 1) else 0
     duration = float(info["format"].get("duration") or video.get("duration") or 0)
+    if not duration:  # browser recordings (.webm) often don't store their length: measure it
+        duration = measure_duration(path)
     markers = [
         {"time": round(float(c["start_time"]), 3), "label": (c.get("tags") or {}).get("title") or f"Marker {i + 1}"}
         for i, c in enumerate(info.get("chapters", []))
     ]
     return {"width": video["width"], "height": video["height"], "fps": fps,
             "duration": round(duration, 3), "audio_streams": len(audio), "markers": markers}
+
+
+def measure_duration(path):
+    """Length in seconds by reading the file through once (no decoding, so it's quick)."""
+    out = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-map", "0", "-c", "copy",
+                          "-f", "null", "-", "-progress", "pipe:1", "-nostats"], capture_output=True, text=True)
+    times = [int(line.split("=")[1]) for line in out.stdout.splitlines()
+             if line.startswith("out_time_us=") and line.split("=")[1].strip().lstrip("-").isdigit()]
+    return max(times, default=0) / 1e6
+
+
+def needs_index(path):
+    """Browser recordings (.webm, e.g. from vdo.ninja) have no index, so the server can't jump
+    to a timestamp in them. They're copied into an indexed .mkv first (no quality loss)."""
+    return path.suffix.lower() == ".webm"
+
+
+def remux_to_mkv(src, dst):
+    run_ffmpeg(["-i", str(src), "-map", "0", "-c", "copy", str(dst)],
+               f"Indexing {src.name} (lossless copy) so the server can jump around in it")
 
 
 def is_fragmented_mp4(path):
@@ -295,12 +317,20 @@ def main():
     with tempfile.TemporaryDirectory(prefix="smashclips-", dir=temp_root) as tmp:
         tmp = Path(tmp)
         # Fragmented MP4s are rewritten (losslessly) into normal MP4s before uploading.
-        if is_fragmented_mp4(args.game):
+        if needs_index(args.game):
+            fixed = tmp / "game-indexed.mkv"
+            remux_to_mkv(args.game, fixed)
+            args.game, game_key = fixed, f"{base}/original/game.mkv"
+        elif is_fragmented_mp4(args.game):
             fixed = tmp / "game-remux.mp4"
             remux_to_plain_mp4(args.game, fixed)
             args.game, game_key = fixed, f"{base}/original/game.mp4"
         for cam in cams:
-            if is_fragmented_mp4(cam["path"]):
+            if needs_index(cam["path"]):
+                fixed = tmp / f"{cam['id']}-indexed.mkv"
+                remux_to_mkv(cam["path"], fixed)
+                cam["path"], cam["original"] = fixed, f"{base}/original/{cam['id']}.mkv"
+            elif is_fragmented_mp4(cam["path"]):
                 fixed = tmp / f"{cam['id']}-remux.mp4"
                 remux_to_plain_mp4(cam["path"], fixed)
                 cam["path"], cam["original"] = fixed, f"{base}/original/{cam['id']}.mp4"
