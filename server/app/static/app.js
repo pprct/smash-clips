@@ -296,6 +296,7 @@ function updateInOut() {
   $("makeClipBtn").disabled = !ok;
   $("playRangeBtn").disabled = !ok;
   renderTimeline();
+  $("clipTitle").placeholder = `Clip title (optional): ${defaultClipTitle(inPoint ?? main.currentTime)}`;
 }
 
 function setIn() {
@@ -488,6 +489,7 @@ async function watchJob(jobId, sessionId) {
     if (job.status === "done") {
       if (session && session.id === sessionId) {
         session.clips.unshift(job.clip);
+        $("clipTitle").value = "";  // next clip starts untitled, not with this one's name
         renderGames();  // e.g. "Game already clipped"
         clipView = "newest";  // show the new clip at the top of the Clips tab
         clipGameId = null;

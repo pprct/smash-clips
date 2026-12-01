@@ -186,6 +186,20 @@ def game_for(games, t):
     return found
 
 
+def game_label(games, g):
+    """What the site calls a game: its name, else "Game N" (N = its place in time order)."""
+    if g.get("name"):
+        return g["name"]
+    order = [w[0]["id"] for w in game_windows(games)]
+    return f"Game {order.index(g['id']) + 1}" if g.get("id") in order else "Game"
+
+
+def default_clip_title(games, start):
+    """A clip with no title: "Game 3 - Untitled" if it starts in a game, else "Untitled"."""
+    g = game_for(games, start)
+    return f"{game_label(games, g)} - Untitled" if g else "Untitled"
+
+
 def clip_game(g):
     """What a clip shows about its game."""
     return {k: g.get(k) for k in ("id", "name", "mode", "players", "winner")} if g else None

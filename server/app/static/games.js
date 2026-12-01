@@ -314,13 +314,18 @@ function wholeGameClip(g) {
   return (session?.clips || []).find((c) => c.start <= start + 1 && c.end >= g.end - 1) || null;
 }
 
+// The name a clip gets if its title box is left empty (same rule as games.py: default_clip_title).
+function defaultClipTitle(start) {
+  const found = start != null ? gameForClip({ start }) : null;
+  return found ? `${gameName(found.game)} - Untitled` : "Untitled";
+}
+
 function clipGame(g) {
   const w = gameWindows().find((x) => x.g.id === g.id);
   // No start known: begin just after the previous game's win screen (or at the very start).
   const start = g.start != null ? g.start - GAME_LEAD_IN : w ? w.lo + (w.lo > 0 ? GAME_TAIL : 0) : 0;
   inPoint = Math.max(0, start);
   outPoint = g.end != null ? Math.min(totalTime(), g.end + GAME_TAIL) : totalTime();
-  if (!$("clipTitle").value.trim()) $("clipTitle").value = gameName(g);
   main.pause();
   main.currentTime = inPoint;
   updateInOut();

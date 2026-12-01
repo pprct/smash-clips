@@ -334,7 +334,9 @@ async def _run_job(job, session, req):
                 raise RuntimeError("ffmpeg failed: " + (tail.splitlines()[-1] if tail else f"exit code {code}"))
 
         job["status"] = "uploading"
-        name = _slug(req.title or f"{session['title']} {_fmt_time(req.start)}") + ext
+        games_now = await asyncio.to_thread(lambda: _load_games(session["id"], session)["games"])
+        title = req.title.strip() or gm.default_clip_title(games_now, req.start)  # e.g. "Game 3 - Untitled"
+        name = _slug(title) + ext
         key = f"clips/{clip_id}/{name}"
         await asyncio.to_thread(storage.upload_file, out, key, "video/mp4" if has_video else "audio/mp4")
         thumb = False  # a missing thumbnail never fails the clip
@@ -347,9 +349,9 @@ async def _run_job(job, session, req):
                 log.warning("couldn't upload the thumbnail for clip %s", clip_id)
             finally:
                 thumb_file.unlink(missing_ok=True)
-        game = await asyncio.to_thread(lambda: gm.game_for(_load_games(session["id"], session)["games"], req.start))
+        game = gm.game_for(games_now, req.start)
         meta = {
-            "id": clip_id, "session_id": session["id"], "title": req.title or name.rsplit(".", 1)[0],
+            "id": clip_id, "session_id": session["id"], "title": title,
             # Snapshot of the game it starts in. Lists show the live version instead (see
             # get_session), so later edits to the game show up on its clips.
             "game": gm.clip_game(game),
