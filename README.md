@@ -177,6 +177,21 @@ The reference sounds are in `uploader/game_sounds.npz`, built from 32 real games
 `dev/make_game_sounds.py` (its help explains how to rebuild them with more). Not tested yet:
 Sudden Death, replays, training mode, other modes.
 
+### 6. Editing games: times, names, players, characters, winner
+Under the video, **Games** lists every game in the session (first filled in by the uploader's
+detection). Anyone logged in can:
+- **✎ Edit** a game: name it; set its start/end with **Set to playhead** or by dragging its
+  **S**/**E** flags on the timeline; add 2–4 players (names are remembered and suggested, and a
+  known player's last character is filled in) with a character each (type to search, every
+  Ultimate fighter); pick the winner.
+- With **4 players**, choose **Teams** (default: first two Red, last two Blue; change per player)
+  or **Free-for-all**; in Teams, the winner is a team. 3 players is always free-for-all.
+- **+ Add game** at the current time, or **Delete game**.
+
+If two people save the same session's games at once, the second is told and shown the latest
+version instead of overwriting it. Every save is also kept in `sessions/<id>/games-history/`.
+Clips made inside a game remember its players and characters (for search and stats later).
+
 ## Hosting and costs (approximate, check current prices)
 
 | Piece | Recommendation | Approx. cost |

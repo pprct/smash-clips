@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Smash Clips</title>
-  <link rel="stylesheet" href="/static/style.css?v=6">
+  <link rel="stylesheet" href="/static/style.css?v=8">
 </head>
 <body>
   <header class="topbar">
@@ -47,6 +47,11 @@
     </div>
 
     <div id="markers" class="markers" hidden></div>
+
+    <!-- Games in this session: anyone can edit times, names, players, characters, winner -->
+    <section id="gamesPanel" class="games-panel"></section>
+    <datalist id="charList"></datalist>
+    <datalist id="rosterList"></datalist>
 
     <section class="card">
       <div class="inout">
@@ -101,6 +106,7 @@
     </section>
   </main>
 
-  <script src="/static/app.js?v=9"></script>
+  <script src="/static/games.js?v=2"></script>
+  <script src="/static/app.js?v=10"></script>
 </body>
 </html>

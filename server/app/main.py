@@ -3,8 +3,9 @@ import asyncio
 import logging
 import re
 import secrets
-from urllib.parse import quote
+import threading
 import time
+from urllib.parse import quote
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -14,6 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import auth, clipper
+from . import games as gm
 from .config import settings
 from .storage import Storage
 
@@ -182,6 +184,7 @@ def get_session(sid: str):
         "markers": _clean_markers(s.get("markers"), s.get("duration")),
         "audio_names": [n for n in clipper.AUDIO_NAMES if n in s.get("audio_tracks", {})],
         "max_clip_seconds": settings.max_clip_seconds,
+        **_games_view(sid, s),
         "clips": [_clip_view(c) for c in clips],
     }
 
@@ -314,8 +317,11 @@ async def _run_job(job, session, req):
         name = _slug(req.title or f"{session['title']} {_fmt_time(req.start)}") + ext
         key = f"clips/{clip_id}/{name}"
         await asyncio.to_thread(storage.upload_file, out, key, "video/mp4" if has_video else "audio/mp4")
+        game = await asyncio.to_thread(lambda: gm.game_at(_load_games(session["id"], session)["games"], req.start, req.end))
         meta = {
             "id": clip_id, "session_id": session["id"], "title": req.title or name.rsplit(".", 1)[0],
+            # The game this clip is from (players, characters), for search and stats later.
+            "game": {k: game[k] for k in ("id", "name", "mode", "players", "winner")} if game else None,
             "start": req.start, "end": req.end, "duration": round(req.end - req.start, 3),
             "game_video": req.game_video, "webcam": bool(req.cams), "audio": req.audio,
             "cams": [{"id": c.id, "label": next((w.get("label") for w in cams if w["id"] == c.id), c.id)}
@@ -494,3 +500,74 @@ def admin_rename_clip(clip_id: str, body: RenameBody):
     if new_key != old_key:
         storage.delete_keys([old_key])
     return _clip_view(meta)
+
+
+# ---------------------------------------------------------------------------
+# Games: editable list per session (start/end, name, players, characters, winner).
+# Anyone logged in can edit. Saves carry the version they started from; if someone else
+# saved in between, the save is refused (409) with the latest list instead of overwriting.
+# ---------------------------------------------------------------------------
+_games_lock = threading.Lock()
+
+
+def _load_games(sid, session):
+    data = storage.get_json(f"sessions/{sid}/games.json")
+    if data:
+        return data
+    # Not edited yet: start from what the uploader found.
+    return {"version": 0, "games": gm.from_markers(session.get("markers"))}
+
+
+def _games_view(sid, session):
+    data = _load_games(sid, session)
+    return {"games": data["games"], "games_version": data["version"]}
+
+
+class GamesBody(BaseModel):
+    version: int
+    games: list[dict] = Field(max_length=500)
+
+
+@app.put("/api/sessions/{sid}/games")
+def save_games(sid: str, body: GamesBody):
+    session = _load_session(sid)
+    try:
+        cleaned = [gm.clean(g, session.get("duration"), i + 1) for i, g in enumerate(body.games)]
+    except (ValueError, TypeError) as e:
+        raise HTTPException(400, str(e))
+    cleaned.sort(key=lambda g: g["start"] if g["start"] is not None else (g["end"] or 0))
+    with _games_lock:
+        current = _load_games(sid, session)
+        if body.version != current["version"]:
+            return JSONResponse({"detail": "Someone else just changed these games.", "games": current["games"],
+                                 "games_version": current["version"]}, status_code=409)
+        data = {"version": current["version"] + 1, "games": cleaned,
+                "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+        storage.put_json(f"sessions/{sid}/games.json", data)
+        storage.put_json(f"sessions/{sid}/games-history/{data['version']}.json", data)
+    _remember_players(cleaned)
+    return {"games": data["games"], "games_version": data["version"]}
+
+
+def _remember_players(games):
+    """Keep a shared roster of player names (and each one's last character) for suggestions."""
+    players = [p for g in games for p in g["players"] if p["name"]]
+    if not players:
+        return
+    with _games_lock:
+        roster = storage.get_json("roster.json") or {"players": {}}
+        now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        for p in players:
+            entry = roster["players"].setdefault(p["name"], {})
+            entry["last_seen"] = now
+            if p["character"]:
+                entry["last_character"] = p["character"]
+        storage.put_json("roster.json", roster)
+
+
+@app.get("/api/meta")
+def meta():
+    roster = (storage.get_json("roster.json") or {"players": {}})["players"]
+    names = sorted(roster, key=lambda n: roster[n].get("last_seen", ""), reverse=True)
+    return {"characters": gm.CHARACTERS,
+            "roster": [{"name": n, "last_character": roster[n].get("last_character", "")} for n in names]}

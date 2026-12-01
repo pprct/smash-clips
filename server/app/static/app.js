@@ -18,7 +18,12 @@ async function api(path, options = {}) {
   });
   if (res.status === 401) { location.href = "/"; throw new Error("Not logged in"); }
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : `Error ${res.status}`);
+  if (!res.ok) {
+    const err = new Error(typeof data.detail === "string" ? data.detail : `Error ${res.status}`);
+    err.status = res.status;
+    err.data = data;
+    throw err;
+  }
   return data;
 }
 
@@ -103,58 +108,21 @@ async function openSession(id) {
   inPoint = outPoint = null;
   updateInOut();
   renderMarkers();
-  renderTimelineMarkers();
+  editing = null;
+  renderGames();
   renderClips();
 }
 
 // Markers (OBS chapter markers, if the uploader found any) as jump buttons.
-// Games found by the uploader (countdown -> "GAME!"), paired into whole games.
-const GAME_LEAD_IN = 1;  // "Clip game" starts this many seconds before the countdown's "3"
-const GAME_TAIL = 9;     // ...and ends this long after "GAME!" (through the win-screen explosion)
-
-function games() {
-  const ms = session.markers || [];
-  const out = [];
-  let lastEnd = null; // end of the previous game, for games whose start wasn't found
-  ms.forEach((m) => {
-    if (m.kind === "game_start") out.push({ label: m.label, start: m.time, end: null, after: lastEnd });
-    else if (m.kind === "game_end") {
-      const open = out.length && out[out.length - 1].end == null ? out[out.length - 1] : null;
-      if (open) open.end = m.time;
-      else out.push({ label: m.label.replace(/ end$/, ""), start: null, end: m.time, after: lastEnd }); // no start found
-      lastEnd = m.time;
-    }
-  });
-  return out;
-}
-
-function clipGame(g) {
-  const total = totalTime();
-  // No start found: begin just after the previous game (or at the very start of the video).
-  const start = g.start ?? (g.after != null ? g.after + GAME_TAIL : 0);
-  inPoint = Math.max(0, start - (g.start != null ? GAME_LEAD_IN : 0));
-  outPoint = g.end != null ? Math.min(total, g.end + GAME_TAIL) : total;
-  if (!$("clipTitle").value.trim()) $("clipTitle").value = g.label;
-  main.pause();
-  main.currentTime = inPoint;
-  updateInOut();
-}
-
+// OBS hotkey markers as jump buttons. (Games have their own panel: games.js.)
 function renderMarkers() {
   const box = $("markers");
-  const gameRow = games().map((g) => el("span", { className: "game-chip" },
-    el("button", { className: "marker-btn kind-game_start", textContent: `${g.label} (${fmt(g.start ?? g.end, false)})`,
-                   title: g.start == null ? "Start not found: jumps to its end" : g.end != null ? `Ends ${fmt(g.end, false)}` : "No end found",
-                   onclick: () => { main.currentTime = g.start ?? g.end; } }),
-    el("button", { className: "clip-game", textContent: "✂ Clip game", title: "Set In/Out to this whole game",
-                   onclick: () => clipGame(g) })));
   const others = (session.markers || []).filter((m) => m.kind !== "game_start" && m.kind !== "game_end");
-  const markerRow = others.map((mk) => el("button", { className: "marker-btn kind-marker",
-    textContent: `${mk.label} (${fmt(mk.time, false)})`, onclick: () => { main.currentTime = mk.time; } }));
-  box.replaceChildren(
-    ...(gameRow.length ? [el("div", { className: "marker-row" }, el("span", { className: "muted small", textContent: "Games" }), ...gameRow)] : []),
-    ...(markerRow.length ? [el("div", { className: "marker-row" }, el("span", { className: "muted small", textContent: "Markers" }), ...markerRow)] : []));
-  box.hidden = !gameRow.length && !markerRow.length;
+  box.replaceChildren(...(others.length ? [el("div", { className: "marker-row" },
+    el("span", { className: "muted small", textContent: "Markers" }),
+    ...others.map((mk) => el("button", { className: "marker-btn kind-marker",
+      textContent: `${mk.label} (${fmt(mk.time, false)})`, onclick: () => { main.currentTime = mk.time; } })))] : []));
+  box.hidden = !others.length;
 }
 
 // ---------- webcams: placed on the frame, draggable/resizable, synced to the main video ----------
@@ -370,9 +338,11 @@ function renderTimeline() {
 }
 
 function renderTimelineMarkers() {
-  $("tlMarkers").replaceChildren(...(session?.markers || []).map((mk) =>
-    el("div", { className: `tl-marker kind-${mk.kind || "marker"}`, title: `${mk.label} (${fmt(mk.time, false)})`,
-                style: `left:${pct(mk.time)}%` })));
+  const hotkeys = (session?.markers || []).filter((m) => m.kind !== "game_start" && m.kind !== "game_end");
+  $("tlMarkers").replaceChildren(
+    ...hotkeys.map((mk) => el("div", { className: "tl-marker kind-marker", title: `${mk.label} (${fmt(mk.time, false)})`,
+                                       style: `left:${pct(mk.time)}%` })),
+    ...(session ? gameTimelineElements() : []));
 }
 
 let drag = null;   // "seek" | "in" | "out" | "pair" (handles overlap: first move decides)
@@ -383,6 +353,10 @@ function dragTo(clientX) {
     if (outPoint != null) t = Math.min(t, outPoint - minGap);
     inPoint = Math.max(0, t);
     t = inPoint;
+  } else if (drag === "gstart" || drag === "gend") {
+    setDraftTime(drag === "gstart" ? "start" : "end", t);
+    main.currentTime = t;
+    return;
   } else if (drag === "out") {
     if (inPoint != null) t = Math.max(t, inPoint + minGap);
     outPoint = Math.min(totalTime(), t);
@@ -394,10 +368,11 @@ function dragTo(clientX) {
 
 $("timeline").addEventListener("pointerdown", (e) => {
   if (!totalTime()) return;
+  const gflag = e.target.closest(".tl-ghandle");  // S/E flag of the game being edited
   const handle = e.target.closest(".tl-handle");
-  drag = handle === $("tlIn") ? "in" : handle === $("tlOut") ? "out" : "seek";
+  drag = gflag ? `g${gflag.dataset.which}` : handle === $("tlIn") ? "in" : handle === $("tlOut") ? "out" : "seek";
   const w = track.getBoundingClientRect().width;
-  if (handle && inPoint != null && outPoint != null && Math.abs(pct(outPoint) - pct(inPoint)) * w / 100 < 16) {
+  if (!gflag && handle && inPoint != null && outPoint != null && Math.abs(pct(outPoint) - pct(inPoint)) * w / 100 < 16) {
     drag = "pair"; // In and Out are on top of each other: drag left = In, right = Out
   }
   dragStartX = e.clientX;
@@ -492,6 +467,7 @@ function renderClips(highlightId) {
     const parts = [
       c.game_video && "game",
       ...(c.cams ? c.cams.map((w) => w.label) : [c.webcam && "webcam"]),
+      c.game && c.game.players.length ? c.game.players.map(playerText).join(c.game.mode === "1v1" ? " vs " : ", ") : null,
       ...c.audio.map((a) => ({ game: "game audio", mic: "mic", discord: "discord" }[a])),
     ].filter(Boolean).join(", ");
     const shareUrl = new URL(c.share_url, location.origin).href;
@@ -519,4 +495,5 @@ $("logoutBtn").onclick = async () => {
   location.href = "/";
 };
 
+loadGameMeta();
 route();
