@@ -151,8 +151,25 @@ def _clean_markers(markers, duration):
     return kept
 
 
+THUMB = "thumb.jpg"  # small preview image stored next to each clip video
+
+
 def _clip_view(meta):
-    return {**meta, "share_url": f"/c/{meta['id']}", "download_url": f"/c/{meta['id']}?dl=1"}
+    view = {**meta, "share_url": f"/c/{meta['id']}", "download_url": f"/c/{meta['id']}?dl=1"}
+    if meta.get("thumb"):
+        view["thumb_url"] = f"/c/{meta['id']}/thumb"
+    return view
+
+
+async def _make_thumb(video_path, duration):
+    """A small JPEG from about a second into the clip (or its middle, if shorter). Best effort."""
+    out = Path(str(video_path) + ".thumb.jpg")
+    proc = await asyncio.create_subprocess_exec(
+        "ffmpeg", "-v", "error", "-nostdin", "-y", "-ss", f"{min(1.0, duration / 2):.2f}", "-i", str(video_path),
+        "-frames:v", "1", "-vf", "scale=320:-2", "-q:v", "5", str(out),
+        stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
+    await proc.wait()
+    return out if proc.returncode == 0 and out.exists() else None
 
 
 @app.get("/api/sessions")
@@ -320,6 +337,16 @@ async def _run_job(job, session, req):
         name = _slug(req.title or f"{session['title']} {_fmt_time(req.start)}") + ext
         key = f"clips/{clip_id}/{name}"
         await asyncio.to_thread(storage.upload_file, out, key, "video/mp4" if has_video else "audio/mp4")
+        thumb = False  # a missing thumbnail never fails the clip
+        thumb_file = await _make_thumb(out, req.end - req.start) if has_video else None
+        if thumb_file:
+            try:
+                await asyncio.to_thread(storage.upload_file, thumb_file, f"clips/{clip_id}/{THUMB}", "image/jpeg")
+                thumb = True
+            except Exception:
+                log.warning("couldn't upload the thumbnail for clip %s", clip_id)
+            finally:
+                thumb_file.unlink(missing_ok=True)
         game = await asyncio.to_thread(lambda: gm.game_for(_load_games(session["id"], session)["games"], req.start))
         meta = {
             "id": clip_id, "session_id": session["id"], "title": req.title or name.rsplit(".", 1)[0],
@@ -330,7 +357,7 @@ async def _run_job(job, session, req):
             "game_video": req.game_video, "webcam": bool(req.cams), "audio": req.audio,
             "cams": [{"id": c.id, "label": next((w.get("label") for w in cams if w["id"] == c.id), c.id)}
                      for c in req.cams],
-            "key": key, "filename": name, "size": out.stat().st_size, "mode": job.get("mode"),
+            "thumb": bool(thumb), "key": key, "filename": name, "size": out.stat().st_size, "mode": job.get("mode"),
             "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         }
         await asyncio.to_thread(storage.put_json, f"sessions/{session['id']}/clips/{clip_id}.json", meta)
@@ -350,12 +377,19 @@ async def _run_job(job, session, req):
 def share_clip(clip_id: str, dl: bool = False):
     if not CLIP_ID.match(clip_id):
         raise HTTPException(404, "No such clip")
-    keys = storage.list_keys(f"clips/{clip_id}/")
+    keys = [k for k in storage.list_keys(f"clips/{clip_id}/") if not k.endswith("/" + THUMB)]
     if not keys:
         raise HTTPException(404, "No such clip")
     key = keys[0]
     url = storage.presign(key, settings.presign_seconds, download_name=key.rsplit("/", 1)[-1] if dl else None)
     return RedirectResponse(url, status_code=302)
+
+
+@app.get("/c/{clip_id}/thumb")
+def clip_thumb(clip_id: str):
+    if not CLIP_ID.match(clip_id):
+        raise HTTPException(404, "No such clip")
+    return RedirectResponse(storage.presign(f"clips/{clip_id}/{THUMB}", settings.presign_seconds), status_code=302)
 
 
 # ---------------------------------------------------------------------------

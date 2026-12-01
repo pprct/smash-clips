@@ -134,6 +134,18 @@ order). Useful options: `--encoder h264_nvenc` (much faster previews on an NVIDI
 Intel, `h264_amf` for AMD), `--webcam-offset 0.4`, `--dry-run`. The session shows up on the
 site when the upload finishes.
 
+### The session page
+On a computer, the player, timeline and clip controls stay on the left and never scroll away; a
+**Now playing** bar above the video names the game on screen (‹ › jump between games). The
+right-hand sidebar has two tabs that scroll on their own:
+- **Clips**: newest first (or **This game** / **In order**), with thumbnails; tap a thumbnail to
+  play that clip in the player.
+- **Games**: every game with its matchup, times, winner and clip count; the game on screen is
+  highlighted and the list follows the video. Tap a game to edit it right there.
+
+On a phone, the Now playing bar, video, timeline and play buttons stay pinned at the top while the
+rest of the page scrolls underneath.
+
 ### 3. Making a clip
 Open a session, play or scrub, press **Set In** (`I`) and **Set Out** (`O`). The bar under the
 video shows the In→Out range: click/drag it to seek, drag the **IN**/**OUT** flags to adjust them
