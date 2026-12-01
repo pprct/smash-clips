@@ -134,6 +134,32 @@ def remux_to_plain_mp4(src, dst):
                f"Remuxing {src.name} (lossless) so the server can seek in it")
 
 
+def find_games(path, track):
+    """Game starts/ends found by listening for the countdown and "GAME!" (detect_games.py).
+    Never stops the upload: if it can't run, it says why and carries on without them."""
+    try:
+        import detect_games
+    except ImportError as e:
+        print(f"\n  Skipping game detection: {e.name} isn't installed (pip install -r requirements.txt).")
+        return []
+    print("\n== Finding games (listening for the countdown and \"GAME!\") ==")
+
+    def progress(seconds):
+        print(f"\r  {seconds / 60:.0f} min of audio checked", end="", flush=True)
+
+    try:
+        found, _ = detect_games.detect(path, track, on_progress=progress)
+    except Exception as e:  # detection is a bonus; never block an upload over it
+        print(f"\n  Game detection failed ({e}); uploading without game markers.")
+        return []
+    print()
+    games = sum(1 for m in found if m["kind"] == "game_start")
+    print(f"  Found {games} game(s):" if found else "  No games found.")
+    for m in found:
+        print(f"    {int(m['time'] // 60)}:{m['time'] % 60:04.1f}  {m['label']}")
+    return found
+
+
 def run_ffmpeg(args, label):
     print(f"\n== {label} ==")
     cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-stats", "-y", *args]
@@ -245,6 +271,8 @@ def main():
     p.add_argument("--preview-fps", type=int, default=30)
     p.add_argument("--env", type=Path, default=here / "uploader.env", help="Settings file (default: uploader.env)")
     p.add_argument("--check", action="store_true", help="Only read the files and report what was found (fast)")
+    p.add_argument("--no-detect-games", action="store_true",
+                   help="Don't look for game starts/ends (the countdown and \"GAME!\") in the game audio")
     p.add_argument("--dry-run", action="store_true", help="Make previews and show what would be uploaded, but upload nothing")
     p.add_argument("--keep-previews", type=Path, help="Also save the previews to this folder")
     p.add_argument("--temp-dir", type=Path,
@@ -296,6 +324,12 @@ def main():
             print(f"  Note: webcam {cam['label']!r} is {abs(cam['duration'] - game['duration']):.0f}s "
                   f"{'longer' if cam['duration'] > game['duration'] else 'shorter'} than the game recording. "
                   "Is it the matching file?")
+    # OBS hotkey markers, then automatically found game starts/ends.
+    markers = [{**m, "kind": "marker"} for m in game["markers"]]
+    if not args.no_detect_games and game["audio_streams"]:
+        markers += find_games(args.game, audio_tracks.get("game", 0))
+    markers.sort(key=lambda m: m["time"])
+
     if args.check:
         print(f"  audio used on the site: {', '.join(audio_tracks) or 'none'}")
         print("\nCheck OK. Nothing was uploaded.")
@@ -357,7 +391,7 @@ def main():
             "webcams": [{k: cam[k] for k in ("id", "label", "width", "height", "fps", "offset", "original", "preview")}
                         for cam in cams],
             "audio_tracks": audio_tracks,
-            "markers": game["markers"],
+            "markers": markers,
             "original": {"game": game_key},
             "preview": {"game": f"{base}/preview/game.mp4"},
             "source_files": source_files,

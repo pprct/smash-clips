@@ -108,12 +108,49 @@ async function openSession(id) {
 }
 
 // Markers (OBS chapter markers, if the uploader found any) as jump buttons.
+// Games found by the uploader (countdown -> "GAME!"), paired into whole games.
+const GAME_LEAD_IN = 1;  // "Clip game" starts this many seconds before the countdown's "3"
+const GAME_TAIL = 9;     // ...and ends this long after "GAME!" (through the win-screen explosion)
+
+function games() {
+  const ms = session.markers || [];
+  const out = [];
+  ms.forEach((m) => {
+    if (m.kind === "game_start") out.push({ label: m.label, start: m.time, end: null });
+    else if (m.kind === "game_end") {
+      const open = out.length && out[out.length - 1].end == null ? out[out.length - 1] : null;
+      if (open) open.end = m.time;
+      else out.push({ label: m.label.replace(/ end$/, ""), start: null, end: m.time }); // began mid-game
+    }
+  });
+  return out;
+}
+
+function clipGame(g) {
+  const total = totalTime();
+  inPoint = Math.max(0, (g.start ?? 0) - GAME_LEAD_IN);
+  outPoint = g.end != null ? Math.min(total, g.end + GAME_TAIL) : total;
+  if (!$("clipTitle").value.trim()) $("clipTitle").value = g.label;
+  main.pause();
+  main.currentTime = inPoint;
+  updateInOut();
+}
+
 function renderMarkers() {
   const box = $("markers");
-  const markers = session.markers || [];
-  box.replaceChildren(...markers.map((mk) =>
-    el("button", { textContent: `${mk.label} (${fmt(mk.time, false)})`, onclick: () => { main.currentTime = mk.time; } })));
-  box.hidden = markers.length === 0;
+  const gameRow = games().map((g) => el("span", { className: "game-chip" },
+    el("button", { className: "marker-btn kind-game_start", textContent: `${g.label} (${fmt(g.start ?? 0, false)})`,
+                   title: g.end != null ? `Ends ${fmt(g.end, false)}` : "No end found",
+                   onclick: () => { main.currentTime = g.start ?? 0; } }),
+    el("button", { className: "clip-game", textContent: "✂ Clip game", title: "Set In/Out to this whole game",
+                   onclick: () => clipGame(g) })));
+  const others = (session.markers || []).filter((m) => m.kind !== "game_start" && m.kind !== "game_end");
+  const markerRow = others.map((mk) => el("button", { className: "marker-btn kind-marker",
+    textContent: `${mk.label} (${fmt(mk.time, false)})`, onclick: () => { main.currentTime = mk.time; } }));
+  box.replaceChildren(
+    ...(gameRow.length ? [el("div", { className: "marker-row" }, el("span", { className: "muted small", textContent: "Games" }), ...gameRow)] : []),
+    ...(markerRow.length ? [el("div", { className: "marker-row" }, el("span", { className: "muted small", textContent: "Markers" }), ...markerRow)] : []));
+  box.hidden = !gameRow.length && !markerRow.length;
 }
 
 // ---------- webcams: placed on the frame, draggable/resizable, synced to the main video ----------
@@ -330,7 +367,8 @@ function renderTimeline() {
 
 function renderTimelineMarkers() {
   $("tlMarkers").replaceChildren(...(session?.markers || []).map((mk) =>
-    el("div", { className: "tl-marker", title: `${mk.label} (${fmt(mk.time, false)})`, style: `left:${pct(mk.time)}%` })));
+    el("div", { className: `tl-marker kind-${mk.kind || "marker"}`, title: `${mk.label} (${fmt(mk.time, false)})`,
+                style: `left:${pct(mk.time)}%` })));
 }
 
 let drag = null;   // "seek" | "in" | "out" | "pair" (handles overlap: first move decides)

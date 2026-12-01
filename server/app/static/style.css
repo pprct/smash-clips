@@ -95,7 +95,17 @@ button.link { background: none; border: none; color: var(--muted); }
 @media (pointer: coarse) { .cam-resize { width: 28px; height: 28px; } .cam-label { opacity: 1; } }
 .cam-checks { display: contents; }
 button.link.small { font-size: 14px; padding: 0 4px; min-height: 0; color: #7fb4ff; }
-.markers { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.markers { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.marker-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.marker-row > .muted { min-width: 64px; }
+.marker-btn::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 7px; vertical-align: 1px; background: var(--dot, #f2c744); }
+.kind-game_start { --dot: #3fb950; }
+.kind-game_end { --dot: #f0883e; }
+.kind-marker { --dot: #f2c744; }
+.game-chip { display: inline-flex; gap: 0; }
+.game-chip .marker-btn { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.game-chip .clip-game { border-top-left-radius: 0; border-bottom-left-radius: 0; border-left: none; color: var(--muted); }
+.game-chip .clip-game:hover { color: var(--text); }
 
 /* Clip timeline under the video */
 .timeline {
@@ -116,6 +126,8 @@ button.link.small { font-size: 14px; padding: 0 4px; min-height: 0; color: #7fb4
   position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px;
   background: #f2c744; pointer-events: none;
 }
+.tl-marker.kind-game_start { background: #3fb950; top: -7px; bottom: -7px; width: 3px; }
+.tl-marker.kind-game_end { background: #f0883e; top: -7px; bottom: -7px; width: 3px; }
 .tl-handle {
   /* wide invisible hit area, thin visible line + label */
   position: absolute; top: -16px; bottom: -8px; width: 28px; margin-left: -14px;

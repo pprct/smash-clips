@@ -153,6 +153,19 @@ and renames sessions and clips (renaming a clip also renames its download file; 
 Deleting can't be undone, and links to deleted clips stop working. The admin password also
 opens the normal site; your friends' password doesn't open the admin page.
 
+### 5. Games found automatically
+While checking/uploading, the uploader listens to the game audio track for Smash's
+"3, 2, 1, GO!" countdown and the "GAME!" call (`uploader/detect_games.py`, needs numpy) and adds
+**Game 1, Game 2…** markers (green = start, orange = end on the timeline). Next to each game,
+**✂ Clip game** sets In/Out to that whole game (1 s before the countdown to just after the win
+screen). It takes well under a minute for a 2-hour session; untick **Find games automatically**
+in the upload window (or pass `--no-detect-games`) to skip it.
+
+The reference sounds are in `uploader/game_sounds.npz`, built from real recordings with
+`dev/make_game_sounds.py` (its help explains how to rebuild them from more games). Things that
+might confuse it and haven't been tested yet: Sudden Death, replays, training mode, and very
+loud music or voices on the game track.
+
 ## Hosting and costs (approximate, check current prices)
 
 | Piece | Recommendation | Approx. cost |

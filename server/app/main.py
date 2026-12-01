@@ -133,16 +133,17 @@ def _clean_markers(markers, duration):
     """Tidy OBS chapter markers for display: OBS adds a "Start" chapter at 0:00 and a "Dummy"
     chapter at the very end of Hybrid MP4 files; those (and anything else within half a
     second of the start or a second of the end) are dropped. Generic names ("Unnamed 3")
-    become "Marker 1, 2, ..." in time order; real names are kept."""
+    become "Marker 1, 2, ..." in time order; real names are kept. Each marker has a kind:
+    "marker" (OBS hotkey), "game_start" or "game_end" (found by the uploader)."""
     kept = []
     for m in sorted(markers or [], key=lambda m: m.get("time", 0)):
         t = float(m.get("time", 0))
         if t < 0.5 or (duration and t > duration - 1) or str(m.get("label", "")).strip().lower() == "dummy":
             continue
-        kept.append({"time": t, "label": str(m.get("label", "")).strip()})
+        kept.append({"time": t, "label": str(m.get("label", "")).strip(), "kind": m.get("kind") or "marker"})
     n = 0
     for m in kept:
-        if not m["label"] or GENERIC_MARKER.match(m["label"]):
+        if m["kind"] == "marker" and (not m["label"] or GENERIC_MARKER.match(m["label"])):
             n += 1
             m["label"] = f"Marker {n}"
     return kept
