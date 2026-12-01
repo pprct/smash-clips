@@ -126,6 +126,28 @@ def _load_session(sid):
     return data
 
 
+GENERIC_MARKER = re.compile(r"^(unnamed|chapter|marker)\s*\d*$", re.IGNORECASE)
+
+
+def _clean_markers(markers, duration):
+    """Tidy OBS chapter markers for display: OBS adds a "Start" chapter at 0:00 and a "Dummy"
+    chapter at the very end of Hybrid MP4 files; those (and anything else within half a
+    second of the start or a second of the end) are dropped. Generic names ("Unnamed 3")
+    become "Marker 1, 2, ..." in time order; real names are kept."""
+    kept = []
+    for m in sorted(markers or [], key=lambda m: m.get("time", 0)):
+        t = float(m.get("time", 0))
+        if t < 0.5 or (duration and t > duration - 1) or str(m.get("label", "")).strip().lower() == "dummy":
+            continue
+        kept.append({"time": t, "label": str(m.get("label", "")).strip()})
+    n = 0
+    for m in kept:
+        if not m["label"] or GENERIC_MARKER.match(m["label"]):
+            n += 1
+            m["label"] = f"Marker {n}"
+    return kept
+
+
 def _clip_view(meta):
     return {**meta, "share_url": f"/c/{meta['id']}", "download_url": f"/c/{meta['id']}?dl=1"}
 
@@ -133,7 +155,8 @@ def _clip_view(meta):
 @app.get("/api/sessions")
 def list_sessions(refresh: bool = False):
     return [
-        {k: s.get(k) for k in ("id", "title", "recorded_at", "duration", "markers")}
+        {k: s.get(k) for k in ("id", "title", "recorded_at", "duration")}
+        | {"markers": _clean_markers(s.get("markers"), s.get("duration"))}
         | {"has_webcam": bool(clipper.session_webcams(s)), "webcam_count": len(clipper.session_webcams(s))}
         for s in _all_sessions(force=refresh)
     ]
@@ -155,6 +178,7 @@ def get_session(sid: str):
             for c in clipper.session_webcams(s)
         ],
         "default_layout": clipper.default_layout(s, settings),
+        "markers": _clean_markers(s.get("markers"), s.get("duration")),
         "audio_names": [n for n in clipper.AUDIO_NAMES if n in s.get("audio_tracks", {})],
         "max_clip_seconds": settings.max_clip_seconds,
         "clips": [_clip_view(c) for c in clips],
