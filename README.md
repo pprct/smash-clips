@@ -190,20 +190,25 @@ The reference sounds are in `uploader/game_sounds.npz`, built from 32 real games
 `dev/make_game_sounds.py` (its help explains how to rebuild them with more). Not tested yet:
 Sudden Death, replays, training mode, other modes.
 
-### 6. Editing games: times, names, players, characters, winner
-Under the video, **Games** lists every game in the session (first filled in by the uploader's
-detection). Anyone logged in can:
-- **✎ Edit** a game: name it; set its start/end with **Set to playhead** or by dragging its
-  **S**/**E** flags on the timeline (times are locked: tap **Edit** next to one to change it,
-  **Go** jumps there); add 2–4 players (names are remembered and suggested, and a
-  known player's last character is filled in) with a character each (type to search, every
-  Ultimate fighter); pick the winner.
-- With **4 players**, choose **Teams** (default: first two Red, last two Blue; change per player)
-  or **Free-for-all**; in Teams, the winner is a team. 3 players is always free-for-all.
-- **+ Add game** at the current time, or **Delete game**.
+### 6. Players and games (anyone can edit; changes save by themselves)
+- **Players tab**: who played in this session. Add people from a list of everyone who's ever
+  played, or type a new name. A player who's in a game can't be removed until they're taken out
+  of it.
+- **Games tab**: tap a game to jump to its start and open its details (▾ opens/closes without
+  jumping). In a game:
+  - **Name**, **Start/End** (**Go**; **Edit** unlocks a time: **Set to playhead**, or drag its
+    S/E flag on the timeline).
+  - **Players**: **+ Add player** on an empty game adds two rows. Names come only from the
+    session's Players tab and characters only from the real fighter list (type to search);
+    anything else is put back, with a note.
+  - With **4 players**: **Teams** (default; coloured edge per player, tap the dot to switch
+    sides) or **Free-for-all**. **Winner**: a player's trophy, or "Sam & Ana won".
+  - **Reset** clears the name, players, characters and winner and puts the start/end back to
+    what the uploader detected; **Delete** removes the game (its clips stay).
+- Every change saves a moment later ("All changes saved"). If two people change the same
+  session at once, the second is told and shown the latest version instead of overwriting it.
+  Every saved version is kept in `sessions/<id>/games-history/`.
 
-If two people save the same session's games at once, the second is told and shown the latest
-version instead of overwriting it. Every save is also kept in `sessions/<id>/games-history/`.
 Each clip shows the game it **starts** in (from 5 s before that game's start), with its players,
 characters and winner as they are now: details added or fixed later show up on existing clips.
 

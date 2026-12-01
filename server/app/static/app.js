@@ -120,7 +120,9 @@ async function openSession(id) {
   clipGameId = null;
   nowGameId = undefined;
   renderGames();
+  renderPlayers();
   renderClips();
+  setSaveStatus("");
   showTab(savedTab());
   updateNowPlaying(true);
 }
@@ -128,16 +130,17 @@ async function openSession(id) {
 // ---------- sidebar tabs: Clips | Games ----------
 function savedTab() { try { return localStorage.getItem("smashclips.tab") || "clips"; } catch { return "clips"; } }
 function showTab(name) {
-  const clips = name !== "games";
-  $("clipsPane").hidden = !clips;
-  $("gamesPane").hidden = clips;
-  $("tabClips").setAttribute("aria-selected", String(clips));
-  $("tabGames").setAttribute("aria-selected", String(!clips));
-  try { localStorage.setItem("smashclips.tab", clips ? "clips" : "games"); } catch { /* not remembered */ }
-  if (!clips) updateNowPlaying(true);
+  if (!["clips", "games", "players"].includes(name)) name = "clips";
+  for (const t of ["clips", "games", "players"]) {
+    $(`${t}Pane`).hidden = t !== name;
+    $(`tab${t[0].toUpperCase()}${t.slice(1)}`).setAttribute("aria-selected", String(t === name));
+  }
+  try { localStorage.setItem("smashclips.tab", name); } catch { /* not remembered */ }
+  if (name === "games") updateNowPlaying(true);
 }
 $("tabClips").onclick = () => showTab("clips");
 $("tabGames").onclick = () => showTab("games");
+$("tabPlayers").onclick = () => showTab("players");
 $("npPrev").onclick = () => jumpGame(-1);
 $("npNext").onclick = () => jumpGame(1);
 $("gamesPane").addEventListener("wheel", () => { lastPaneScroll = Date.now(); }, { passive: true });
@@ -424,6 +427,7 @@ $("timeline").addEventListener("pointermove", (e) => {
   hover.style.left = `${Math.min(r.width - 30, Math.max(30, e.clientX - r.left))}px`;
 });
 function endDrag() {
+  if (drag === "gstart" || drag === "gend") gameDragEnded();  // save the game's new time
   drag = null;
   $("timeline").classList.remove("dragging");
 }

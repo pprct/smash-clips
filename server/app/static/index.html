@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Smash Clips</title>
-  <link rel="stylesheet" href="/static/style.css?v=9">
+  <link rel="stylesheet" href="/static/style.css?v=10">
 </head>
 <body>
   <header class="topbar">
@@ -117,6 +117,7 @@
       <div class="side-tabs" role="tablist">
         <button id="tabClips" role="tab" aria-selected="true">Clips <span id="clipCount" class="count"></span></button>
         <button id="tabGames" role="tab" aria-selected="false">Games <span id="gameCount" class="count"></span></button>
+        <button id="tabPlayers" role="tab" aria-selected="false">Players <span id="playerCount" class="count"></span></button>
       </div>
       <div id="clipsPane" class="side-pane" role="tabpanel">
         <div id="clipChips" class="chips"></div>
@@ -126,13 +127,17 @@
       <div id="gamesPane" class="side-pane" role="tabpanel" hidden>
         <section id="gamesPanel" class="games-panel"></section>
       </div>
+      <div id="playersPane" class="side-pane" role="tabpanel" hidden>
+        <section id="playersPanel"></section>
+      </div>
     </aside>
 
     <datalist id="charList"></datalist>
-    <datalist id="rosterList"></datalist>
+    <datalist id="rosterList"></datalist>        <!-- everyone who's ever played (Players tab) -->
+    <datalist id="sessionPlayerList"></datalist> <!-- this session's players (name boxes in games) -->
   </main>
 
-  <script src="/static/games.js?v=7"></script>
-  <script src="/static/app.js?v=12"></script>
+  <script src="/static/games.js?v=8"></script>
+  <script src="/static/app.js?v=13"></script>
 </body>
 </html>

@@ -55,7 +55,38 @@ def from_markers(markers):
             else:  # recording started mid-game, or the countdown wasn't found
                 games.append({"id": new_id(), "name": "", "start": None, "end": float(m["time"]),
                               "mode": "1v1", "players": [], "winner": None})
+    for g in games:  # remembered so Reset can put the times back
+        g["detected"] = {"start": g["start"], "end": g["end"]}
     return games
+
+
+def attach_detected(games, markers, tolerance=60):
+    """Games saved before Reset existed don't know their detected times: match each one to the
+    detected game whose start (or end) is closest, within `tolerance` seconds."""
+    found = from_markers(markers)
+    for g in games:
+        if "detected" in g:
+            continue
+        def gap(d):
+            pairs = [(g.get(k), d["detected"][k]) for k in ("start", "end")]
+            gaps = [abs(a - b) for a, b in pairs if a is not None and b is not None]
+            return min(gaps) if gaps else float("inf")
+        best = min(found, key=gap, default=None)
+        if best is not None and gap(best) <= tolerance:
+            g["detected"] = best["detected"]
+            found.remove(best)
+    return games
+
+
+def clean_session_players(names):
+    """This session's player list: unique (ignoring case), trimmed, in the order given."""
+    out, seen = [], set()
+    for n in names or []:
+        n = str(n or "").strip()[:40]
+        if n and n.lower() not in seen:
+            seen.add(n.lower())
+            out.append(n)
+    return out[:64]
 
 
 def character(name):
@@ -115,8 +146,15 @@ def clean(game, duration, number):
         else:
             winner = None
 
-    return {"id": str(game.get("id") or new_id())[:20], "name": str(game.get("name") or "").strip()[:60],
-            "start": start, "end": end, "mode": mode, "players": players, "winner": winner}
+    out = {"id": str(game.get("id") or new_id())[:20], "name": str(game.get("name") or "").strip()[:60],
+           "start": start, "end": end, "mode": mode, "players": players, "winner": winner}
+    det = game.get("detected")
+    if isinstance(det, dict):  # keep the detected times (for Reset), if they're sane
+        try:
+            out["detected"] = {k: (None if det.get(k) is None else round(float(det[k]), 3)) for k in ("start", "end")}
+        except (TypeError, ValueError):
+            pass
+    return out
 
 
 CLIP_LEAD = 5  # a clip starting up to this many seconds before a game's start belongs to it

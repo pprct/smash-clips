@@ -551,19 +551,23 @@ _games_lock = threading.Lock()
 def _load_games(sid, session):
     data = storage.get_json(f"sessions/{sid}/games.json")
     if data:
-        return data
-    # Not edited yet: start from what the uploader found.
-    return {"version": 0, "games": gm.from_markers(session.get("markers"))}
+        gm.attach_detected(data["games"], session.get("markers"))
+    else:  # not edited yet: start from what the uploader found
+        data = {"version": 0, "games": gm.from_markers(session.get("markers"))}
+    if "players" not in data:  # older saves: the session's players are whoever is in its games
+        data["players"] = gm.clean_session_players(p["name"] for g in data["games"] for p in g["players"])
+    return data
 
 
 def _games_view(sid, session):
     data = _load_games(sid, session)
-    return {"games": data["games"], "games_version": data["version"]}
+    return {"games": data["games"], "games_version": data["version"], "players": data["players"]}
 
 
 class GamesBody(BaseModel):
     version: int
     games: list[dict] = Field(max_length=500)
+    players: list[str] | None = None  # this session's players (the Players tab)
 
 
 @app.put("/api/sessions/{sid}/games")
@@ -578,18 +582,22 @@ def save_games(sid: str, body: GamesBody):
         current = _load_games(sid, session)
         if body.version != current["version"]:
             return JSONResponse({"detail": "Someone else just changed these games.", "games": current["games"],
-                                 "games_version": current["version"]}, status_code=409)
-        data = {"version": current["version"] + 1, "games": cleaned,
+                                 "games_version": current["version"], "players": current["players"]}, status_code=409)
+        # Anyone named in a game is one of the session's players, even if the list missed them.
+        players = gm.clean_session_players([*(body.players if body.players is not None else current["players"]),
+                                            *(p["name"] for g in cleaned for p in g["players"])])
+        data = {"version": current["version"] + 1, "games": cleaned, "players": players,
                 "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
         storage.put_json(f"sessions/{sid}/games.json", data)
         storage.put_json(f"sessions/{sid}/games-history/{data['version']}.json", data)
-    _remember_players(cleaned)
-    return {"games": data["games"], "games_version": data["version"]}
+    _remember_players(cleaned, players)
+    return {"games": data["games"], "games_version": data["version"], "players": data["players"]}
 
 
-def _remember_players(games):
-    """Keep a shared roster of player names (and each one's last character) for suggestions."""
-    players = [p for g in games for p in g["players"] if p["name"]]
+def _remember_players(games, names=()):
+    """Keep a shared roster of everyone who's ever played (and each one's last character):
+    the suggestions on the Players tab."""
+    players = [p for g in games for p in g["players"] if p["name"]] + [{"name": n, "character": ""} for n in names]
     if not players:
         return
     with _games_lock:
