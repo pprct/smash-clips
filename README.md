@@ -31,9 +31,16 @@ browser, pick In/Out, choose which video and audio to include, and get a share l
   inside the original over HTTPS (storage supports "range requests"), so a 30-second clip
   from a 3-hour recording reads a few dozen MB, not the whole file. (Measured: a 5-second
   clip from 9 minutes into a test file read 8 MB.)
-- **Clips are re-encoded, not just copied.** The webcam overlay and the audio mix need a
-  re-encode anyway, and it makes cuts frame-accurate (copying can only cut at keyframes).
-  Output is H.264 + AAC MP4, which plays in Discord, phones and every browser.
+- **Clips without webcams are copied, not re-encoded** (the fast path): the game video goes into
+  the clip as is, so it's made in a second or two at the recording's exact quality. The cut is
+  still frame-accurate: the MP4 is marked to start playing exactly at In, even though the copy
+  begins at the keyframe before it. A single AAC audio track is copied too; mixed tracks are
+  re-encoded (audio only, cheap). This needs an H.264 recording; anything else (e.g. HEVC) is
+  re-encoded instead so clips play everywhere.
+- **Clips with webcams are re-encoded** (H.264 + AAC MP4, plays everywhere), because placing
+  webcams on the picture needs it. That takes a minute or two on a small server.
+- **Game-only sessions** (no webcams, one audio track) hide the "Include in clip" options: the
+  page is just In/Out and Make clip.
 - **No database.** Each session is a folder in the bucket with a `session.json`, and each clip
   gets a small JSON file. Nothing extra to run, back up, or migrate.
 - **One shared password.** Logging in sets a signed cookie for 30 days. Changing

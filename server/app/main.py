@@ -186,6 +186,18 @@ class ClipRequest(BaseModel):
 
 
 JOBS: dict[str, dict] = {}
+SOURCE_INFO: dict[str, dict | None] = {}  # session id -> game recording's formats (read once)
+
+
+async def _source_info(session, game_url):
+    """Formats of the game recording, for deciding whether a clip can be copied (fast path).
+    New uploads store them in session.json; older sessions are probed once and remembered."""
+    game = session.get("game") or {}
+    if game.get("vcodec"):
+        return {"vcodec": game["vcodec"], "pix_fmt": game.get("pix_fmt"), "acodecs": game.get("acodecs") or []}
+    if session["id"] not in SOURCE_INFO:
+        SOURCE_INFO[session["id"]] = await clipper.probe_source(game_url)
+    return SOURCE_INFO[session["id"]]
 _slots = None  # created lazily inside the running event loop
 
 
@@ -259,8 +271,10 @@ async def _run_job(job, session, req):
             game_url = storage.presign(session["original"]["game"], ttl)
             cam_urls = {c["id"]: storage.presign(c["original"], ttl) for c in cams if c.get("original")}
             placements = [c.model_dump() for c in req.cams]
+            source = await _source_info(session, game_url)
             cmd = clipper.build_command(session, req.start, req.end, req.game_video, placements, req.audio,
-                                        game_url, cam_urls, out, settings)
+                                        game_url, cam_urls, out, settings, source=source)
+            job["mode"] = "copy" if clipper.is_copy(cmd) else "encode"
             log.info("clip %s: %s", clip_id, " ".join(a if "://" not in a else "<url>" for a in cmd))
 
             def progress(p):
@@ -281,7 +295,7 @@ async def _run_job(job, session, req):
             "game_video": req.game_video, "webcam": bool(req.cams), "audio": req.audio,
             "cams": [{"id": c.id, "label": next((w.get("label") for w in cams if w["id"] == c.id), c.id)}
                      for c in req.cams],
-            "key": key, "filename": name, "size": out.stat().st_size,
+            "key": key, "filename": name, "size": out.stat().st_size, "mode": job.get("mode"),
             "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         }
         await asyncio.to_thread(storage.put_json, f"sessions/{session['id']}/clips/{clip_id}.json", meta)

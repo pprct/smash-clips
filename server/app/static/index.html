@@ -71,7 +71,7 @@
         <button id="playRangeBtn">&#9654; Play In&rarr;Out</button>
       </div>
 
-      <fieldset class="sources">
+      <fieldset id="sources" class="sources">
         <legend>Include in clip</legend>
         <label><input type="checkbox" id="optGame" checked> Game video</label>
         <span id="camChecks" class="cam-checks"></span>
@@ -81,7 +81,7 @@
       </fieldset>
       <p id="camHelp" class="muted small" hidden>Drag a webcam to move it, drag its corner to resize. The clip uses
         exactly this layout. <button id="resetLayoutBtn" class="link small">Reset layout</button></p>
-      <p class="muted small">The preview always plays all audio mixed together; the clip uses only what's checked.</p>
+      <p id="audioNote" class="muted small">The preview always plays all audio mixed together; the clip uses only what's checked.</p>
 
       <div class="make">
         <input id="clipTitle" type="text" maxlength="100" placeholder="Clip title (optional)">
@@ -101,6 +101,6 @@
     </section>
   </main>
 
-  <script src="/static/app.js?v=6"></script>
+  <script src="/static/app.js?v=7"></script>
 </body>
 </html>

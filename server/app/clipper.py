@@ -10,6 +10,7 @@ How a clip is made, in plain terms:
     and it makes the cut frame-accurate instead of snapping to the nearest keyframe.
 """
 import asyncio
+import json
 from collections import deque
 
 AUDIO_NAMES = ("game", "mic", "discord")
@@ -62,7 +63,27 @@ def default_layout(session, settings):
     return layout
 
 
-def build_command(session, start, end, game_video, cams, audio, game_url, cam_urls, out_path, settings):
+# Formats that play everywhere (browsers, phones, Discord) when copied into an MP4 as is.
+COPYABLE_VIDEO = {"h264"}
+COPYABLE_PIX_FMTS = {"yuv420p", "yuvj420p"}
+COPYABLE_AUDIO = {"aac"}
+
+
+def can_copy_video(source):
+    return bool(source) and source.get("vcodec") in COPYABLE_VIDEO and source.get("pix_fmt") in COPYABLE_PIX_FMTS
+
+
+def can_copy_audio(source, track):
+    codecs = (source or {}).get("acodecs") or []
+    return track < len(codecs) and codecs[track] in COPYABLE_AUDIO
+
+
+def is_copy(cmd):
+    """True if this command copies the video instead of re-encoding it (the fast path)."""
+    return "-c:v" in cmd and cmd[cmd.index("-c:v") + 1] == "copy"
+
+
+def build_command(session, start, end, game_video, cams, audio, game_url, cam_urls, out_path, settings, source=None):
     """Returns the ffmpeg argument list. Pure function (no I/O) so it's easy to test.
 
     session  : the session.json dict
@@ -71,6 +92,13 @@ def build_command(session, start, end, game_video, cams, audio, game_url, cam_ur
                {"id", "x", "y", "w"}: position and width as fractions of the game frame
     audio    : list of names from AUDIO_NAMES to mix
     cam_urls : {cam id: link to that webcam's original}
+    source   : the game recording's formats {"vcodec", "pix_fmt", "acodecs": [...]}, if known.
+
+    Fast path: with no webcams placed on it, the game video is COPIED, not re-encoded:
+    instant, and identical in quality to the recording. ffmpeg starts the copy at the
+    keyframe before In and marks the MP4 to start playing exactly at In (an "edit list"),
+    so the cut is still frame-accurate in players. A single AAC audio track is copied too;
+    anything else (mixing tracks, other codecs) re-encodes only the audio, which is cheap.
     """
     duration = end - start
     tracks = session.get("audio_tracks", {})
@@ -123,6 +151,8 @@ def build_command(session, start, end, game_video, cams, audio, game_url, cam_ur
         maps += ["-map", "[v]"]
     elif game_video:
         maps += ["-map", f"{g}:v:0"]
+    copy_video = game_video and not cam_inputs and can_copy_video(source)
+    copy_audio = len(audio_idx) == 1 and can_copy_audio(source, audio_idx[0])
 
     # --- audio ---
     if len(audio_idx) == 1:
@@ -139,12 +169,16 @@ def build_command(session, start, end, game_video, cams, audio, game_url, cam_ur
     cmd += maps
     # Don't copy the recording's chapter markers into the clip (their times would be wrong).
     cmd += ["-map_chapters", "-1", "-t", f"{duration:.3f}"]
-    if has_video:
+    if copy_video:
+        cmd += ["-c:v", "copy"]
+    elif has_video:
         cmd += ["-c:v", "libx264", "-preset", settings.clip_preset, "-crf", str(settings.clip_crf),
                 "-pix_fmt", "yuv420p"]
     else:
         cmd += ["-vn"]
-    if audio_idx:
+    if copy_audio:
+        cmd += ["-c:a", "copy"]
+    elif audio_idx:
         cmd += ["-c:a", "aac", "-b:a", settings.clip_audio_bitrate]
     else:
         cmd += ["-an"]
@@ -175,3 +209,22 @@ async def run_ffmpeg(cmd, duration, on_progress):
     await asyncio.gather(read_progress(), read_log())
     code = await proc.wait()
     return code, "\n".join(tail)
+
+
+async def probe_source(url):
+    """The recording's video codec, pixel format and audio codecs, read from its header
+    (a few small range requests). Used for sessions uploaded before the uploader stored them."""
+    proc = await asyncio.create_subprocess_exec(
+        "ffprobe", "-v", "error", "-print_format", "json", "-show_streams", url,
+        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
+    )
+    out, _ = await proc.communicate()
+    try:
+        streams = json.loads(out or b"{}").get("streams", [])
+    except ValueError:
+        return None
+    video = next((st for st in streams if st.get("codec_type") == "video"), None)
+    if not video:
+        return None
+    return {"vcodec": video.get("codec_name"), "pix_fmt": video.get("pix_fmt"),
+            "acodecs": [st.get("codec_name") for st in streams if st.get("codec_type") == "audio"]}

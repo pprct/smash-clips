@@ -86,6 +86,15 @@ async function openSession(id) {
   frame.style.setProperty("--ratio", `${g.width} / ${g.height}`);
   frame.style.setProperty("--r", g.width / g.height);
   setupCams();
+  // Game-only sessions (no webcams, one audio track): nothing to choose, so the page is just
+  // In/Out + Make clip. Everything is included, and the server copies the video (fast path).
+  const simple = cams.length === 0 && session.audio_names.length <= 1;
+  $("sources").hidden = simple;
+  $("audioNote").hidden = session.audio_names.length <= 1;
+  if (simple) {
+    $("optGame").checked = true;
+    ["optAudioGame", "optAudioMic", "optAudioDiscord"].forEach((id) => { $(id).checked = true; });
+  }
   updateGameVisibility();
   document.querySelectorAll("[data-audio]").forEach((label) => {
     label.hidden = !session.audio_names.includes(label.dataset.audio);

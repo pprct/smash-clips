@@ -78,6 +78,8 @@ def probe(path):
         for i, c in enumerate(info.get("chapters", []))
     ]
     return {"width": video["width"], "height": video["height"], "fps": fps,
+            "vcodec": video.get("codec_name"), "pix_fmt": video.get("pix_fmt"),
+            "acodecs": [a.get("codec_name") for a in audio],
             "duration": round(duration, 3), "audio_streams": len(audio), "markers": markers}
 
 
@@ -351,7 +353,7 @@ def main():
             "recorded_at": recorded.isoformat(timespec="seconds"),
             "uploaded_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "duration": game["duration"],
-            "game": {k: game[k] for k in ("width", "height", "fps")},
+            "game": {k: game[k] for k in ("width", "height", "fps", "vcodec", "pix_fmt", "acodecs")},
             "webcams": [{k: cam[k] for k in ("id", "label", "width", "height", "fps", "offset", "original", "preview")}
                         for cam in cams],
             "audio_tracks": audio_tracks,
