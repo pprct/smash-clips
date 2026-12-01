@@ -2,7 +2,7 @@
 // Loaded after app.js and uses its helpers ($, el, fmt, api, main, session, ...).
 "use strict";
 
-const GAME_LEAD_IN = 2;  // "Clip game" starts this long before a game's start (= 1 s before the countdown's "3")
+const GAME_LEAD_IN = 2 + 10 / 60;  // "Clip game" starts this long before a game's start (= 1 s before the countdown's "3")
 const GAME_TAIL = 9;     // ...and ends this long after "GAME!" (through the win-screen explosion)
 const MAX_PLAYERS = 4;
 

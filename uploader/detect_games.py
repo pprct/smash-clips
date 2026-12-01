@@ -2,7 +2,7 @@
 
 Every game starts with the same "3, 2, 1, GO!" countdown and ends with the same "GAME!"
 call, crowd cheer and win-screen explosion. This scans the game audio track for those
-sounds and returns markers:  "Game 1" (about a second after the countdown's "3", once the
+sounds and returns markers:  "Game 1" (1 s + 10 frames after the countdown's "3", once the
 loading tip has cleared and the players' names/characters are visible), "Game 1 end" (at
 "GAME!"), and so on.
 
