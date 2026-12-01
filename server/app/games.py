@@ -123,6 +123,9 @@ def clean(game, duration, number):
         char = character(p.get("character"))
         if name or char:  # rows left completely empty are dropped
             players.append({"name": name, "character": char, "team": p.get("team")})
+    names = [p["name"].lower() for p in players if p["name"]]
+    if len(names) != len(set(names)):
+        raise ValueError(f"{label}: the same player is in the game twice.")
     if len(players) > MAX_PLAYERS:
         raise ValueError(f"{label}: at most {MAX_PLAYERS} players.")
 

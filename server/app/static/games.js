@@ -100,6 +100,7 @@ function updateNowPlaying(force = false) {
   if (w) $("npIn").textContent = `· ${fmt(Math.max(0, main.currentTime - (w.g.start ?? w.lo)), false)} in`;
   if (id === nowGameId && !force) return;
   nowGameId = id;
+  if (clipView === "game" && !clipGameId) renderClips();  // "This game" follows the video
   if (w) {
     $("npGame").textContent = gameName(w.g);
     $("npMatch").textContent = matchupText(w.g);
@@ -160,6 +161,8 @@ function scheduleSave(delay = 700) {
 function blockingProblem() {
   for (const g of gameList()) {
     if (g.start == null && g.end == null) return `${gameName(g)}: set a start or an end.`;
+    const names = g.players.map((p) => (p.name || "").toLowerCase()).filter(Boolean);
+    if (new Set(names).size < names.length) return `${gameName(g)}: the same player is in the game twice.`;
     const named = g.players.filter((p) => p.name || p.character);
     if (modeFor(g) === "teams" && named.length && new Set(named.map((p) => p.team)).size < 2) {
       return `${gameName(g)}: teams need players on both sides.`;
@@ -398,6 +401,11 @@ function editor(g) {
       if (typed && !known) {
         name.value = p.name || "";
         setSaveStatus(`"${typed}" isn't one of this session's players. Add them on the Players tab first.`, true);
+        return;
+      }
+      if (known && g.players.some((o) => o !== p && (o.name || "").toLowerCase() === known.toLowerCase())) {
+        name.value = p.name || "";
+        setSaveStatus(`${known} is already in this game.`, true);
         return;
       }
       p.name = known;
