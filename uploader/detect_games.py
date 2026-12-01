@@ -2,7 +2,9 @@
 
 Every game starts with the same "3, 2, 1, GO!" countdown and ends with the same "GAME!"
 call, crowd cheer and win-screen explosion. This scans the game audio track for those
-sounds and returns markers:  "Game 1" (at the "3"), "Game 1 end" (at "GAME!"), and so on.
+sounds and returns markers:  "Game 1" (about a second after the countdown's "3", once the
+loading tip has cleared and the players' names/characters are visible), "Game 1 end" (at
+"GAME!"), and so on.
 
 How it works, in plain terms:
   * The audio is turned into a "fingerprint": loudness in 48 frequency bands, every 20 ms.

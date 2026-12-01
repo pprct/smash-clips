@@ -157,8 +157,9 @@ opens the normal site; your friends' password doesn't open the admin page.
 While checking/uploading, the uploader listens to the game audio track for Smash's
 "3, 2, 1, GO!" countdown and the "GAME!" call (`uploader/detect_games.py`, needs numpy) and adds
 **Game 1, Game 2…** markers (green = start, orange = end on the timeline). Next to each game,
-**✂ Clip game** sets In/Out to that whole game (1 s before the countdown to just after the win
-screen). It takes well under a minute for a 2-hour session; untick **Find games automatically**
+**✂ Clip game** sets In/Out to that whole game (1 s before the countdown's "3" to just after
+the win screen). A game's start is placed about a second after the "3", once the loading tip has
+cleared, so **Go** shows the players' names and characters. It takes well under a minute for a 2-hour session; untick **Find games automatically**
 in the upload window (or pass `--no-detect-games`) to skip it.
 
 "GAME!" is the most reliable sound, so each sound vouches for the other: if a game's end is

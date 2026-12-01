@@ -16,8 +16,9 @@ Example with the first two games:
 
 --starts / --ends: where each reference window begins (seconds), one per game. The windows
 are --start-length / --end-length long. --start-offset / --end-offset say where the marker
-goes relative to the window start (the "3" of the countdown is 4.3 s in; "GAME!" is 0.4 s
-before the end window). Check the result with:  python uploader/detect_games.py <recording>
+goes relative to the window start (the "3" of the countdown is 4.3 s in, and the marker goes
+a second after it, at 5.3 s, once the loading tip has cleared; "GAME!" is 0.4 s before the
+end window). Check the result with:  python uploader/detect_games.py <recording>
 """
 import argparse
 import sys
@@ -59,7 +60,7 @@ def main():
     ap.add_argument("--ends", required=True)
     ap.add_argument("--start-length", type=float, default=8.7)
     ap.add_argument("--end-length", type=float, default=8.8)
-    ap.add_argument("--start-offset", type=float, default=4.3)
+    ap.add_argument("--start-offset", type=float, default=5.3)
     ap.add_argument("--end-offset", type=float, default=-0.4)
     ap.add_argument("--start-threshold", type=float, default=0.30)
     ap.add_argument("--end-threshold", type=float, default=0.70)
