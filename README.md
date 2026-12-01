@@ -192,7 +192,8 @@ detection). Anyone logged in can:
 
 If two people save the same session's games at once, the second is told and shown the latest
 version instead of overwriting it. Every save is also kept in `sessions/<id>/games-history/`.
-Clips made inside a game remember its players and characters (for search and stats later).
+Each clip shows the game it **starts** in (from 5 s before that game's start), with its players,
+characters and winner as they are now: details added or fixed later show up on existing clips.
 
 ## Hosting and costs (approximate, check current prices)
 

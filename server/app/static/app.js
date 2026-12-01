@@ -461,13 +461,22 @@ async function watchJob(jobId, sessionId) {
   }
 }
 
+// "Game 3 · Sam (Kirby) 🏆 vs Mark (Pikachu)": the game the clip starts in, as it is now.
+function clipGameLine(c) {
+  const found = gameForClip(c);
+  if (!found) return [];
+  const g = found.game;
+  return [el("div", { className: "small clip-game-line" },
+    el("span", { className: "muted", textContent: `${g.name || `Game ${found.number}`}${g.players?.length ? " · " : ""}` }),
+    ...(g.players?.length ? [matchup(g)] : []))];
+}
+
 function renderClips(highlightId) {
   const list = $("clipList");
   list.replaceChildren(...session.clips.map((c) => {
     const parts = [
       c.game_video && "game",
       ...(c.cams ? c.cams.map((w) => w.label) : [c.webcam && "webcam"]),
-      c.game && c.game.players.length ? c.game.players.map(playerText).join(c.game.mode === "1v1" ? " vs " : ", ") : null,
       ...c.audio.map((a) => ({ game: "game audio", mic: "mic", discord: "discord" }[a])),
     ].filter(Boolean).join(", ");
     const shareUrl = new URL(c.share_url, location.origin).href;
@@ -480,6 +489,7 @@ function renderClips(highlightId) {
     return el("li", { className: c.id === highlightId ? "new" : "" },
       el("div", {},
         el("strong", { textContent: c.title }),
+        ...clipGameLine(c),
         el("div", { className: "muted small", textContent: `${fmt(c.start)} → ${fmt(c.end)} (${fmt(c.duration)}) · ${parts}` })),
       el("div", { className: "clip-actions" },
         el("a", { href: c.share_url, target: "_blank", rel: "noopener", textContent: "Watch" }),

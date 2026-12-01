@@ -171,6 +171,9 @@ def get_session(sid: str):
     clips = [storage.get_json(k) for k in storage.list_keys(f"sessions/{sid}/clips/") if k.endswith(".json")]
     clips = sorted((c for c in clips if c), key=lambda c: c["created_at"], reverse=True)
     ttl = settings.presign_seconds
+    games_view = _games_view(sid, s)
+    for c in clips:  # each clip shows the game it starts in, as that game is now
+        c["game"] = gm.clip_game(gm.game_for(games_view["games"], c.get("start", 0)))
     return {
         **s,
         "preview_url": storage.presign(s["preview"]["game"], ttl),
@@ -184,7 +187,7 @@ def get_session(sid: str):
         "markers": _clean_markers(s.get("markers"), s.get("duration")),
         "audio_names": [n for n in clipper.AUDIO_NAMES if n in s.get("audio_tracks", {})],
         "max_clip_seconds": settings.max_clip_seconds,
-        **_games_view(sid, s),
+        **games_view,
         "clips": [_clip_view(c) for c in clips],
     }
 
@@ -317,11 +320,12 @@ async def _run_job(job, session, req):
         name = _slug(req.title or f"{session['title']} {_fmt_time(req.start)}") + ext
         key = f"clips/{clip_id}/{name}"
         await asyncio.to_thread(storage.upload_file, out, key, "video/mp4" if has_video else "audio/mp4")
-        game = await asyncio.to_thread(lambda: gm.game_at(_load_games(session["id"], session)["games"], req.start, req.end))
+        game = await asyncio.to_thread(lambda: gm.game_for(_load_games(session["id"], session)["games"], req.start))
         meta = {
             "id": clip_id, "session_id": session["id"], "title": req.title or name.rsplit(".", 1)[0],
-            # The game this clip is from (players, characters), for search and stats later.
-            "game": {k: game[k] for k in ("id", "name", "mode", "players", "winner")} if game else None,
+            # Snapshot of the game it starts in. Lists show the live version instead (see
+            # get_session), so later edits to the game show up on its clips.
+            "game": gm.clip_game(game),
             "start": req.start, "end": req.end, "duration": round(req.end - req.start, 3),
             "game_video": req.game_video, "webcam": bool(req.cams), "audio": req.audio,
             "cams": [{"id": c.id, "label": next((w.get("label") for w in cams if w["id"] == c.id), c.id)}

@@ -119,11 +119,35 @@ def clean(game, duration, number):
             "start": start, "end": end, "mode": mode, "players": players, "winner": winner}
 
 
-def game_at(games, start, end, slack=10):
-    """The game a clip from start to end falls inside (allowing a little slack), if any."""
-    for g in games:
-        if g.get("start") is None or g.get("end") is None:
-            continue
-        if g["start"] - slack <= start and end <= g["end"] + slack:
-            return g
-    return None
+CLIP_LEAD = 5  # a clip starting up to this many seconds before a game's start belongs to it
+
+
+def game_windows(games):
+    """(game, from, to) for each game: a clip starting in [from, to) belongs to that game.
+    Same rule as gameForClip() in static/games.js. A game without a start begins at the
+    previous game's end; a game without an end lasts until the next game."""
+    ordered = sorted(games, key=lambda g: g["start"] if g.get("start") is not None else (g.get("end") or 0))
+    out, prev_end = [], 0.0
+    for i, g in enumerate(ordered):
+        lo = g["start"] - CLIP_LEAD if g.get("start") is not None else prev_end
+        out.append([g, max(0.0, lo), g.get("end")])
+        if g.get("end") is not None:
+            prev_end = g["end"]
+    for i, w in enumerate(out):  # no end: until the next game begins
+        if w[2] is None:
+            w[2] = out[i + 1][1] if i + 1 < len(out) else float("inf")
+    return out
+
+
+def game_for(games, t):
+    """The game a clip starting at time t belongs to (the game it starts in), or None."""
+    found = None
+    for g, lo, hi in game_windows(games):
+        if lo <= t < hi:
+            found = g  # if windows overlap, the later game wins
+    return found
+
+
+def clip_game(g):
+    """What a clip shows about its game."""
+    return {k: g.get(k) for k in ("id", "name", "mode", "players", "winner")} if g else None

@@ -74,6 +74,22 @@ function gameCard(g, i) {
       el("button", { textContent: "✎ Edit", disabled: !!editing, onclick: () => startEdit(g) })));
 }
 
+// The game a clip belongs to: the one it starts in (same rule as games.py: game_for).
+const CLIP_LEAD = 5;
+function gameForClip(c) {
+  const list = [...gameList()].sort((a, b) => (a.start ?? a.end ?? 0) - (b.start ?? b.end ?? 0));
+  const wins = [];
+  let prevEnd = 0;
+  list.forEach((g) => {
+    wins.push({ g, lo: Math.max(0, g.start != null ? g.start - CLIP_LEAD : prevEnd), hi: g.end });
+    if (g.end != null) prevEnd = g.end;
+  });
+  wins.forEach((w, i) => { if (w.hi == null) w.hi = i + 1 < wins.length ? wins[i + 1].lo : Infinity; });
+  let found = null;
+  wins.forEach((w) => { if (w.lo <= c.start && c.start < w.hi) found = w; });
+  return found ? { game: found.g, number: list.indexOf(found.g) + 1 } : null;
+}
+
 function clipGame(g, i) {
   const prevEnd = gameList().slice(0, i).reverse().find((x) => x.end != null)?.end;
   // No start known: begin just after the previous game (or at the very start of the video).
@@ -248,6 +264,7 @@ async function saveGames(list, err) {
     session.games_version = r.games_version;
     editing = null;
     renderGames();
+    renderClips(); // clips show their game's players/characters, so refresh them too
     loadGameMeta(); // new player names become suggestions
   } catch (e) {
     if (e.status === 409 && e.data) {  // someone else saved first: show theirs, keep nothing stale
@@ -255,6 +272,7 @@ async function saveGames(list, err) {
       session.games_version = e.data.games_version;
       editing = null;
       renderGames();
+      renderClips();
       showError("Someone else just changed these games, so your edit wasn't saved. Their version is shown; edit again if needed.");
       return;
     }
