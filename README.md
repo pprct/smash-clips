@@ -181,7 +181,8 @@ Sudden Death, replays, training mode, other modes.
 Under the video, **Games** lists every game in the session (first filled in by the uploader's
 detection). Anyone logged in can:
 - **✎ Edit** a game: name it; set its start/end with **Set to playhead** or by dragging its
-  **S**/**E** flags on the timeline; add 2–4 players (names are remembered and suggested, and a
+  **S**/**E** flags on the timeline (times are locked: tap **Edit** next to one to change it,
+  **Go** jumps there); add 2–4 players (names are remembered and suggested, and a
   known player's last character is filled in) with a character each (type to search, every
   Ultimate fighter); pick the winner.
 - With **4 players**, choose **Teams** (default: first two Red, last two Blue; change per player)

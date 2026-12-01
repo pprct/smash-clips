@@ -91,13 +91,15 @@ function startEdit(g) {
   const draft = copy(g);
   // fourMode = the choice made with 4 players (Teams is the default); 3 players is always FFA.
   draft.fourMode = g.players.length === MAX_PLAYERS && g.mode === "ffa" ? "ffa" : "teams";
-  editing = { id: g.id, isNew: false, draft };
+  // Times are locked until someone taps Edit next to them (detection is usually right);
+  // a time that isn't set yet starts unlocked, since it needs setting.
+  editing = { id: g.id, isNew: false, draft, unlocked: { start: g.start == null, end: g.end == null } };
   renderGames();
 }
 
 function addGame() {
   const t = Math.round(main.currentTime * 100) / 100;
-  editing = { id: null, isNew: true,
+  editing = { id: null, isNew: true, unlocked: { start: true, end: true },
               draft: { id: null, name: "", start: t, end: null, mode: "1v1", fourMode: "teams", players: [], winner: null } };
   renderGames();
 }
@@ -138,13 +140,20 @@ function editor(i) {
   const label = i >= 0 ? gameName(gameList()[i], i) : "New game";
   const err = el("p", { className: "error", hidden: true });
 
-  const timeRow = (which) => el("div", { className: "edit-row" },
-    el("span", { className: "edit-label", textContent: which === "start" ? "Start" : "End" }),
-    withData(el("span", { className: "time-val", textContent: d[which] != null ? fmt(d[which]) : "not set" }), { time: which }),
-    el("button", { textContent: "Set to playhead", onclick: () => setDraftTime(which, main.currentTime) }),
-    el("button", { textContent: "Go", disabled: d[which] == null, onclick: () => { if (d[which] != null) main.currentTime = d[which]; } }),
-    ...(which === "end" ? [el("button", { className: "link small", textContent: "clear",
-                                          onclick: () => { d.end = null; renderGames(); } })] : []));
+  const unlocked = editing.unlocked;
+  const timeRow = (which) => {
+    const open = unlocked[which] || d[which] == null;
+    return el("div", { className: "edit-row" },
+      el("span", { className: "edit-label", textContent: which === "start" ? "Start" : "End" }),
+      withData(el("span", { className: "time-val", textContent: d[which] != null ? fmt(d[which]) : "not set" }), { time: which }),
+      el("button", { textContent: "Go", disabled: d[which] == null, onclick: () => { if (d[which] != null) main.currentTime = d[which]; } }),
+      ...(d[which] != null ? [el("button", { textContent: unlocked[which] ? "Done" : "Edit",
+        title: unlocked[which] ? "Lock this time again" : "Change this time",
+        onclick: () => { unlocked[which] = !unlocked[which]; renderGames(); } })] : []),
+      ...(open ? [el("button", { textContent: "Set to playhead", onclick: () => setDraftTime(which, main.currentTime) })] : []),
+      ...(open && which === "end" && d.end != null ? [el("button", { className: "link small", textContent: "clear",
+        onclick: () => { d.end = null; renderGames(); } })] : []));
+  };
 
   const players = d.players.map((p, k) => {
     const name = el("input", { type: "text", value: p.name || "", placeholder: `Player ${k + 1}`, maxLength: 40 });
@@ -190,7 +199,8 @@ function editor(i) {
   return el("li", { className: "game-card editing" },
     el("div", { className: "edit-row" }, el("span", { className: "edit-label", textContent: "Name" }), nameInput),
     timeRow("start"), timeRow("end"),
-    el("p", { className: "muted small", textContent: "Tip: drag the S and E flags on the timeline to adjust." }),
+    ...(unlocked.start || unlocked.end ? [el("p", { className: "muted small",
+      textContent: "Tip: you can also drag the unlocked S / E flag on the timeline." })] : []),
     el("div", { className: "edit-label", textContent: d.mode === "ffa" && d.players.length > 2 ? "Players (free-for-all)" : "Players" }),
     ...players,
     el("button", { textContent: "+ Add player", disabled: d.players.length >= MAX_PLAYERS,
@@ -261,10 +271,15 @@ function gameTimelineElements() {
     if (g.start != null) out.push(el("div", { className: "tl-marker kind-game_start", title: `Start (${fmt(g.start, false)})`, style: `left:${pct(g.start)}%` }));
     if (g.end != null) out.push(el("div", { className: "tl-marker kind-game_end", title: `End (${fmt(g.end, false)})`, style: `left:${pct(g.end)}%` }));
   });
-  if (editing) {  // draggable flags for the game being edited
+  if (editing) {  // the game being edited: draggable flags for unlocked times, plain ticks otherwise
     const d = editing.draft;
     for (const which of ["start", "end"]) {
       if (d[which] == null) continue;
+      if (!editing.unlocked[which]) {
+        out.push(el("div", { className: `tl-marker kind-game_${which}`, title: `${which === "start" ? "Start" : "End"} (${fmt(d[which], false)})`,
+                             style: `left:${pct(d[which])}%` }));
+        continue;
+      }
       out.push(withData(el("div", { className: `tl-ghandle g-${which}`, title: `Game ${which}: drag to adjust`,
                            style: `left:${pct(d[which])}%` }, el("span", { textContent: which === "start" ? "S" : "E" })), { which }));
     }
