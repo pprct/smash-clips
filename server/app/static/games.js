@@ -307,6 +307,13 @@ function addGame() {
   scheduleSave(0);
 }
 
+// A clip that covers this whole game (start to end), e.g. one made with Clip game.
+function wholeGameClip(g) {
+  if (g.end == null) return null;
+  const start = g.start ?? gameWindows().find((w) => w.g.id === g.id)?.lo ?? 0;
+  return (session?.clips || []).find((c) => c.start <= start + 1 && c.end >= g.end - 1) || null;
+}
+
 function clipGame(g) {
   const w = gameWindows().find((x) => x.g.id === g.id);
   // No start known: begin just after the previous game's win screen (or at the very start).
@@ -462,7 +469,13 @@ function editor(g) {
     ...(modeToggle ? [modeToggle] : []),
     ...(teamWinner ? [teamWinner] : []),
     el("div", { className: "edit-buttons" },
-      el("button", { className: "small-btn", textContent: "✂ Clip game", title: "Set In/Out to this whole game", onclick: () => clipGame(g) }),
+      (() => {
+        const done = wholeGameClip(g);
+        return done
+          ? el("button", { className: "small-btn clipped", textContent: "✓ Game already clipped", title: `Show "${done.title}"`,
+                           onclick: () => { clipGameId = g.id; clipView = "newest"; showTab("clips"); renderClips(done.id); } })
+          : el("button", { className: "small-btn", textContent: "✂ Clip game", title: "Set In/Out to this whole game", onclick: () => clipGame(g) });
+      })(),
       el("span", { className: "np-spacer" }),
       el("button", { className: "small-btn", textContent: "Reset",
         title: "Remove its name, players, characters and winner, and put its times back to what was detected",

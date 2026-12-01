@@ -488,6 +488,7 @@ async function watchJob(jobId, sessionId) {
     if (job.status === "done") {
       if (session && session.id === sessionId) {
         session.clips.unshift(job.clip);
+        renderGames();  // e.g. "Game already clipped"
         clipView = "newest";  // show the new clip at the top of the Clips tab
         clipGameId = null;
         showTab("clips");
