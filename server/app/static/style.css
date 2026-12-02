@@ -453,3 +453,29 @@ a.clip-thumb { text-decoration: none; }
   .stat-value { font-size: 22px; }
   .stat-tiles { grid-template-columns: 1fr 1fr; }
 }
+
+/* Stats: Fun / Sweat switch, control rows, stacked bars, records */
+:root { --viz-dim: #35507d; }
+.seg { display: inline-flex; flex-wrap: wrap; background: var(--bg); border: 1px solid var(--line); border-radius: 999px; padding: 3px; gap: 2px; }
+.seg button { min-height: 34px; border: none; border-radius: 999px; background: none; color: var(--muted); font-size: 14px; padding: 4px 14px; }
+.seg button.on { background: var(--text); color: var(--bg); font-weight: 600; }
+.seg-wrap { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.seg-label { font-size: 13px; color: var(--muted); }
+.ctl-row { display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: center; margin: 12px 0; padding: 12px 16px; }
+.mode-foot { margin: 32px 0 8px; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.row-between.wrap { flex-wrap: wrap; gap: 8px; }
+.hidden-note { font-size: 13px; color: var(--muted); margin: 6px 0 0; }
+.link.inline { padding: 0; min-height: 0; font-size: 13px; color: #7fb4ff; text-decoration: underline; }
+.wr-row.below-min { opacity: .7; }
+.stack { display: flex; height: 12px; min-width: 0; }
+.stack-seg { flex: none; height: 100%; border-right: 2px solid var(--panel); }  /* 2px surface gap between segments */
+.stack-seg.last { border-right: none; border-radius: 0 4px 4px 0; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; color: var(--muted); margin: 6px 0 2px; }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; margin-top: 8px; }
+.fact { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; }
+.fact strong { font-size: 17px; }
+.cols { display: flex; align-items: flex-end; gap: 2px; height: 110px; margin-top: 10px; border-bottom: 1px solid var(--line); }
+.cols span { flex: 1; min-width: 2px; background: var(--viz); border-radius: 4px 4px 0 0; }
+.cols span:hover { opacity: .8; }
+.cols-x { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin-top: 4px; }

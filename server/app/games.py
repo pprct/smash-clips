@@ -12,7 +12,8 @@ A game:
    "start": 30.6, "end": 156.6,          # seconds; either can be null if unknown
    "mode": "1v1" | "ffa" | "teams",      # 2 players = 1v1, 3 = ffa, 4 = teams (default) or ffa
    "players": [{"name": "Sam", "character": "Kirby", "team": "red", "kos": 3}, ...],   # 0-4 players
-                                         # kos (KOs this player scored) is optional: not entered yet
+                                         # optional, not entered on the site yet: kos (KOs this
+                                         # player scored), damage (percent they dealt)
    "winner": {"player": 0} | {"team": "red"} | null}
 """
 import secrets
@@ -129,6 +130,11 @@ def clean(game, duration, number):
                 if not 0 <= kos <= 99:
                     raise ValueError(f"{label}: KOs must be between 0 and 99.")
                 players[-1]["kos"] = kos
+            if p.get("damage") not in (None, ""):  # percent dealt, for Stats records
+                damage = round(float(p["damage"]), 1)
+                if not 0 <= damage <= 9999:
+                    raise ValueError(f"{label}: damage must be between 0 and 9999%.")
+                players[-1]["damage"] = damage
     names = [p["name"].lower() for p in players if p["name"]]
     if len(names) != len(set(names)):
         raise ValueError(f"{label}: the same player is in the game twice.")
