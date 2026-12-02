@@ -216,6 +216,25 @@ Sudden Death, replays, training mode, other modes.
 Each clip shows the game it **starts** in (from 5 s before that game's start), with its players,
 characters and winner as they are now: details added or fixed later show up on existing clips.
 
+### 7. Stats and Find (home page tabs)
+The home page has three tabs: **Sessions**, **Stats** and **Find**. Both Stats and Find read
+every session's games and clips (`/api/library`, cached for 2 minutes; **Refresh** fetches now).
+The filters are kept in the address, so a view can be bookmarked or pasted to a friend.
+- **Stats**: pick a **Player**, and optionally what they're **Playing as**, who they're playing
+  **Against** and that player's **character**, plus the mode (1v1 by default; FFA, Teams, all)
+  and dates (past week / month / 3 months / year, or your own dates). You get:
+  - games, win–loss record and win rate (games with no winner set are listed but don't count)
+  - win rate by your character, by opponent and by opponent's character, with the best and
+    toughest marked once there are 3+ decided games. Tap a row to filter by it
+  - win rate per week or month, and the games themselves (tap one to open it at its start), with
+    a link to their clips
+  - with no player picked, every player ranked by win rate.
+  KOs for/against show once games have KO counts (`kos` per player in `games.json`; there's no
+  way to enter them on the site yet).
+- **Find**: clips or games by **character**, **player** (with a character: that player as that
+  character), dates, and words in clip titles, session names and player names. Tapping a clip
+  or game opens its session at that moment (`#/s/<id>?t=<seconds>`).
+
 ## Hosting and costs (approximate, check current prices)
 
 | Piece | Recommendation | Approx. cost |
