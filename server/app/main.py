@@ -36,9 +36,24 @@ CLIP_ID = re.compile(r"^[A-Za-z0-9_-]{8,32}$")
 # ---------------------------------------------------------------------------
 def _is_public(path):
     # /admin pages handle their own (separate) login; /api/admin/* is checked below.
-    if path in ("/login", "/healthz", "/admin", "/admin/login", "/admin/logout") or path.startswith("/static/"):
-        return True
-    return settings.public_clip_links and path.startswith("/c/")
+    # /c/<id> checks the login itself, because single clips can be made public.
+    return (path in ("/login", "/healthz", "/admin", "/admin/login", "/admin/logout")
+            or path.startswith("/static/") or path.startswith("/c/"))
+
+
+def _logged_in(request):
+    return (auth.token_valid(settings, request.cookies.get(auth.COOKIE_NAME))
+            or auth.admin_token_valid(settings, request.cookies.get(auth.ADMIN_COOKIE_NAME)))
+
+
+def _can_view_clip(request, clip_id):
+    return settings.public_clip_links or _logged_in(request) or storage.exists(f"public/{clip_id}")
+
+
+def _login_redirect(request):
+    # Send them back to what they asked for (e.g. a clip link) after logging in.
+    target = request.url.path + (f"?{request.url.query}" if request.url.query else "")
+    return RedirectResponse(f"/login?next={quote(target, safe='')}" if target != "/" else "/login", status_code=303)
 
 
 @app.middleware("http")
@@ -47,17 +62,13 @@ async def require_login(request: Request, call_next):
         if auth.admin_token_valid(settings, request.cookies.get(auth.ADMIN_COOKIE_NAME)):
             return await call_next(request)
         return JSONResponse({"detail": "Admin login needed"}, status_code=401)
-    if (_is_public(request.url.path)
-            or auth.token_valid(settings, request.cookies.get(auth.COOKIE_NAME))
-            or auth.admin_token_valid(settings, request.cookies.get(auth.ADMIN_COOKIE_NAME))):
+    if _is_public(request.url.path) or _logged_in(request):
         return await call_next(request)
     if request.url.path.startswith("/api/"):
         return JSONResponse({"detail": "Not logged in"}, status_code=401)
     if request.url.path == "/":  # the home page itself is the password prompt
         return FileResponse(STATIC / "login.html", headers={"Cache-Control": "no-store"})
-    # Send them back to what they asked for (e.g. a clip link) after logging in.
-    target = request.url.path + (f"?{request.url.query}" if request.url.query else "")
-    return RedirectResponse(f"/login?next={quote(target, safe='')}" if target != "/" else "/login", status_code=303)
+    return _login_redirect(request)
 
 
 class LoginBody(BaseModel):
@@ -154,8 +165,15 @@ def _clean_markers(markers, duration):
 THUMB = "thumb.jpg"  # small preview image stored next to each clip video
 
 
-def _clip_view(meta):
-    view = {**meta, "share_url": f"/c/{meta['id']}", "download_url": f"/c/{meta['id']}?dl=1"}
+def _public_clip_ids():
+    """Clips anyone can open without the password (a public/<clip_id> file exists)."""
+    return {k[len("public/"):] for k in storage.list_keys("public/")}
+
+
+def _clip_view(meta, public_ids=()):
+    view = {**meta, "share_url": f"/c/{meta['id']}", "download_url": f"/c/{meta['id']}?dl=1",
+            "public": settings.public_clip_links or meta["id"] in public_ids,
+            "public_by_setting": settings.public_clip_links}
     if meta.get("thumb"):
         view["thumb_url"] = f"/c/{meta['id']}/thumb"
     return view
@@ -187,6 +205,7 @@ def get_session(sid: str):
     s = _load_session(sid)
     clips = [storage.get_json(k) for k in storage.list_keys(f"sessions/{sid}/clips/") if k.endswith(".json")]
     clips = sorted((c for c in clips if c), key=lambda c: c["created_at"], reverse=True)
+    public_ids = _public_clip_ids() if clips else set()
     ttl = settings.presign_seconds
     games_view = _games_view(sid, s)
     for c in clips:  # each clip shows the game it starts in, as that game is now
@@ -205,7 +224,7 @@ def get_session(sid: str):
         "audio_names": [n for n in clipper.AUDIO_NAMES if n in s.get("audio_tracks", {})],
         "max_clip_seconds": settings.max_clip_seconds,
         **games_view,
-        "clips": [_clip_view(c) for c in clips],
+        "clips": [_clip_view(c, public_ids) for c in clips],
     }
 
 
@@ -376,9 +395,11 @@ async def _run_job(job, session, req):
 # link you paste in Discord keeps working even though storage links expire.
 # ---------------------------------------------------------------------------
 @app.get("/c/{clip_id}")
-def share_clip(clip_id: str, dl: bool = False):
+def share_clip(request: Request, clip_id: str, dl: bool = False):
     if not CLIP_ID.match(clip_id):
         raise HTTPException(404, "No such clip")
+    if not _can_view_clip(request, clip_id):
+        return _login_redirect(request)  # same answer whether or not the clip exists
     keys = [k for k in storage.list_keys(f"clips/{clip_id}/") if not k.endswith("/" + THUMB)]
     if not keys:
         raise HTTPException(404, "No such clip")
@@ -388,10 +409,30 @@ def share_clip(clip_id: str, dl: bool = False):
 
 
 @app.get("/c/{clip_id}/thumb")
-def clip_thumb(clip_id: str):
+def clip_thumb(request: Request, clip_id: str):
     if not CLIP_ID.match(clip_id):
         raise HTTPException(404, "No such clip")
+    if not _can_view_clip(request, clip_id):
+        return _login_redirect(request)
     return RedirectResponse(storage.presign(f"clips/{clip_id}/{THUMB}", settings.presign_seconds), status_code=302)
+
+
+class PublicBody(BaseModel):
+    public: bool
+
+
+@app.put("/api/clips/{clip_id}/public")
+def set_clip_public(clip_id: str, body: PublicBody):
+    """Makes one clip's link work without the password (or stops that). Anyone logged in
+    to the site can do this; they can already download and repost the clip anyway."""
+    if not CLIP_ID.match(clip_id) or not storage.list_keys(f"clips/{clip_id}/"):
+        raise HTTPException(404, "No such clip")
+    if body.public:
+        storage.put_json(f"public/{clip_id}", {"since": datetime.now(timezone.utc).isoformat(timespec="seconds")})
+    else:
+        storage.delete_keys([f"public/{clip_id}"])
+    log.info("clip %s is now %s", clip_id, "public" if body.public else "private")
+    return {"public": settings.public_clip_links or body.public}
 
 
 # ---------------------------------------------------------------------------
@@ -444,6 +485,7 @@ def admin_overview():
         cid = key.split("/")[1]
         clip_bytes[cid] = clip_bytes.get(cid, 0) + size
     clips_of = _clip_ids_by_session(session_sizes)
+    public_ids = _public_clip_ids()
 
     sessions = []
     known_clips = set()
@@ -454,7 +496,7 @@ def admin_overview():
         for cid in clips_of.get(sid, []):
             known_clips.add(cid)
             meta = storage.get_json(f"sessions/{sid}/clips/{cid}.json") or {"id": cid}
-            view = _clip_view(meta) if "title" in meta else meta
+            view = _clip_view(meta, public_ids) if "title" in meta else meta
             clips.append({**view, "bytes": clip_bytes.get(cid, 0)})
         clips.sort(key=lambda c: c.get("created_at", ""), reverse=True)
         sessions.append({
@@ -479,6 +521,7 @@ def admin_delete_session(sid: str):
         raise HTTPException(404, "No such session")
     clip_ids = _clip_ids_by_session(session_keys).get(sid, [])
     clip_keys = [k for cid in clip_ids for k in storage.list_keys(f"clips/{cid}/")]
+    clip_keys += [f"public/{cid}" for cid in clip_ids]  # deleting a missing key is fine
     # Delete session.json first so the session disappears from the site right away.
     storage.delete_keys([f"sessions/{sid}/session.json"])
     storage.delete_keys([k for k in session_keys if not k.endswith("/session.json")] + clip_keys)
@@ -495,7 +538,7 @@ def admin_delete_clip(clip_id: str):
     clip_keys = storage.list_keys(f"clips/{clip_id}/")
     if not meta_keys and not clip_keys:
         raise HTTPException(404, "No such clip")
-    storage.delete_keys(meta_keys + clip_keys)
+    storage.delete_keys(meta_keys + clip_keys + [f"public/{clip_id}"])
     log.info("admin deleted clip %s", clip_id)
     return {"deleted_files": len(meta_keys) + len(clip_keys)}
 
@@ -539,7 +582,7 @@ def admin_rename_clip(clip_id: str, body: RenameBody):
     storage.put_json(meta_key, meta)
     if new_key != old_key:
         storage.delete_keys([old_key])
-    return _clip_view(meta)
+    return _clip_view(meta, {clip_id} if storage.exists(f"public/{clip_id}") else ())
 
 
 # ---------------------------------------------------------------------------

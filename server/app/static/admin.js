@@ -134,13 +134,22 @@ function clipRow(c) {
     catch (err) { if (err.message !== "login") showError(err.message); del.disabled = false; }
   };
   const ren = el("button", { className: "small-btn", textContent: "Rename", onclick: () => rename("clip", c.id, c.title) });
+  const pub = el("button", { className: "small-btn", textContent: c.public ? "Make private" : "Make public",
+                             disabled: !c.share_url || c.public_by_setting });
+  pub.onclick = async () => {
+    pub.disabled = true;
+    try { await api(`/api/clips/${c.id}/public`, { method: "PUT", body: JSON.stringify({ public: !c.public }) }); load(); }
+    catch (err) { if (err.message !== "login") showError(err.message); pub.disabled = false; }
+  };
   return el("li", { className: "admin-row" },
     el("div", { className: "admin-main" },
       c.share_url ? el("a", { href: c.share_url, target: "_blank", rel: "noopener", textContent: c.title || c.id })
                   : el("span", { textContent: c.title || c.id }),
+      c.public ? el("span", { className: "badge-public", textContent: "Public" }) : "",
       el("div", { className: "muted small", textContent:
         [c.created_at && new Date(c.created_at).toLocaleDateString(), c.duration && `${c.duration.toFixed(1)}s`].filter(Boolean).join(" · ") })),
     el("div", { className: "admin-size", textContent: size(c.bytes) }),
+    pub,
     ren,
     del);
 }

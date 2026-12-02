@@ -11,6 +11,7 @@ Bucket layout:
   sessions/<session_id>/preview/webcam.mp4
   sessions/<session_id>/clips/<clip_id>.json  one file per finished clip
   clips/<clip_id>/<nice-name>.mp4             the clip video itself
+  public/<clip_id>                            exists = anyone can open /c/<clip_id>
 """
 import json
 
@@ -45,6 +46,15 @@ class Storage:
             Bucket=self.bucket, Key=key,
             Body=json.dumps(data, indent=2).encode(), ContentType="application/json",
         )
+
+    def exists(self, key):
+        try:
+            self.s3.head_object(Bucket=self.bucket, Key=key)
+        except ClientError as e:
+            if e.response.get("Error", {}).get("Code") in ("NoSuchKey", "404", "NotFound"):
+                return False
+            raise
+        return True
 
     def list_keys(self, prefix):
         keys = []

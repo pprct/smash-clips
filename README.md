@@ -47,8 +47,12 @@ browser, pick In/Out, choose which video and audio to include, and get a share l
   `SITE_PASSWORD` logs everyone out.
 - **Share links** look like `https://your.site/c/Xk3...`. Each one forwards to a fresh
   temporary storage link, so links pasted in Discord keep working. They need the site
-  password (someone not logged in gets the login page, then the clip). Set
-  `PUBLIC_CLIP_LINKS=true` to let anyone with the link watch, e.g. for Discord previews.
+  password (someone not logged in gets the login page, then the clip).
+- **Public clips.** "Make public" on a clip (on the site or the admin page) lets anyone with
+  its link watch it without the password, e.g. for Discord previews. "Make private" undoes
+  it; a viewer who already opened the link keeps the storage link it forwarded them to until
+  that expires (`PRESIGN_SECONDS`, 6 hours by default). Set `PUBLIC_CLIP_LINKS=true` to make
+  every clip public at once.
 - **Caddy** sits in front of the app and gets a free HTTPS certificate automatically.
 
 ## Files

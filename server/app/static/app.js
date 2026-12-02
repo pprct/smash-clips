@@ -561,18 +561,36 @@ function clipCard(c, isNew) {
     ...(c.thumb_url ? [el("img", { src: c.thumb_url, alt: "", loading: "lazy" })] : []),
     el("span", { className: "thumb-play", "aria-hidden": "true", textContent: "▶" }),
     el("span", { className: "thumb-len", textContent: fmt(c.duration, false) }));
+  const publicBtn = el("button", {
+    className: "link small", textContent: c.public ? "Make private" : "Make public",
+    title: c.public ? "Only people with the site password can open the link"
+                    : "Anyone with the link can watch, no password needed",
+    disabled: c.public_by_setting,  // PUBLIC_CLIP_LINKS=true makes every clip public
+  });
+  publicBtn.onclick = async () => {
+    if (!c.public && !confirm(`Make "${c.title}" public?\n\nAnyone with its link will be able to watch and download it, ` +
+                              "no password needed. You can make it private again later.")) return;
+    publicBtn.disabled = true;
+    try {
+      const res = await api(`/api/clips/${c.id}/public`, { method: "PUT", body: JSON.stringify({ public: !c.public }) });
+      c.public = res.public;
+      renderClips();
+    } catch (err) { showError(err.message); publicBtn.disabled = false; }
+  };
   const found = gameForClip(c);
   const gameLine = found ? `${gameName(found.game)}${matchupText(found.game) ? ` · ${matchupText(found.game)}` : ""}` : "";
   return el("li", { className: `clip-card${isNew ? " new" : ""}` },
     thumb,
     el("div", { className: "clip-info" },
-      el("strong", { textContent: c.title }),
+      el("strong", { textContent: c.title },
+        ...(c.public ? [el("span", { className: "badge-public", textContent: "Public" })] : [])),
       ...(gameLine ? [el("span", { className: "small clip-game-line", textContent: gameLine })] : []),
       el("span", { className: "muted small", textContent: [fmt(c.start, false), ago(c.created_at)].filter(Boolean).join(" · ") }),
       el("span", { className: "clip-actions" },
         el("a", { href: c.share_url, target: "_blank", rel: "noopener", className: "small", textContent: "Watch" }),
         el("a", { href: c.download_url, className: "small", textContent: "Download" }),
-        copyBtn)));
+        copyBtn,
+        publicBtn)));
 }
 
 $("logoutBtn").onclick = async () => {
