@@ -1,0 +1,4 @@
+# Every file is owned by both maintainers. With "Require review from Code Owners"
+# enabled on main, a PR needs approval from a code owner other than its author:
+# meshelton's PRs need pprct's approval, and pprct's PRs can be approved by meshelton.
+* @pprct @meshelton
