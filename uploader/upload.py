@@ -7,6 +7,8 @@ Runs on the PC that recorded the session. It:
        - game preview: 720p H.264, all audio tracks mixed into one, a keyframe every
          second so scrubbing is smooth
        - webcam preview: small and silent, shown on top of the game in the viewer
+  (Along the way it finds the games by sound, detect_games.py, and fills in their players,
+   characters and winners from the picture, read_players.py; both are optional extras.)
   3. Uploads the untouched originals + previews to storage, then writes session.json
      last, so a session only shows up on the site once everything is there.
 
@@ -160,6 +162,70 @@ def find_games(path, track):
     return found
 
 
+def site_roster(args):
+    """Everyone who's ever played (the site's roster.json), so names read off the screen are
+    spelled the way the site already has them. Empty if storage can't be reached."""
+    load_env_file(args.env)
+    env = os.environ
+    if not all(env.get(k) for k in ("S3_ENDPOINT", "S3_ACCESS_KEY", "S3_SECRET_KEY", "S3_BUCKET")):
+        return []
+    try:
+        import boto3
+        s3 = boto3.client("s3", endpoint_url=env["S3_ENDPOINT"], region_name=env.get("S3_REGION", "auto"),
+                          aws_access_key_id=env["S3_ACCESS_KEY"], aws_secret_access_key=env["S3_SECRET_KEY"])
+        roster = json.loads(s3.get_object(Bucket=env["S3_BUCKET"], Key="roster.json")["Body"].read())
+        return list(roster.get("players", {}))
+    except Exception:  # no roster yet, or no connection: names stay as read
+        return []
+
+
+def read_players(path, games, roster, duration):
+    """Fill in the games' players, characters and winners by looking at the picture
+    (read_players.py, using smash_detect). `games` are dicts as in games.json and are filled
+    in place. Returns how many games got something. Like find_games, it never stops the
+    upload: if it can't run, it says why in one line and carries on without."""
+    if not games:
+        return 0
+    try:
+        import read_players as rp
+        import smash_detect  # noqa: F401  (checked here, for the one-line message below)
+    except ImportError as e:
+        print(f"\n  Skipping players and characters: {e.name} isn't installed (pip install -r requirements.txt).")
+        return 0
+    print("\n== Reading players and characters (smash_detect) ==")
+
+    def progress(done, total):
+        print(f"\r  {done / 60:.0f} of {total / 60:.0f} min of video read", end="", flush=True)
+
+    try:
+        readings = rp.read(path, games, on_progress=progress)
+        filled = rp.fill_games(games, readings, roster, duration)
+    except Exception as e:  # a bonus, like game detection; never block an upload over it
+        print(f"\n  Reading players and characters failed ({e}); uploading without them.")
+        return 0
+    print()
+    print(f"  Filled in {filled} of {len(games)} game(s); anything it couldn't read is left empty:")
+    for i, g in enumerate(games, start=1):
+        print(f"    Game {i}: {rp.describe(g)}")
+    return filled
+
+
+def games_file(games, version, players=()):
+    """games.json as the site writes it (server/app/main.py, save_games)."""
+    import read_players as rp
+    gm = rp.site_games()
+    names = gm.clean_session_players([*players, *(p["name"] for g in games for p in g["players"])])
+    return {"version": version, "games": games, "players": names,
+            "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+
+
+def put_games_file(s3, bucket, sid, data):
+    """Saved like the site saves an edit: games.json plus a copy in games-history/."""
+    body = json.dumps(data, indent=2).encode()
+    for key in (f"sessions/{sid}/games.json", f"sessions/{sid}/games-history/{data['version']}.json"):
+        s3.put_object(Bucket=bucket, Key=key, Body=body, ContentType="application/json")
+
+
 def redetect(args):
     """Re-run game detection on a local recording and update that session's game markers on
     the site, without uploading the recording again. OBS hotkey markers are left as they are."""
@@ -179,7 +245,35 @@ def redetect(args):
     session["markers"] = sorted(kept + found, key=lambda m: m["time"])
     s3.put_object(Bucket=bucket, Key=key, Body=json.dumps(session, indent=2).encode(), ContentType="application/json")
     games = sum(1 for m in found if m["kind"] == "game_start")
+    if not args.no_read_players:
+        fill_existing_games(args, s3, bucket, session)
     print(f"\nDone! Session '{session.get('title')}' now has {games} game(s). Refresh its page on the site.")
+
+
+def fill_existing_games(args, s3, bucket, session):
+    """--redetect: fill in players, characters and winners for an uploaded session's games,
+    leaving everything people already entered as it is. The games are the ones the site
+    shows: its saved list if anyone edited it, else the games just found."""
+    import read_players as rp
+    sid, games_key = session["id"], f"sessions/{session['id']}/games.json"
+
+    def saved():
+        try:
+            return json.loads(s3.get_object(Bucket=bucket, Key=games_key)["Body"].read())
+        except s3.exceptions.NoSuchKey:
+            return None
+
+    current = saved()
+    games = current["games"] if current else rp.site_games().from_markers(session["markers"])
+    if not read_players(args.game, games, site_roster(args), session.get("duration")):
+        return
+    # Someone may have saved on the site while we were reading: then don't overwrite.
+    latest = saved()
+    if (latest or {}).get("version", 0) != (current or {}).get("version", 0):
+        print("  Someone changed the games on the site meanwhile, so nothing was filled in. Run it again.")
+        return
+    version = (current or {}).get("version", 0) + 1
+    put_games_file(s3, bucket, sid, games_file(games, version, (current or {}).get("players", [])))
 
 
 def run_ffmpeg(args, label):
@@ -298,6 +392,8 @@ def main():
                         "this already-uploaded session (the id is in the site's address: #/s/<id>)")
     p.add_argument("--no-detect-games", action="store_true",
                    help="Don't look for game starts/ends (the countdown and \"GAME!\") in the game audio")
+    p.add_argument("--no-read-players", action="store_true",
+                   help="Don't fill in each game's players, characters and winner from the picture (smash_detect)")
     p.add_argument("--dry-run", action="store_true", help="Make previews and show what would be uploaded, but upload nothing")
     p.add_argument("--keep-previews", type=Path, help="Also save the previews to this folder")
     p.add_argument("--temp-dir", type=Path,
@@ -409,6 +505,16 @@ def main():
             for cam in cams:
                 shutil.copy(cam["preview_file"], args.keep_previews / f"{session_id}-{cam['id']}.mp4")
 
+        # Players, characters and winners of the games found, read from the preview's picture
+        # (the 720p copy is what smash_detect was built and tested on, and quick to read).
+        # Saved as the session's games.json, the same file the Games tab saves.
+        games = None
+        if not args.no_read_players and any(m["kind"] in ("game_start", "game_end") for m in markers):
+            import read_players as rp
+            games = rp.site_games().from_markers(markers)
+            if not read_players(game_prev, games, site_roster(args), game["duration"]):
+                games = None  # nothing to add: the site makes the games from the markers, as before
+
         session = {
             "id": session_id,
             "title": title,
@@ -433,6 +539,8 @@ def main():
             print("\nDry run. Would upload:")
             for path, key in uploads:
                 print(f"  {path} -> {key} ({os.path.getsize(path) / 1e9:.2f} GB)")
+            if games:
+                print(f"  games.json -> {base}/games.json\n{json.dumps(games_file(games, 1), indent=2)}")
             print(f"  session.json -> {base}/session.json\n{json.dumps(session, indent=2)}")
             return
 
@@ -452,6 +560,8 @@ def main():
             ctype = CONTENT_TYPES.get(path.suffix.lower(), "application/octet-stream")
             s3.upload_file(str(path), bucket, key, ExtraArgs={"ContentType": ctype},
                            Config=transfer, Callback=Progress(path, key.rsplit("/", 2)[-2] + "/" + key.rsplit("/", 1)[-1]))
+        if games:
+            put_games_file(s3, bucket, session_id, games_file(games, 1))
         s3.put_object(Bucket=bucket, Key=f"{base}/session.json",
                       Body=json.dumps(session, indent=2).encode(), ContentType="application/json")
 

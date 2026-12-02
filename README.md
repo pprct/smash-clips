@@ -82,6 +82,7 @@ smash-clips/
 └── uploader/
     ├── Smash Clips Uploader.pyw   the upload window (double-click it)
     ├── upload.py             run on your PC after a session (the window uses this)
+    ├── read_players.py       fills in each game's players/characters/winner (smash_detect)
     ├── requirements.txt
     └── uploader.env.example  storage keys → copy to uploader.env
 ```
@@ -193,6 +194,43 @@ The session id is in the site's address (`#/s/<id>`). OBS hotkey markers are kep
 The reference sounds are in `uploader/game_sounds.npz`, built from 32 real games with
 `dev/make_game_sounds.py` (its help explains how to rebuild them with more). Not tested yet:
 Sudden Death, replays, training mode, other modes.
+
+### 5b. Players, characters and winners filled in automatically
+Once the games are found, the uploader also looks at the picture of each game
+(`uploader/read_players.py`, using the `smash_detect` library from `requirements.txt`): it
+matches the name plates and character portraits under the damage meters against pictures of
+the ones it knows, and reads the placements off the results screen. It then fills in each
+game's **players**, **characters** and **winner** on the Games tab (2 players = 1v1, 3 =
+free-for-all). It reads the preview, which adds about five minutes to a two-hour session.
+
+- It only fills in what's empty. A game that already has players keeps them; on `--redetect`
+  it may still add a missing character or winner for players whose names match. Anything it
+  can't read stays empty for you to fill in, and anything you change on the site stays as
+  you set it.
+- If `smash_detect` isn't installed (or fails), the upload carries on exactly as before, with
+  one line in the log saying so. Untick **Fill in players, characters and winners** in the
+  upload window (or pass `--no-read-players`) to skip it.
+- `--redetect` (above) fills in an already-uploaded session's games the same way.
+- Names are matched to the site's list of everyone who's played, ignoring case.
+- It doesn't read KOs, the stage, or games with 4 or more players.
+
+**Teaching it a new nickname or costume.** It knows the nicknames and characters of the
+night it was built from. Someone new (or a new costume) reads as empty until a picture of
+them is added to `uploader/smash_references/`, cut from a recording where they play:
+```bash
+python -m smash_detect cut "D:\OBS\recording.mkv" --players 2 --player 1 --at 300,310,320,330,340,350,360,370 --nickname Mark --into smash_references
+```
+```bash
+python -m smash_detect cut "D:\OBS\recording.mkv" --players 2 --player 1 --at 300,310,320,330,340,350,360,370 --character mii-brawler~mark-red --into smash_references
+```
+`--players` is how many damage meters are on screen, `--player` which one (1 = leftmost),
+and `--at` a few moments (in seconds) of one game where that player is on screen, spread
+out so the stage behind them changes. Characters use lower-case ids with dashes (`rob`,
+`mr-game-and-watch`); the part after `~` is a free note, so a character can have several
+costumes. `python -m smash_detect labels --extra smash_references` lists what it knows.
+Then `--redetect` the session.
+
+Quick test on a recording: `python read_players.py recording.mkv`.
 
 ### 6. Players and games (anyone can edit; changes save by themselves)
 - **Players tab**: who played in this session. Add people from a list of everyone who's ever

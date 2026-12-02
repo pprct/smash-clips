@@ -215,6 +215,9 @@ class App:
         self.detect = tk.BooleanVar(value=self.settings.get("detect_games", True))
         ttk.Checkbutton(adv, text="Find games automatically (countdown / \"GAME!\")", variable=self.detect).grid(
             row=1, column=0, columnspan=2, sticky="w", pady=(6, 0))
+        self.read_players = tk.BooleanVar(value=self.settings.get("read_players", True))
+        ttk.Checkbutton(adv, text="Fill in players, characters and winners (needs smash_detect)",
+                        variable=self.read_players).grid(row=2, column=0, columnspan=2, sticky="w")
         row += 1
 
         # Buttons
@@ -369,7 +372,7 @@ class App:
         self.settings.update(
             folder=self.folder.get(), audio=self.audio.get(),
             encoder=ENCODERS.get(self.encoder.get(), "libx264"), upload_webcam=self.use_cam.get(),
-            detect_games=self.detect.get(),
+            detect_games=self.detect.get(), read_players=self.read_players.get(),
         )
         offsets = self.settings.setdefault("cam_offsets", {})
         for r in self.cam_rows:  # remember each webcam's offset by its name
@@ -409,6 +412,8 @@ class App:
             args += ["--title", self.title.get().strip()]
         if not self.detect.get():
             args.append("--no-detect-games")
+        if not self.read_players.get():
+            args.append("--no-read-players")
         if mode == "check":
             args.append("--check")
 
@@ -479,6 +484,9 @@ class App:
         m = re.match(r"\s+(\d+) min of audio checked", text)
         if m and self.duration:
             self.bar.configure(value=min(100, int(m.group(1)) * 60 * 100 / self.duration))
+        m = re.match(r"\s+(\d+) of (\d+) min of video read", text)
+        if m and int(m.group(2)):
+            self.bar.configure(value=min(100, int(m.group(1)) * 100 / int(m.group(2))))
         m = re.match(r"\s+(.+?):\s+(\d+)% of ([\d.]+) GB", text)
         if m:
             self.stage.configure(text=f"Uploading {m.group(1)} ({m.group(3)} GB)")
