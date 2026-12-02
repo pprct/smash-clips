@@ -107,9 +107,24 @@ function refreshButton(rerender) {
 // Stats
 // =====================================================================
 // p = player, mc = their character ("playing as"), vs = opponent, vc = opponent's character
-const STATS_DEFAULTS = { p: "", mc: "", vs: "", vc: "", mode: "1v1", range: "all", from: "", to: "" };
+// view: "fun" (totals, everyone) or "sweat" (win rates). mode "" = that view's default.
+// Sweat controls: show = rate|wins, sort = rate|wins|games, min = fewest games a row needs.
+// Fun control: count = games|wins|kos.
+const STATS_DEFAULTS = { view: "fun", p: "", mc: "", vs: "", vc: "", mode: "", range: "all", from: "", to: "",
+  show: "rate", sort: "rate", min: "0", count: "games" };
 const MODES = [["1v1", "1v1"], ["ffa", "FFA"], ["teams", "Teams"], ["all", "All modes"]];
+const VIEW_KEY = "smashclips.statsView";
 let statsShowAllGames = false;
+
+function readStatsParams() {
+  const f = readParams(STATS_DEFAULTS);
+  if (!new URLSearchParams(location.hash.split("?")[1] || "").has("view")) {
+    try { f.view = localStorage.getItem(VIEW_KEY) === "sweat" ? "sweat" : "fun"; } catch { /* default */ }
+  }
+  return f;
+}
+// The filters actually applied (each view has its own default mode).
+const effective = (f) => ({ ...f, mode: f.mode || (f.view === "sweat" ? "1v1" : "all"), min: parseInt(f.min, 10) || 0 });
 
 // One game seen from one player's side, or null if they weren't in it.
 function perspective(g, name) {
@@ -161,38 +176,72 @@ async function showStats() {
 
 function renderStats() {
   const pane = $("statsPane");
-  const f = readParams(STATS_DEFAULTS);
+  const f = readStatsParams();
   const change = (patch) => {
+    if ("view" in patch && patch.view !== f.view) {
+      patch = { ...patch, mode: "" };  // each view starts on its own default mode
+      try { localStorage.setItem(VIEW_KEY, patch.view); } catch { /* not remembered */ }
+    }
     Object.assign(f, patch);
     if ("p" in patch) statsShowAllGames = false;
     if (norm(f.vs) && norm(f.vs) === norm(f.p)) f.vs = "";
-    writeParams("stats", f, STATS_DEFAULTS);
+    const write = { ...f };
+    if (write.view === "fun") delete write.view;  // the default; omitted unless sweat
+    writeParams("stats", { view: f.view === "sweat" ? "sweat" : "", ...write }, { ...STATS_DEFAULTS, view: "" });
     renderStats();
   };
+  const q = effective(f);
+  const fun = f.view !== "sweat";
   const players = knownPlayers();
   const chars = knownCharacters();
-  const bounds = dateBounds(f);
+  const bounds = dateBounds(q);
 
+  const modeChips = el("div", { className: "chips lib-modes" },
+    ...MODES.map(([key, label]) => el("button", { className: `chip${q.mode === key ? " on" : ""}`, textContent: label,
+      onclick: () => change({ mode: key }) })));
   const filters = el("div", { className: "lib-filters card" },
     el("div", { className: "lib-selects" },
       select("Player", f.p, players, (v) => change({ p: v }), "Everyone"),
-      select("Playing as", f.mc, chars, (v) => change({ mc: v }), "Any character"),
-      select("Against", f.vs, players.filter((n) => norm(n) !== norm(f.p)), (v) => change({ vs: v }), "Anyone"),
-      select(f.vs ? `${f.vs} playing` : "Their character", f.vc, chars, (v) => change({ vc: v }), "Any character")),
-    el("div", { className: "chips lib-modes" },
-      ...MODES.map(([key, label]) => el("button", { className: `chip${f.mode === key ? " on" : ""}`, textContent: label,
-        onclick: () => change({ mode: key }) }))),
+      select(fun ? "Character" : "Playing as", f.mc, chars, (v) => change({ mc: v }), "Any character"),
+      ...(fun ? [] : [
+        select("Against", f.vs, players.filter((n) => norm(n) !== norm(f.p)), (v) => change({ vs: v }), "Anyone"),
+        select(f.vs ? `${f.vs} playing` : "Their character", f.vc, chars, (v) => change({ vc: v }), "Any character")])),
+    modeChips,
     rangeControls(f, change));
 
   const head = el("div", { className: "row-between" }, el("h2", { textContent: f.p ? `${f.p}'s stats` : "Stats" }),
     refreshButton(renderStats));
+  const foot = el("div", { className: "mode-foot" },
+    el("div", { className: "seg", role: "group", "aria-label": "Stats view" },
+      el("button", { className: fun ? "on" : "", textContent: "🎉 Fun mode", "aria-pressed": String(fun), onclick: () => change({ view: "fun" }) }),
+      el("button", { className: fun ? "" : "on", textContent: "💪 Sweat mode", "aria-pressed": String(!fun), onclick: () => change({ view: "sweat" }) })),
+    el("span", { className: "muted small", textContent: fun ? "Sweat mode: win rates, matchups and trends" : "Fun mode: totals for everyone" }));
 
   if (!library.games.some((g) => filled(g).length)) {
     pane.replaceChildren(head, el("p", { className: "muted",
       textContent: "No games with players yet. Open a session and fill in its Games tab: players, characters and who won." }));
     return;
   }
-  pane.replaceChildren(head, filters, ...(f.p ? playerStats(f, bounds, change) : leaderboard(f, bounds, change, players)));
+  const body = fun ? funStats(q, bounds, change)
+    : [sweatControls(q, change), ...(f.p ? playerStats(q, bounds, change) : leaderboard(q, bounds, change, players))];
+  pane.replaceChildren(head, filters, ...body, foot);
+}
+
+function seg(label, value, options, onpick, suffix) {
+  return el("span", { className: "seg-wrap" },
+    ...(label ? [el("span", { className: "seg-label", textContent: label })] : []),
+    el("span", { className: "seg", role: "group", "aria-label": label },
+      ...options.map(([key, text]) => el("button", { className: value === key ? "on" : "", textContent: text,
+        "aria-pressed": String(value === key), onclick: () => onpick(key) }))),
+    ...(suffix ? [el("span", { className: "seg-label", textContent: suffix })] : []));
+}
+
+// Show / Sort by / At least N games: one row for every chart below it.
+function sweatControls(q, change) {
+  return el("div", { className: "card ctl-row" },
+    seg("Show", q.show, [["rate", "Win rate"], ["wins", "Wins"]], (v) => change({ show: v, sort: v })),
+    seg("Sort by", q.sort, [["rate", "Win rate"], ["wins", "Wins"], ["games", "Games"]], (v) => change({ sort: v })),
+    seg("At least", String(q.min), [["0", "Any"], ["10", "10"], ["25", "25"], ["50", "50"], ["100", "100"]], (v) => change({ min: v }), "games"));
 }
 
 // No player picked: everyone, ranked.
@@ -204,12 +253,11 @@ function leaderboard(f, bounds, change, players) {
     const top = [...chars].sort((a, b) => b[1] - a[1])[0];
     return { name, t: tally(xs), main: top ? top[0] : "" };
   }).filter((r) => r.t.games);
-  rows.sort((a, b) => (b.t.rate ?? -1) - (a.t.rate ?? -1) || b.t.games - a.t.games);
   if (!rows.length) return [noGames()];
   return [el("section", { className: "card lib-section" },
     el("h3", { textContent: "Players" }),
-    el("p", { className: "muted small", textContent: "Win rate per player, best first. Pick one to see their characters, matchups and trend." }),
-    winRateBars(rows.map((r) => ({ label: r.name, sub: r.main ? `mostly ${r.main}` : "", t: r.t, onclick: () => change({ p: r.name }) }))))];
+    el("p", { className: "muted small", textContent: "Pick one to see their characters, matchups and trend." }),
+    winRateBars(rows.map((r) => ({ label: r.name, sub: r.main ? `mostly ${r.main}` : "", t: r.t, onclick: () => change({ p: r.name }) })), f, "things"))];
 }
 
 function noGames() {
@@ -253,12 +301,11 @@ function playerStats(f, bounds, change) {
     if (buckets.size === 0 || (buckets.size === 1 && param !== "mc")) continue;
     const rows = [...buckets].map(([k, list]) => ({ label: k, t: tally(list),
       onclick: k === "No character set" ? null : () => change({ [param]: k }) }));
-    rows.sort((a, b) => b.t.games - a.t.games || a.label.localeCompare(b.label));
-    markBest(rows, param === "mc");
+    markBest(rows.filter((r) => r.t.games >= f.min), param === "mc");
     out.push(el("section", { className: "card lib-section" },
       el("h3", { textContent: title }),
       ...(note ? [el("p", { className: "muted small", textContent: `${note}. Tap one to filter by it.` })] : []),
-      winRateBars(rows)));
+      winRateBars(rows, f, param === "vs" ? "players" : "characters")));
   }
 
   out.push(trendSection(xs, bounds));
@@ -277,47 +324,71 @@ function markBest(rows, mine) {
   if (worst !== best && !mine) worst.tag = "Toughest";
 }
 
-// Horizontal win-rate bars, 0-100% with a 50% line. Small samples are drawn faded.
-function winRateBars(rows, limit = 8) {
+// Horizontal bars, one per row: win rate (0-100% with a 50% line; small samples faded) or
+// total wins (scaled to the most wins). Rows with fewer than opts.min games fold away.
+function winRateBars(rows, opts = {}, noun = "rows", limit = 8) {
+  const show = opts.show || "rate", sort = opts.sort || "rate", min = opts.min || 0;
+  const by = {
+    rate: (a, b) => (b.t.rate ?? -1) - (a.t.rate ?? -1) || b.t.decided - a.t.decided,
+    wins: (a, b) => b.t.w - a.t.w || (b.t.rate ?? -1) - (a.t.rate ?? -1),
+    games: (a, b) => b.t.games - a.t.games || (b.t.rate ?? -1) - (a.t.rate ?? -1),
+  }[sort];
+  const sorted = [...rows].sort((a, b) => by(a, b) || a.label.localeCompare(b.label));
+  const big = sorted.filter((r) => r.t.games >= min);
+  const small = sorted.filter((r) => r.t.games < min);
+  const maxWins = Math.max(1, ...sorted.map((r) => r.t.w));
   const wrap = el("div", { className: "wr-list" });
-  const draw = (all) => {
-    const shown = all ? rows : rows.slice(0, limit);
+  const draw = (all, withSmall) => {
+    const pool = withSmall ? [...big, ...small] : big;
+    const shown = all ? pool : pool.slice(0, limit);
     wrap.replaceChildren(...shown.map((r) => {
       const t = r.t;
       const label = el("span", { className: "wr-label" }, el("span", { textContent: r.label }),
         ...(r.tag ? [el("span", { className: "wr-tag", textContent: r.tag })] : []),
         ...(r.sub ? [el("span", { className: "muted small wr-sub", textContent: r.sub })] : []));
-      const fill = el("span", { className: `wr-fill${t.decided < 3 ? " thin" : ""}` });
-      fill.style.width = t.rate == null ? "0" : `${Math.max(t.rate * 100, 1.5)}%`;
-      const track = el("span", { className: "wr-track", "aria-hidden": "true" }, fill, el("span", { className: "wr-mid" }));
-      const value = el("span", { className: "wr-val" },
-        el("strong", { textContent: t.rate == null ? "–" : libPct(t.rate) }),
-        el("span", { className: "muted small", textContent: t.decided ? ` ${t.w}–${t.l}` : ` ${t.games} game${t.games > 1 ? "s" : ""}` }));
+      let track, value;
+      if (show === "wins") {
+        const fill = el("span", { className: "wr-fill" });
+        fill.style.width = t.w ? `${Math.max((t.w / maxWins) * 100, 1.5)}%` : "0";
+        track = el("span", { className: "wr-track", "aria-hidden": "true" }, fill);
+        value = el("span", { className: "wr-val" }, el("strong", { textContent: `${t.w} W` }),
+          el("span", { className: "muted small", textContent: t.rate == null ? "" : ` ${libPct(t.rate)}` }));
+      } else {
+        const fill = el("span", { className: `wr-fill${t.decided < 3 ? " thin" : ""}` });
+        fill.style.width = t.rate == null ? "0" : `${Math.max(t.rate * 100, 1.5)}%`;
+        track = el("span", { className: "wr-track", "aria-hidden": "true" }, fill, el("span", { className: "wr-mid" }));
+        value = el("span", { className: "wr-val" },
+          el("strong", { textContent: t.rate == null ? "–" : libPct(t.rate) }),
+          el("span", { className: "muted small", textContent: t.decided ? ` ${t.w}–${t.l}` : ` ${t.games} game${t.games > 1 ? "s" : ""}` }));
+      }
       const tip = `${r.label}: ${t.games} game${t.games > 1 ? "s" : ""}, ${t.w} won, ${t.l} lost` +
         (t.games > t.decided ? `, ${t.games - t.decided} with no winner set` : "");
       return r.onclick
-        ? el("button", { className: "wr-row", title: tip, onclick: r.onclick }, label, track, value)
-        : el("div", { className: "wr-row", title: tip }, label, track, value);
+        ? el("button", { className: `wr-row${t.games < min ? " below-min" : ""}`, title: tip, onclick: r.onclick }, label, track, value)
+        : el("div", { className: `wr-row${t.games < min ? " below-min" : ""}`, title: tip }, label, track, value);
     }));
-    if (rows.length > limit) {
-      wrap.append(el("button", { className: "link small wr-more", textContent: all ? "Show fewer" : `Show all ${rows.length}`,
-        onclick: () => draw(!all) }));
+    if (!pool.length) wrap.append(el("p", { className: "muted small", textContent: `None with ${min}+ games.` }));
+    if (pool.length > limit) {
+      wrap.append(el("button", { className: "link small wr-more", textContent: all ? "Show fewer" : `Show all ${pool.length}`,
+        onclick: () => draw(!all, withSmall) }));
+    }
+    if (small.length) {
+      wrap.append(el("p", { className: "hidden-note" },
+        withSmall ? `Including ${small.length} with fewer than ${min} games · ` : `+ ${small.length} ${noun} with fewer than ${min} games · `,
+        el("button", { className: "link small inline", textContent: withSmall ? "hide them" : "show them",
+          onclick: () => draw(all, !withSmall) })));
     }
   };
-  draw(false);
+  draw(false, false);
   return wrap;
 }
 
 // ---------- trend over time ----------
-function trendSection(xs, bounds) {
-  const section = el("section", { className: "card lib-section" }, el("h3", { textContent: "Win rate over time" }));
-  const dated = xs.filter((x) => x.g.played_at && x.result).map((x) => ({ d: new Date(x.g.played_at), w: x.result === "W" }));
-  if (dated.length < 2) {
-    section.append(el("p", { className: "muted small", textContent: "Not enough games with a winner yet." }));
-    return section;
-  }
-  const first = new Date(Math.min(...dated.map((x) => x.d)));
-  const last = bounds.to && bounds.to < new Date() ? bounds.to : new Date(Math.max(...dated.map((x) => x.d), Date.now()));
+// Items ({d: Date, ...}) grouped by week (ranges up to ~4 months) or month, from the first item
+// (or the range's start) to today (or the range's end). Empty weeks/months are kept.
+function timeBuckets(items, bounds) {
+  const first = new Date(Math.min(...items.map((x) => x.d)));
+  const last = bounds.to && bounds.to < new Date() ? bounds.to : new Date(Math.max(...items.map((x) => x.d), Date.now()));
   const start = bounds.from && bounds.from > first ? bounds.from : first;
   const weekly = (last - start) / 86400000 <= 120;
   const keyOf = (d) => {
@@ -328,12 +399,26 @@ function trendSection(xs, bounds) {
   };
   const step = (d) => (weekly ? new Date(d.getFullYear(), d.getMonth(), d.getDate() + 7) : new Date(d.getFullYear(), d.getMonth() + 1, 1));
   const buckets = [];
-  for (let d = keyOf(start); d <= last; d = step(d)) buckets.push({ d, w: 0, n: 0 });
+  for (let d = keyOf(start); d <= last; d = step(d)) buckets.push({ d, items: [] });
   const index = new Map(buckets.map((b, i) => [b.d.getTime(), i]));
-  for (const x of dated) {
+  for (const x of items) {
     const i = index.get(keyOf(x.d).getTime());
-    if (i != null) { buckets[i].n++; if (x.w) buckets[i].w++; }
+    if (i != null) buckets[i].items.push(x);
   }
+  const label = (d) => (weekly ? d.toLocaleDateString(undefined, { month: "short", day: "numeric" })
+    : d.toLocaleDateString(undefined, { month: "short", year: "2-digit" }));
+  return { buckets, weekly, label };
+}
+
+function trendSection(xs, bounds) {
+  const section = el("section", { className: "card lib-section" }, el("h3", { textContent: "Win rate over time" }));
+  const dated = xs.filter((x) => x.g.played_at && x.result).map((x) => ({ d: new Date(x.g.played_at), w: x.result === "W" }));
+  if (dated.length < 2) {
+    section.append(el("p", { className: "muted small", textContent: "Not enough games with a winner yet." }));
+    return section;
+  }
+  const { buckets, weekly, label } = timeBuckets(dated, bounds);
+  for (const b of buckets) { b.n = b.items.length; b.w = b.items.filter((x) => x.w).length; }
   if (buckets.filter((b) => b.n).length < 2) {
     section.append(el("p", { className: "muted small",
       textContent: `All these games are in one ${weekly ? "week" : "month"}, so there's no trend to show yet.` }));
@@ -342,8 +427,6 @@ function trendSection(xs, bounds) {
   section.append(el("p", { className: "muted small", textContent: `Each point is one ${weekly ? "week" : "month"}. Gaps are ${weekly ? "weeks" : "months"} with no games.` }));
   const box = el("div", { className: "trend" });
   section.append(box);
-  const label = (d) => (weekly ? d.toLocaleDateString(undefined, { month: "short", day: "numeric" })
-    : d.toLocaleDateString(undefined, { month: "short", year: "2-digit" }));
   const draw = () => drawTrend(box, buckets, label, weekly);
   requestAnimationFrame(draw);
   trendRedraw = () => { if (box.isConnected) draw(); };
@@ -412,6 +495,281 @@ function drawTrend(box, buckets, label, weekly) {
   svg.addEventListener("pointerdown", move);
   svg.addEventListener("pointerleave", () => { tip.hidden = true; cross.setAttribute("visibility", "hidden"); });
   box.replaceChildren(svg, tip);
+}
+
+// =====================================================================
+// Fun mode: totals, starting with everyone
+// =====================================================================
+// Players keep one colour everywhere (by most games overall, so filters don't repaint
+// anyone). Seven colours, checked for colour-blind separation on this background; anyone
+// past the seventh is grey "Others".
+const PLAYER_COLORS = ["#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef"];
+const OTHERS_COLOR = "#6b7385";
+let colorOrder = null;
+function playerColor(name) {
+  if (!colorOrder || colorOrder.lib !== library) colorOrder = { lib: library, names: knownPlayers().map(norm) };
+  const i = colorOrder.names.indexOf(norm(name));
+  return i >= 0 && i < PLAYER_COLORS.length ? PLAYER_COLORS[i] : OTHERS_COLOR;
+}
+const colorKey = (name) => (playerColor(name) === OTHERS_COLOR ? "Others" : name);
+
+// One row per (game, player) that the filters keep.
+function funEntries(q, bounds) {
+  const out = [];
+  for (const g of library.games) {
+    if (q.mode !== "all" && g.mode !== q.mode) continue;
+    if (!inDates(g.played_at, bounds)) continue;
+    for (const p of g.players || []) {
+      if (!p.name && !p.character) continue;
+      if (q.p && norm(p.name) !== norm(q.p)) continue;
+      if (q.mc && norm(p.character) !== norm(q.mc)) continue;
+      const x = p.name ? perspective(g, p.name) : null;
+      out.push({ g, p, x, won: x?.result === "W", decided: !!x?.result, kos: Number.isInteger(p.kos) ? p.kos : null });
+    }
+  }
+  return out;
+}
+const COUNTS = [["games", "Games"], ["wins", "Wins"], ["kos", "KOs"]];
+const countOf = (list, what) => (what === "wins" ? list.filter((e) => e.won).length
+  : what === "kos" ? list.reduce((s, e) => s + (e.kos || 0), 0) : list.length);
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+function funStats(q, bounds, change) {
+  const entries = funEntries(q, bounds);
+  if (!entries.length) return [noGames()];
+  const games = new Set(entries.map((e) => e.g));
+  const nights = new Set([...games].map((g) => g.session_id));
+  const gameKeys = new Set([...games].map((g) => `${g.session_id}/${g.id}`));
+  const clips = library.clips.filter((c) => gameKeys.has(`${c.session_id}/${c.game_id}`));
+  const kosTracked = entries.filter((e) => e.kos != null);
+  const chars = new Set(entries.map((e) => e.p.character).filter(Boolean));
+  const tile = (label, value, note) => el("div", { className: "stat-tile" },
+    el("span", { className: "stat-label", textContent: label }),
+    el("strong", { className: "stat-value", textContent: value }),
+    ...(note ? [el("span", { className: "muted small", textContent: note })] : []));
+  const wins = entries.filter((e) => e.won).length;
+  const tiles = el("div", { className: "stat-tiles" },
+    tile("Games played", String(games.size), `over ${plural(nights.size, "night")}`),
+    ...(q.p ? [tile("Wins", String(wins), "")] : []),
+    kosTracked.length
+      ? tile("KOs", String(countOf(kosTracked, "kos")), `${(countOf(kosTracked, "kos") / new Set(kosTracked.map((e) => e.g)).size).toFixed(1)} per game`)
+      : tile("KOs", "–", "Not tracked yet"),
+    tile("Characters played", String(chars.size), `of ${library.characters.length}`),
+    tile("Clips", String(clips.length), clips.length ? `from ${plural(new Set(clips.map((c) => c.game_id)).size, "game")}` : ""));
+
+  const countSeg = () => seg("", q.count, COUNTS, (v) => change({ count: v }));
+  return [tiles, funPlayers(q, entries, change, countSeg), funCharacters(q, entries, change, countSeg),
+    funActivity(games, bounds), funRecords(q, entries)];
+}
+
+// Players: games split into wins + the rest (or just wins, or KOs). With a player picked:
+// the people they played against.
+function funPlayers(q, entries, change, countSeg) {
+  const groups = new Map();
+  const add = (name, e) => {
+    const k = norm(name);
+    if (!groups.has(k)) groups.set(k, { name, list: [], chars: new Map() });
+    groups.get(k).list.push(e);
+    return groups.get(k);
+  };
+  for (const e of entries) {
+    if (q.p) {  // e is the picked player's game: count it once per opponent
+      for (const o of e.x ? e.x.opps : []) if (o.name) add(o.name, e);
+    } else if (e.p.name) {
+      const g = add(e.p.name, e);
+      if (e.p.character) g.chars.set(e.p.character, (g.chars.get(e.p.character) || 0) + 1);
+    }
+  }
+  const what = q.count;
+  const rows = [...groups.values()].map((g) => {
+    const top = [...g.chars].sort((a, b) => b[1] - a[1])[0];
+    return { label: g.name, sub: top ? `mostly ${top[0]}` : "", games: g.list.length, wins: countOf(g.list, "wins"),
+      kos: countOf(g.list, "kos"), onclick: q.p ? () => change({ view: "sweat", vs: g.name }) : () => change({ p: g.name }) };
+  }).sort((a, b) => b[what] - a[what] || b.games - a.games || a.label.localeCompare(b.label));
+  const section = el("section", { className: "card lib-section" },
+    el("div", { className: "row-between wrap" }, el("h3", { textContent: q.p ? `Who ${q.p} played` : "Players" }), countSeg()));
+  if (what === "kos" && !rows.some((r) => r.kos)) {
+    section.append(el("p", { className: "muted small", textContent: "KOs aren't tracked yet." }));
+    return section;
+  }
+  if (what === "games") section.append(legend([[q.p ? `${q.p}'s wins` : "Wins", "var(--viz)"], ["Other games", "var(--viz-dim)"]]));
+  const max = Math.max(1, ...rows.map((r) => r[what]));
+  section.append(barList(rows, (r) => {
+    if (what === "games") {
+      return { segs: [[r.wins, "var(--viz)", `${r.wins} won`], [r.games - r.wins, "var(--viz-dim)", `${r.games - r.wins} other`]],
+        value: String(r.games), unit: ` games · ${r.wins} W` };
+    }
+    return { segs: [[r[what], "var(--viz)", ""]], value: String(r[what]), unit: what === "wins" ? " wins" : " KOs" };
+  }, max, q.p ? "Tap one to see the matchup in Sweat mode." : "Tap a player to see only their games."));
+  return section;
+}
+
+// Characters, each bar stacked by who played them.
+function funCharacters(q, entries, change, countSeg) {
+  const what = q.count;
+  const byChar = new Map();
+  for (const e of entries) {
+    if (!e.p.character) continue;
+    if (!byChar.has(e.p.character)) byChar.set(e.p.character, []);
+    byChar.get(e.p.character).push(e);
+  }
+  const rows = [...byChar].map(([char, list]) => {
+    const byPlayer = new Map();
+    for (const e of list) {
+      const k = e.p.name ? colorKey(e.p.name) : "Others";
+      if (!byPlayer.has(k)) byPlayer.set(k, []);
+      byPlayer.get(k).push(e);
+    }
+    const parts = [...byPlayer].map(([name, l]) => ({ name, n: countOf(l, what) })).filter((x) => x.n)
+      .sort((a, b) => (a.name === "Others") - (b.name === "Others") || b.n - a.n);
+    return { label: char, total: countOf(list, what), parts,
+      sub: q.p ? "" : parts.filter((x) => x.name !== "Others").map((x) => x.name).join(", "), onclick: () => change({ mc: char }) };
+  }).filter((r) => r.total).sort((a, b) => b.total - a.total || a.label.localeCompare(b.label));
+
+  const section = el("section", { className: "card lib-section" },
+    el("div", { className: "row-between wrap" }, el("h3", { textContent: "Characters" }), countSeg()));
+  if (!rows.length) {
+    section.append(el("p", { className: "muted small", textContent: what === "kos" ? "KOs aren't tracked yet." : "No characters set in these games." }));
+    return section;
+  }
+  const names = [...new Set(rows.flatMap((r) => r.parts.map((x) => x.name)))];
+  names.sort((a, b) => (a === "Others") - (b === "Others") || PLAYER_COLORS.indexOf(playerColor(a)) - PLAYER_COLORS.indexOf(playerColor(b)));
+  if (names.length > 1) section.append(legend(names.map((n) => [n, n === "Others" ? OTHERS_COLOR : playerColor(n)])));
+  const unit = { games: " games", wins: " wins", kos: " KOs" }[what];
+  const max = Math.max(1, ...rows.map((r) => r.total));
+  section.append(barList(rows, (r) => ({
+    segs: r.parts.map((x) => [x.n, x.name === "Others" ? OTHERS_COLOR : playerColor(x.name), `${x.name}: ${x.n}${unit}`]),
+    value: String(r.total), unit,
+  }), max, "Tap a character to see only their games."));
+  return section;
+}
+
+function legend(items) {
+  return el("div", { className: "legend" }, ...items.map(([name, color]) => {
+    const sw = el("i", { "aria-hidden": "true" });
+    sw.style.background = color;
+    return el("span", {}, sw, name);
+  }));
+}
+
+// Bars made of one or more segments (2px surface gap between them), scaled to `max`.
+function barList(rows, describe, max, hint, limit = 10) {
+  const wrap = el("div", { className: "wr-list" });
+  const draw = (all) => {
+    wrap.replaceChildren(...(all ? rows : rows.slice(0, limit)).map((r) => {
+      const d = describe(r);
+      const segs = d.segs.filter(([n]) => n > 0);
+      const track = el("span", { className: "stack", "aria-hidden": "true" }, ...segs.map(([n, color, tip], i) => {
+        const s = el("span", { className: `stack-seg${i === segs.length - 1 ? " last" : ""}`, title: tip || "" });
+        s.style.width = `${(n / max) * 100}%`;
+        s.style.background = color;
+        return s;
+      }));
+      const tip = [r.label, ...d.segs.map(([, , t]) => t).filter(Boolean)].join(" · ");
+      return el(r.onclick ? "button" : "div", { className: "wr-row", title: tip, ...(r.onclick ? { onclick: r.onclick } : {}) },
+        el("span", { className: "wr-label" }, el("span", { textContent: r.label }),
+          ...(r.sub ? [el("span", { className: "muted small wr-sub", textContent: r.sub })] : [])),
+        track,
+        el("span", { className: "wr-val" }, el("strong", { textContent: d.value }), el("span", { className: "muted small", textContent: d.unit })));
+    }));
+    if (rows.length > limit) {
+      wrap.append(el("button", { className: "link small wr-more", textContent: all ? "Show fewer" : `Show all ${rows.length}`, onclick: () => draw(!all) }));
+    }
+  };
+  draw(false);
+  return el("div", {}, ...(hint ? [el("p", { className: "muted small", textContent: hint })] : []), wrap);
+}
+
+// How much we've played: games per week or month.
+function funActivity(games, bounds) {
+  const dated = [...games].filter((g) => g.played_at).map((g) => ({ d: new Date(g.played_at) }));
+  if (dated.length < 2) return el("span");
+  const { buckets, weekly, label } = timeBuckets(dated, bounds);
+  if (buckets.length < 2) return el("span");
+  const max = Math.max(1, ...buckets.map((b) => b.items.length));
+  const cols = el("div", { className: "cols" }, ...buckets.map((b) => {
+    const n = b.items.length;
+    const c = el("span", { title: `${weekly ? `Week of ${label(b.d)}` : b.d.toLocaleDateString(undefined, { month: "long", year: "numeric" })}: ${plural(n, "game")}` });
+    c.style.height = `${(n / max) * 100}%`;
+    return c;
+  }));
+  const ticks = [0, Math.floor((buckets.length - 1) / 2), buckets.length - 1];
+  return el("section", { className: "card lib-section" },
+    el("div", { className: "row-between" }, el("h3", { textContent: `Games per ${weekly ? "week" : "month"}` }),
+      el("span", { className: "muted small", textContent: `most: ${max}` })),
+    cols,
+    el("div", { className: "cols-x" }, ...ticks.map((i) => el("span", { textContent: label(buckets[i].d) }))));
+}
+
+// A few fun one-liners. Each shows only when there's something to say.
+function funRecords(q, entries) {
+  const facts = [];
+  const fact = (title, main, note) => el("div", { className: "fact" },
+    el("span", { className: "muted small", textContent: title }), el("strong", { textContent: main }),
+    ...(note ? [el("span", { className: "muted small", textContent: note })] : []));
+  const when = (e) => `${e.g.played_at || ""}|${String(e.g.start ?? 0).padStart(8, "0")}`;
+
+  // Longest win streak (in time order, over games with a winner)
+  const byPlayer = new Map();
+  for (const e of entries.filter((e) => e.decided)) {
+    const k = norm(e.p.name);
+    if (!byPlayer.has(k)) byPlayer.set(k, []);
+    byPlayer.get(k).push(e);
+  }
+  let best = null;
+  for (const list of byPlayer.values()) {
+    list.sort((a, b) => when(a).localeCompare(when(b)));
+    let run = [];
+    for (const e of list) {
+      run = e.won ? [...run, e] : [];
+      if (run.length && (!best || run.length > best.length)) best = run;
+    }
+  }
+  if (best && best.length >= 2) {
+    const chars = new Set(best.map((e) => e.p.character));
+    facts.push(fact("Longest win streak", `${best[0].p.name} · ${best.length} in a row`,
+      [dateText(best[best.length - 1].g.played_at), chars.size === 1 && best[0].p.character ? `as ${best[0].p.character}` : ""].filter(Boolean).join(", ")));
+  }
+
+  // Biggest night
+  const nights = new Map();
+  for (const e of entries) {
+    if (!nights.has(e.g.session_id)) nights.set(e.g.session_id, { games: new Set(), names: new Set(), g: e.g });
+    const n = nights.get(e.g.session_id);
+    n.games.add(e.g);
+    for (const p of e.g.players || []) if (p.name) n.names.add(p.name);
+  }
+  const big = [...nights.values()].sort((a, b) => b.games.size - a.games.size)[0];
+  if (big && big.games.size > 1) {
+    facts.push(fact("Biggest night", `${dateText(big.g.played_at)} · ${plural(big.games.size, "game")}`, [...big.names].join(", ")));
+  }
+
+  // Most loyal to one character (10+ games)
+  let loyal = null;
+  const named = new Map();
+  for (const e of entries) {
+    if (!e.p.name || !e.p.character) continue;
+    const k = norm(e.p.name);
+    if (!named.has(k)) named.set(k, { name: e.p.name, n: 0, chars: new Map() });
+    const x = named.get(k);
+    x.n++;
+    x.chars.set(e.p.character, (x.chars.get(e.p.character) || 0) + 1);
+  }
+  for (const x of named.values()) {
+    if (x.n < 10) continue;
+    const [char, n] = [...x.chars].sort((a, b) => b[1] - a[1])[0];
+    if (!loyal || n / x.n > loyal.share) loyal = { name: x.name, char, share: n / x.n, n: x.n };
+  }
+  if (loyal && !q.mc) facts.push(fact("Most loyal", `${loyal.name} · ${loyal.char} ${libPct(loyal.share)}`, `of ${loyal.n} games`));
+
+  // Least damage done in a game (damage = percent dealt, not entered on the site yet)
+  const dmg = entries.filter((e) => typeof e.p.damage === "number").sort((a, b) => a.p.damage - b.p.damage)[0];
+  facts.push(dmg
+    ? fact("Least damage done", `${dmg.p.name || dmg.p.character} · ${Math.round(dmg.p.damage)}%`,
+      [dateText(dmg.g.played_at), dmg.p.character ? `as ${dmg.p.character}` : ""].filter(Boolean).join(", "))
+    : fact("Least damage done", "–", "Not tracked yet"));
+
+  return el("section", { className: "card lib-section" }, el("h3", { textContent: "Records" }), el("div", { className: "facts" }, ...facts));
 }
 
 // ---------- the games behind the numbers ----------
