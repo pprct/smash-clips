@@ -51,22 +51,36 @@ function showError(msg) {
   $("formError").hidden = !msg;
 }
 
-// ---------- routing: #/ = list, #/s/<id> = session ----------
+// ---------- routing: #/ = sessions, #/stats, #/find, #/s/<id> = session (?t=seconds jumps there) ----------
 function route() {
-  const m = location.hash.match(/^#\/s\/([a-z0-9-]+)/);
+  const m = location.hash.match(/^#\/s\/([a-z0-9-]+)(?:\?t=([\d.]+))?/);
   main.pause();
-  if (m) openSession(m[1]);
-  else showList();
+  if (m) openSession(m[1], m[2] != null ? Number(m[2]) : null);
+  else showHome();
 }
 window.addEventListener("hashchange", route);
 
-// ---------- session list ----------
-async function showList(refresh = false) {
+// ---------- home: Sessions | Stats | Find ----------
+function showHome() {
+  const tab = (location.hash.match(/^#\/(stats|find)\b/) || [])[1] || "sessions";
+  if (main.getAttribute("src")) { main.removeAttribute("src"); main.load(); }
+  clearCams();
   $("sessionView").hidden = true;
   $("listView").hidden = false;
   document.body.classList.remove("in-session");
-  main.removeAttribute("src"); main.load();
-  clearCams();
+  document.title = "Smash Clips";
+  for (const t of ["sessions", "stats", "find"]) {
+    $(`${t}Pane`).hidden = t !== tab;
+    const link = $(`homeTab${t[0].toUpperCase()}${t.slice(1)}`);
+    if (t === tab) link.setAttribute("aria-current", "page"); else link.removeAttribute("aria-current");
+  }
+  if (tab === "stats") showStats();
+  else if (tab === "find") showFind();
+  else showList();
+}
+
+// ---------- session list ----------
+async function showList(refresh = false) {
   const sessions = await api(`/api/sessions${refresh ? "?refresh=1" : ""}`);
   const list = $("sessionList");
   list.replaceChildren(...sessions.map((s) => el("li", {},
@@ -82,7 +96,7 @@ async function showList(refresh = false) {
 $("refreshBtn").onclick = () => showList(true);
 
 // ---------- one session ----------
-async function openSession(id) {
+async function openSession(id, jumpTo = null) {
   $("listView").hidden = true;
   $("sessionView").hidden = false;
   document.body.classList.add("in-session");
@@ -93,6 +107,9 @@ async function openSession(id) {
   document.title = `${session.title} · Smash Clips`;
 
   main.src = session.preview_url;
+  if (jumpTo != null) {  // from Stats / Find: start at that game or clip
+    main.addEventListener("loadedmetadata", () => { main.currentTime = Math.min(jumpTo, main.duration || jumpTo); }, { once: true });
+  }
   const g = session.game || { width: 16, height: 9 };
   frame.style.setProperty("--ratio", `${g.width} / ${g.height}`);
   frame.style.setProperty("--r", g.width / g.height);

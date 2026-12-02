@@ -11,7 +11,8 @@ A game:
    "name": "Winners finals",            # "" = shown as "Game N"
    "start": 30.6, "end": 156.6,          # seconds; either can be null if unknown
    "mode": "1v1" | "ffa" | "teams",      # 2 players = 1v1, 3 = ffa, 4 = teams (default) or ffa
-   "players": [{"name": "Sam", "character": "Kirby", "team": "red"}, ...],   # 0-4 players
+   "players": [{"name": "Sam", "character": "Kirby", "team": "red", "kos": 3}, ...],   # 0-4 players
+                                         # kos (KOs this player scored) is optional: not entered yet
    "winner": {"player": 0} | {"team": "red"} | null}
 """
 import secrets
@@ -123,6 +124,11 @@ def clean(game, duration, number):
         char = character(p.get("character"))
         if name or char:  # rows left completely empty are dropped
             players.append({"name": name, "character": char, "team": p.get("team")})
+            if p.get("kos") not in (None, ""):  # KOs scored, kept for the Stats tab
+                kos = int(p["kos"])
+                if not 0 <= kos <= 99:
+                    raise ValueError(f"{label}: KOs must be between 0 and 99.")
+                players[-1]["kos"] = kos
     names = [p["name"].lower() for p in players if p["name"]]
     if len(names) != len(set(names)):
         raise ValueError(f"{label}: the same player is in the game twice.")

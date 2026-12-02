@@ -5,6 +5,8 @@ import re
 import secrets
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
 from urllib.parse import quote
 from datetime import datetime, timezone
 from pathlib import Path
@@ -383,6 +385,7 @@ async def _run_job(job, session, req):
         }
         await asyncio.to_thread(storage.put_json, f"sessions/{session['id']}/clips/{clip_id}.json", meta)
         job.update(status="done", progress=1.0, clip=_clip_view(meta))
+        _forget_library()
     except Exception as e:  # report any failure to the browser instead of hanging
         log.exception("clip job failed")
         job.update(status="error", error=str(e))
@@ -431,6 +434,7 @@ def set_clip_public(clip_id: str, body: PublicBody):
         storage.put_json(f"public/{clip_id}", {"since": datetime.now(timezone.utc).isoformat(timespec="seconds")})
     else:
         storage.delete_keys([f"public/{clip_id}"])
+    _forget_library()
     log.info("clip %s is now %s", clip_id, "public" if body.public else "private")
     return {"public": settings.public_clip_links or body.public}
 
@@ -526,6 +530,7 @@ def admin_delete_session(sid: str):
     storage.delete_keys([f"sessions/{sid}/session.json"])
     storage.delete_keys([k for k in session_keys if not k.endswith("/session.json")] + clip_keys)
     _cache["at"] = 0
+    _forget_library()
     log.info("admin deleted session %s (%d files)", sid, len(session_keys) + len(clip_keys))
     return {"deleted_files": len(session_keys) + len(clip_keys)}
 
@@ -539,6 +544,7 @@ def admin_delete_clip(clip_id: str):
     if not meta_keys and not clip_keys:
         raise HTTPException(404, "No such clip")
     storage.delete_keys(meta_keys + clip_keys + [f"public/{clip_id}"])
+    _forget_library()
     log.info("admin deleted clip %s", clip_id)
     return {"deleted_files": len(meta_keys) + len(clip_keys)}
 
@@ -556,6 +562,7 @@ def admin_rename_session(sid: str, body: RenameBody):
     session["title"] = title
     storage.put_json(f"sessions/{sid}/session.json", session)
     _cache["at"] = 0
+    _forget_library()
     return {"title": title}
 
 
@@ -582,6 +589,7 @@ def admin_rename_clip(clip_id: str, body: RenameBody):
     storage.put_json(meta_key, meta)
     if new_key != old_key:
         storage.delete_keys([old_key])
+    _forget_library()
     return _clip_view(meta, {clip_id} if storage.exists(f"public/{clip_id}") else ())
 
 
@@ -636,6 +644,7 @@ def save_games(sid: str, body: GamesBody):
         storage.put_json(f"sessions/{sid}/games.json", data)
         storage.put_json(f"sessions/{sid}/games-history/{data['version']}.json", data)
     _remember_players(cleaned, players)
+    _forget_library()
     return {"games": data["games"], "games_version": data["version"], "players": data["players"]}
 
 
@@ -654,6 +663,70 @@ def _remember_players(games, names=()):
             if p["character"]:
                 entry["last_character"] = p["character"]
         storage.put_json("roster.json", roster)
+
+
+# ---------------------------------------------------------------------------
+# Library: every game and clip from every session in one list, for the Stats and Find
+# tabs (the browser does the filtering and counting). Reading every session's files takes
+# a moment, so it's cached; saving games, making a clip or deleting anything clears it.
+# ---------------------------------------------------------------------------
+_library = {"at": 0.0, "data": None}
+_library_lock = threading.Lock()
+LIBRARY_SECONDS = 120
+
+
+def _forget_library():
+    _library["at"] = 0
+
+
+def _played_at(session, seconds):
+    """When something in a session happened: the recording's start plus `seconds`."""
+    try:
+        start = datetime.fromisoformat(session["recorded_at"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    return (start + timedelta(seconds=seconds or 0)).isoformat(timespec="seconds")
+
+
+def _session_library(s, public_ids):
+    sid = s["id"]
+    games = _load_games(sid, s)["games"]
+    numbers = {w[0]["id"]: i + 1 for i, w in enumerate(gm.game_windows(games))}
+    clips = [storage.get_json(k) for k in storage.list_keys(f"sessions/{sid}/clips/") if k.endswith(".json")]
+    session_info = {"session_id": sid, "session_title": s.get("title") or sid}
+    out_games = {}
+    for g in games:
+        out_games[g["id"]] = {
+            **{k: g.get(k) for k in ("id", "name", "start", "end", "mode", "players", "winner")},
+            **session_info, "number": numbers.get(g["id"]), "label": gm.game_label(games, g),
+            "played_at": _played_at(s, g.get("start") or g.get("end")), "clip_ids": []}
+    out_clips = []
+    for c in clips:
+        if not c:
+            continue
+        g = gm.game_for(games, c.get("start", 0))
+        view = _clip_view(c, public_ids)
+        out_clips.append({k: view.get(k) for k in ("id", "title", "start", "end", "duration", "created_at", "share_url",
+                                                   "download_url", "thumb_url", "public")}
+                         | session_info | {"game_id": g["id"] if g else None, "played_at": _played_at(s, c.get("start"))})
+        if g:
+            out_games[g["id"]]["clip_ids"].append(c["id"])
+    return list(out_games.values()), out_clips
+
+
+@app.get("/api/library")
+def library(refresh: bool = False):
+    with _library_lock:
+        if not refresh and _library["data"] and time.time() - _library["at"] < LIBRARY_SECONDS:
+            return _library["data"]
+        sessions = _all_sessions(force=refresh)
+        public_ids = _public_clip_ids()
+        with ThreadPoolExecutor(8) as pool:
+            parts = list(pool.map(lambda s: _session_library(s, public_ids), sessions))
+        data = {"games": [g for gs, _ in parts for g in gs], "clips": [c for _, cs in parts for c in cs],
+                "characters": gm.CHARACTERS}
+        _library.update(at=time.time(), data=data)
+        return data
 
 
 @app.get("/api/meta")
