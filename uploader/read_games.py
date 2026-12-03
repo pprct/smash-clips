@@ -1,0 +1,538 @@
+"""Fill in each game's players, characters, mode and winner by reading the screen (OCR).
+
+After detect_games.py has found when each game starts and ends, this reads three screens
+the game shows around it, with RapidOCR (offline text reading, installed by requirements.txt):
+
+  * The versus screen (about 6 s, just before the countdown; it can't be skipped): each
+    player's character, the nickname, and their colour (the bar behind the nickname).
+  * The victory banner (about 10 s after "GAME!"): "RED TEAM"/"BLUE TEAM" in team battles
+    (and in "teams of one"), or the winning character's name otherwise.
+  * The results screen's place digits (the gold "1"), when the banner didn't settle it. People
+    often skip this screen, but the digits stay up even on panels covered by "READY FOR THE
+    NEXT BATTLE".
+
+Nothing has to be set up for new characters or costumes: the character's name is printed.
+A nickname is matched to the site's roster (everyone who has played, plus the spellings
+people confirmed before); one that matches nobody is left empty, with what was read kept as
+"read" so the Games tab can ask "Who's this?".
+
+Rules: 2 players = 1v1, 3 = free-for-all, 4 = teams when the colours pair up, else
+free-for-all. More than 4 players, timed battles and uneven teams aren't handled (left empty).
+Anything that can't be read stays empty: it never guesses.
+
+Quick test:  python read_games.py recording.mkv [session.json]
+"""
+import difflib
+import importlib.util
+import json
+import os
+import re
+import shlex
+import subprocess
+from collections import Counter
+from pathlib import Path
+
+import numpy as np
+
+HERE = Path(__file__).resolve().parent
+GAMES_PY = HERE.parent / "server" / "app" / "games.py"  # the site's rules (characters, modes, checks)
+W, H = 1280, 720  # every frame is scaled to this; all positions below are in it
+# Extra ffmpeg input options (e.g. a proxy for reading a recording over HTTPS while testing).
+FFMPEG_INPUT = shlex.split(os.environ.get("READ_GAMES_FFMPEG_ARGS", ""))
+COLOURS = ("red", "blue", "yellow", "green")
+
+
+def site_games():
+    """server/app/games.py, loaded straight from its file (it has no dependencies)."""
+    spec = importlib.util.spec_from_file_location("smash_clips_games", GAMES_PY)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+# ---------------------------------------------------------------------------
+# Text helpers
+# ---------------------------------------------------------------------------
+def key(s):
+    """'Mr. Game & Watch' -> 'mrgamewatch': lower case letters and digits only."""
+    return re.sub(r"[^a-z0-9]", "", (s or "").lower().replace("é", "e"))
+
+
+def loose(s):
+    """key() with the letters OCR mixes up with digits made the same (O/0, l/I/1)."""
+    return key(s).translate(str.maketrans("oli", "011"))
+
+
+# Names the screen prints for some alternate costumes (not the fighter's own name).
+CHARACTER_ALIASES = {
+    "luminary": "Hero", "erdrick": "Hero", "solo": "Hero", "eight": "Hero",
+    "alph": "Olimar", "alex": "Steve", "zombie": "Steve", "enderman": "Steve",
+    "larry": "Bowser Jr.", "wendy": "Bowser Jr.", "iggy": "Bowser Jr.", "morton": "Bowser Jr.",
+    "lemmy": "Bowser Jr.", "ludwig": "Bowser Jr.",
+    "pyra": "Pyra / Mythra", "mythra": "Pyra / Mythra", "rosalina": "Rosalina & Luma",
+    "pokemontrainer": "Pokémon Trainer", "banjo": "Banjo & Kazooie",
+}
+
+
+class Characters:
+    def __init__(self, names):
+        self.by_key = {key(c): c for c in names}
+        for k, c in CHARACTER_ALIASES.items():
+            if c in names:
+                self.by_key.setdefault(k, c)
+
+    def snap(self, text):
+        """The fighter whose name this is, allowing for a misread letter or two; else None."""
+        k = key(text)
+        if len(k) < 2:
+            return None
+        if k in self.by_key:
+            return self.by_key[k]
+        m = difflib.get_close_matches(k, list(self.by_key), n=1, cutoff=0.8)
+        return self.by_key[m[0]] if m else None
+
+
+def match_name(read, roster):
+    """The roster name `read` is, or None. roster: {spelling (name or confirmed alias): name}.
+    Exact first (ignoring case, spaces and O/0-style mix-ups), then a close single match."""
+    r = loose(read)
+    if len(r) < 2:
+        return None
+    exact = {loose(s): n for s, n in roster.items() if loose(s)}
+    if r in exact:
+        return exact[r]
+    # OCR sometimes adds a stray symbol either side ("OJustMattJ" for "✪JustMatt✪").
+    inside = {n for s, n in exact.items() if len(s) >= 3 and s in r and len(s) >= 0.6 * len(r)}
+    if len(inside) == 1:
+        return inside.pop()
+    close = difflib.get_close_matches(r, list(exact), n=2, cutoff=0.85)
+    if len(close) == 1 or (len(close) == 2 and exact[close[0]] == exact[close[1]]):
+        return exact[close[0]]
+    return None
+
+
+# ---------------------------------------------------------------------------
+# Frames and text
+# ---------------------------------------------------------------------------
+_ocr = None
+
+
+def ocr():
+    global _ocr
+    if _ocr is None:
+        from rapidocr_onnxruntime import RapidOCR
+        _ocr = RapidOCR()
+    return _ocr
+
+
+def frames(path, start, duration, fps, top=0, bottom=H):
+    """Frames of `path` from `start` for `duration` seconds at `fps`, scaled to W x H and cut
+    to rows top..bottom. Yields (time, BGR array)."""
+    start = max(0.0, start)
+    rows = bottom - top
+    vf = f"fps={fps},scale={W}:{H}" + (f",crop={W}:{rows}:0:{top}" if (top, bottom) != (0, H) else "")
+    cmd = ["ffmpeg", "-v", "error", *FFMPEG_INPUT, "-ss", f"{start:.3f}", "-t", f"{duration:.3f}",
+           "-i", str(path), "-an", "-vf", vf, "-f", "rawvideo", "-pix_fmt", "bgr24", "-"]
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    size = W * rows * 3
+    try:
+        i = 0
+        while True:
+            buf = proc.stdout.read(size)
+            if len(buf) < size:
+                break
+            yield start + i / fps, np.frombuffer(buf, np.uint8).reshape(rows, W, 3)
+            i += 1
+    finally:
+        proc.stdout.close()
+        proc.kill()
+        proc.wait()
+
+
+def tokens(img):
+    """The text OCR finds: [{text, x0, x1, y0, y1, cx, cy}]."""
+    result, _ = ocr()(np.ascontiguousarray(img))
+    out = []
+    for box, text, _score in result or []:
+        xs, ys = [p[0] for p in box], [p[1] for p in box]
+        out.append({"text": text, "x0": min(xs), "x1": max(xs), "y0": min(ys), "y1": max(ys),
+                    "cx": (min(xs) + max(xs)) / 2, "cy": (min(ys) + max(ys)) / 2})
+    return out
+
+
+def read_text(img):
+    """Read one small crop as a single line (no text finding): for big lone digits, which the
+    text finder skips."""
+    if img.size == 0:
+        return ""
+    result = ocr().text_recognizer([np.ascontiguousarray(img)])
+    return result[0][0][0] if result and result[0] else ""
+
+
+def find_characters(toks, chars):
+    """Fighter names among the tokens: [(character, cx, token indexes)]. Two-line names
+    ("CAPTAIN" over "FALCON") are joined first."""
+    order = sorted(range(len(toks)), key=lambda i: (toks[i]["y0"], toks[i]["x0"]))
+    found, used = [], set()
+    for i in order:
+        if i in used:
+            continue
+        a = toks[i]
+        for j in order:
+            b = toks[j]
+            if j == i or j in used:
+                continue
+            if 0 < b["cy"] - a["cy"] < 2.2 * (a["y1"] - a["y0"]) and abs(b["cx"] - a["cx"]) < 0.08 * W:
+                c = chars.snap(a["text"] + b["text"])
+                if c and chars.snap(a["text"]) != c:
+                    found.append((c, (a["cx"] + b["cx"]) / 2, {i, j}))
+                    used |= {i, j}
+                    break
+    for i in order:
+        if i not in used and (c := chars.snap(toks[i]["text"])):
+            found.append((c, toks[i]["cx"], {i}))
+            used.add(i)
+    return found
+
+
+def colour_of(pixels):
+    """'red', 'blue', 'yellow', 'green' or None for an area that should be one team colour."""
+    b, g, r = (np.median(pixels.reshape(-1, 3), axis=0) / 255).tolist()
+    hi, lo = max(r, g, b), min(r, g, b)
+    if hi - lo < 0.2:  # grey: not a colour
+        return None
+    if hi == r:
+        hue = ((g - b) / (hi - lo)) % 6
+    elif hi == g:
+        hue = (b - r) / (hi - lo) + 2
+    else:
+        hue = (r - g) / (hi - lo) + 4
+    hue *= 60
+    if hue < 20 or hue >= 330:
+        return "red"
+    if hue < 70:
+        return "yellow"
+    if hue < 170:
+        return "green"
+    if hue < 260:
+        return "blue"
+    return None
+
+
+def vote(values, at_least=1):
+    values = [v for v in values if v]
+    if not values:
+        return None
+    best, n = Counter(values).most_common(1)[0]
+    return best if n >= at_least else None
+
+
+# ---------------------------------------------------------------------------
+# The three screens
+# ---------------------------------------------------------------------------
+JUNK = re.compile(r"^(p\d|cpu|\d+|[\d:.%\-]+|ok|vs\.?)$", re.I)
+VERSUS_ROWS = 200  # the versus screen's names and colour bars are all in the top 200 rows
+BAR = (112, 133)   # rows of the coloured strip behind each nickname (720p)
+# Which part of a panel's width that strip covers: with 2 players it's only under the
+# nickname, on the left; with more, panels are narrow and it runs across the middle too.
+BAR_X = {2: (0.03, 0.3)}
+BAR_X_DEFAULT = (0.3, 0.7)
+
+
+def read_versus_frame(img, chars):
+    """One versus-screen frame: [{character, read, colour}] left to right, or None."""
+    toks = tokens(img)
+    found = find_characters(toks, chars)
+    n = len(found)
+    if not 2 <= n <= 4:
+        return None
+    used = set().union(*(idx for _, _, idx in found))
+    panels = []
+    left, width = 24, (W - 48) / n
+    for k in range(n):
+        lo, hi = left + k * width, left + (k + 1) * width
+        char = next((c for c, cx, _ in found if lo <= cx < hi), None)
+        names = [t for i, t in enumerate(toks) if i not in used and lo <= t["cx"] < hi
+                 and not JUNK.match(t["text"].strip()) and len(key(t["text"])) >= 1]
+        # The nickname sits below the character's name; take the lowest such text.
+        name = max(names, key=lambda t: t["cy"])["text"].strip() if names else ""
+        x0, x1 = BAR_X.get(n, BAR_X_DEFAULT)
+        bar = img[BAR[0]:BAR[1], int(lo + width * x0):int(lo + width * x1)]
+        panels.append({"character": char, "read": name, "colour": colour_of(bar)})
+    if sum(p["character"] is not None for p in panels) != n:
+        return None  # two names in one panel, or a panel without one: not the versus screen
+    return panels
+
+
+def read_versus(path, start, chars):
+    """The versus screen just before `start`: [{character, read, colour}] or None."""
+    seen = []
+    for _, img in frames(path, start - 14, 14.5, 2, 0, VERSUS_ROWS):
+        panels = read_versus_frame(img, chars)
+        if panels:
+            seen.append(panels)
+            same = [p for p in seen if [q["character"] for q in p] == [q["character"] for q in panels]]
+            if len(same) >= 4:  # enough agreeing frames
+                break
+    if not seen:
+        return None
+    layout = vote([tuple(q["character"] for q in p) for p in seen], at_least=2)
+    if not layout:
+        return None
+    seen = [p for p in seen if tuple(q["character"] for q in p) == layout]
+    return [{"character": layout[k],
+             "read": vote([p[k]["read"] for p in seen]) or "",
+             "colour": vote([p[k]["colour"] for p in seen])} for k in range(len(layout))]
+
+
+BANNER_HEIGHT = 120  # the banner's letters are ~200 px tall (720p); results-screen names ~60
+TEAM_TEXT = re.compile(r"(red|blue|yellow|green)tea[mnw]")
+
+
+def read_banner(path, end, chars):
+    """The victory banner after `end`: ("team", colour), ("character", name) or None. Only
+    huge text counts, which keeps the results panels' names out; every frame showing the
+    banner has to agree."""
+    hits = []
+    for _, img in frames(path, end + 3, 20, 1):
+        before = len(hits)
+        for t in tokens(img):
+            if t["y1"] - t["y0"] < BANNER_HEIGHT:
+                continue
+            k = key(t["text"])
+            if m := TEAM_TEXT.search(k):
+                hits.append(("team", m.group(1)))
+            elif c := chars.snap(t["text"]):
+                hits.append(("character", c))
+        if len(hits) >= 2 and len(hits) == before:
+            break  # the banner has come and gone
+    return hits[0] if hits and len(set(hits)) == 1 else None
+
+
+def results_panels(n):
+    """Where each results panel is, by number of players (measured on 720p recordings)."""
+    if n == 2:
+        return [(193, 578), (697, 1083)]
+    if n == 3:
+        w = (1252 - 24) / 3
+        return [(24 + k * w, 24 + (k + 1) * w) for k in range(3)]
+    return None  # 4 players: not measured yet
+
+
+def read_places(path, end, n, chars):
+    """The results screen's places (1 = won) after `end`, left to right, or None."""
+    panels = results_panels(n)
+    if not panels:
+        return None
+    first = None
+    for t, img in frames(path, end + 4, 32, 4, 0, 216):  # find the screen: names or "READY FOR"
+        toks = tokens(img)
+        text = " ".join(key(x["text"]) for x in toks)
+        if "readyfor" in text or "nextbattle" in text or len(find_characters(toks, chars)) >= 2:
+            first = t
+            break
+    if first is None:
+        return None
+    reads = []
+    for _, img in frames(path, first - 0.3, 2.5, 10, 0, 180):
+        row = []
+        for lo, hi in panels:
+            text = read_text(img[14:172, int(lo + (hi - lo) * 0.6):int(hi)])
+            digits = [d for d in re.sub(r"\D", "", text) if "1" <= d <= str(n)]
+            row.append(digits[-1] if digits else None)
+        reads.append(row)
+    places = [vote([r[k] for r in reads], at_least=2) for k in range(n)]
+    if None in places or places.count("1") < 1:
+        return None
+    return [int(p) for p in places]
+
+
+def banner_settles(banner, panels):
+    """Whether the banner alone says who won (else the results screen is read too)."""
+    if not banner:
+        return False
+    colours = [p["colour"] for p in panels]
+    if banner[0] == "team":
+        return banner[1] in colours and (None not in colours)
+    return [p["character"] for p in panels].count(banner[1]) == 1
+
+
+def read_game(path, start, end, chars):
+    """Everything read about one game (see fill_game for how it's used)."""
+    out = {"players": None, "banner": None, "places": None}
+    if start is not None:
+        out["players"] = read_versus(path, start, chars)
+    if end is not None:
+        out["banner"] = read_banner(path, end, chars)
+        if out["players"] and not banner_settles(out["banner"], out["players"]):
+            out["places"] = read_places(path, end, len(out["players"]), chars)
+    return out
+
+
+def read_all(path, games, on_progress=None):
+    """Readings for a list of games (dicts with "start" and "end"), in the same order.
+    on_progress(done, total) is called after each game."""
+    chars = Characters(site_games().CHARACTERS)
+    out = []
+    for i, g in enumerate(games):
+        out.append(read_game(path, g.get("start"), g.get("end"), chars))
+        if on_progress:
+            on_progress(i + 1, len(games))
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Readings -> the site's games
+# ---------------------------------------------------------------------------
+def roster_spellings(roster_json):
+    """{spelling: name} from the site's roster.json: every name, plus the on-screen spellings
+    people confirmed for it (its "aliases")."""
+    out = {}
+    for name, entry in ((roster_json or {}).get("players") or {}).items():
+        out[name] = name
+        for alias in entry.get("aliases") or []:
+            out.setdefault(alias, name)
+    return out
+
+
+def interpret(reading, roster):
+    """A reading as the site would store the game: {mode, players, winner}, or None."""
+    panels = reading.get("players")
+    if not panels or not 2 <= len(panels) <= 4:
+        return None
+    n = len(panels)
+    players = []
+    for p in panels:
+        name = match_name(p["read"], roster) if p["read"] else None
+        row = {"name": name or "", "character": p["character"] or ""}
+        if not name and p["read"]:
+            row["read"] = p["read"][:40]
+        players.append(row)
+    for p in players:  # two panels read as the same person: trust neither
+        if p["name"] and sum(q["name"].lower() == p["name"].lower() for q in players) > 1:
+            p["read"], p["name"] = p["name"], ""
+
+    colours = [p["colour"] for p in panels]
+    counts = Counter(colours)
+    if n == 2:
+        mode = "1v1"
+    elif n == 3:
+        mode = "ffa"
+    elif None not in counts and sorted(counts.values()) == [2, 2]:
+        mode = "teams"
+    elif None not in counts and len(counts) == 4:
+        mode = "ffa"
+    else:
+        return None  # 4 players, colours unclear: can't tell teams from free-for-all
+    side = {}
+    if mode == "teams":  # the site's two sides are "red" and "blue"
+        pair = sorted(counts, key=colours.index)
+        side = {c: c for c in pair} if set(pair) == {"red", "blue"} else {pair[0]: "red", pair[1]: "blue"}
+        for p, c in zip(players, colours):
+            p["team"] = side[c]
+
+    winner = None
+    banner, places = reading.get("banner"), reading.get("places")
+    if banner and banner[0] == "team":
+        if mode == "teams" and banner[1] in side:
+            winner = {"team": side[banner[1]]}
+        elif mode != "teams" and colours.count(banner[1]) == 1:  # "teams of one"
+            winner = {"player": colours.index(banner[1])}
+    elif banner and banner[0] == "character":
+        idx = [k for k, p in enumerate(panels) if p["character"] == banner[1]]
+        if len(idx) == 1:
+            winner = {"team": players[idx[0]]["team"]} if mode == "teams" else {"player": idx[0]}
+    if winner is None and places and len(places) == n:
+        firsts = [k for k, pl in enumerate(places) if pl == 1]
+        if mode == "teams":
+            teams = {players[k]["team"] for k in firsts}
+            winner = {"team": teams.pop()} if len(teams) == 1 else None
+        elif len(firsts) == 1:
+            winner = {"player": firsts[0]}
+    return {"mode": mode, "players": players, "winner": winner}
+
+
+def fill_game(game, reading, roster):
+    """Fill in one game (a dict as in games.json) from its reading, without changing anything
+    people entered. Returns True if anything was filled in."""
+    got = interpret(reading, roster) if reading else None
+    if not got:
+        return False
+    if not game.get("players"):
+        game.update(got)
+        return True
+    # People already said who played: only add missing characters for the players whose
+    # names match, and the winner if it's clear which of their rows that is.
+    changed = False
+    by_name = {p["name"].lower(): p for p in got["players"] if p["name"]}
+    for p in game["players"]:
+        match = by_name.get((p.get("name") or "").lower())
+        if match and not p.get("character") and match["character"]:
+            p["character"] = match["character"]
+            changed = True
+    w = got["winner"]
+    if not game.get("winner") and w and game.get("mode") == got["mode"]:
+        if "team" in w and game["mode"] == "teams":
+            names = {p["name"].lower() for p in got["players"] if p.get("team") == w["team"] and p["name"]}
+            mine = {p.get("team") for p in game["players"] if (p.get("name") or "").lower() in names}
+            if len(mine) == 1:
+                game["winner"] = {"team": mine.pop()}
+                changed = True
+        elif "player" in w:
+            name = got["players"][w["player"]]["name"].lower()
+            idx = [k for k, p in enumerate(game["players"]) if name and (p.get("name") or "").lower() == name]
+            if len(idx) == 1:
+                game["winner"] = {"player": idx[0]}
+                changed = True
+    return changed
+
+
+def fill_games(games, readings, roster, duration=None):
+    """Fill in a list of games (in place) from their readings (same order). Each filled game
+    is checked with the site's own rules; one that wouldn't pass is left as it was.
+    Returns how many games got something."""
+    gm = site_games()
+    filled = 0
+    for number, (game, reading) in enumerate(zip(games, readings), start=1):
+        before = json.loads(json.dumps({k: game.get(k) for k in ("mode", "players", "winner")}))
+        if not fill_game(game, reading, roster):
+            continue
+        try:
+            game.update({k: v for k, v in gm.clean(game, duration, number).items() if k in before})
+            filled += 1
+        except (ValueError, TypeError):
+            game.update(before)
+    return filled
+
+
+def describe(game):
+    """'Sam (Kirby), ? read as "Mark" (Pikachu); winner Sam' for the log."""
+    def who(p):
+        name = p.get("name") or (f'? read as "{p["read"]}"' if p.get("read") else "?")
+        return f"{name} ({p.get('character') or '?'})" + (f" [{p['team']}]" if p.get("team") else "")
+    players = ", ".join(who(p) for p in game.get("players") or [])
+    if not players:
+        return "nothing read"
+    w = game.get("winner") or {}
+    if "team" in w:
+        winner = f"{w['team']} team"
+    elif w.get("player") is not None:
+        winner = who(game["players"][w["player"]]).split(" (")[0]
+    else:
+        winner = "?"
+    return f"{game.get('mode')}: {players}; winner {winner}"
+
+
+if __name__ == "__main__":
+    import sys
+    recording = sys.argv[1]
+    if len(sys.argv) > 2:  # a session.json (from the bucket, or the site's /api/sessions/<id>)
+        session = json.loads(Path(sys.argv[2]).read_text(encoding="utf-8"))
+        games = site_games().from_markers(session.get("markers"))
+    else:
+        import detect_games
+        games = site_games().from_markers(detect_games.detect(recording, 0)[0])
+    readings = read_all(recording, games, on_progress=lambda d, t: print(f"  read {d} of {t} game(s)", flush=True))
+    print(f"Filled in {fill_games(games, readings, {})} of {len(games)} game(s):")
+    for i, g in enumerate(games, start=1):
+        print(f"  Game {i}: {describe(g)}")

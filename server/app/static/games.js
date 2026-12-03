@@ -390,14 +390,31 @@ function editor(g) {
   const refreshWinnerLabels = () => winnerBtns.forEach((b) => { b.textContent = `${sideName(b.dataset.side)} won`; });
 
   const players = g.players.map((p, k) => {
-    const name = el("input", { type: "text", value: p.name || "", placeholder: "Pick a player", maxLength: 40, "aria-label": `Player ${k + 1} name` });
+    // The uploader read a name on screen it couldn't match to anyone: ask who it is.
+    const unknown = !p.name && p.read;
+    const name = el("input", { type: "text", value: p.name || "", maxLength: 40, "aria-label": `Player ${k + 1} name`,
+      placeholder: unknown ? "Who's this?" : "Pick a player", className: unknown ? "who" : "" });
     name.setAttribute("list", "sessionPlayerList");
     const ch = el("input", { type: "text", value: p.character || "", placeholder: "Character", maxLength: 40, "aria-label": `Player ${k + 1} character` });
     ch.setAttribute("list", "charList");
     // Only this session's players: anything else is put back, with a note.
+    // A "Who's this?" row also takes someone new (they're added to the session's players).
+    const setName = (known) => {
+      if (known && g.players.some((o) => o !== p && (o.name || "").toLowerCase() === known.toLowerCase())) {
+        name.value = p.name || "";
+        setSaveStatus(`${known} is already in this game.`, true);
+        return false;
+      }
+      if (known && !findPlayer(known)) { session.players = [...sessionPlayers(), known]; refreshPlayerLists(); }
+      return true;
+    };
     name.onchange = () => {
       const typed = name.value.trim();
-      const known = typed ? findPlayer(typed) : "";
+      let known = typed ? findPlayer(typed) : "";
+      if (typed && !known && p.read) {
+        known = gameMeta.roster.find((r) => r.name.toLowerCase() === typed.toLowerCase())?.name || typed;
+        if (!setName(known)) return;
+      }
       if (typed && !known) {
         name.value = p.name || "";
         setSaveStatus(`"${typed}" isn't one of this session's players. Add them on the Players tab first.`, true);
@@ -410,6 +427,7 @@ function editor(g) {
       }
       p.name = known;
       name.value = known;
+      if (known && unknown) name.parentElement.nextElementSibling?.remove();  // the "On screen" hint
       const last = gameMeta.roster.find((r) => r.name.toLowerCase() === known.toLowerCase())?.last_character;
       if (known && last && !p.character) {  // fill in the character they used last time
         p.character = last;
@@ -443,7 +461,13 @@ function editor(g) {
       onclick: () => { p.team = p.team === "red" ? "blue" : "red"; if (g.winner?.team) g.winner = null; changed(true); } });
     const remove = el("button", { className: "link", textContent: "✕", title: "Remove player", "aria-label": `Remove player ${k + 1}`,
       onclick: () => { g.players.splice(k, 1); g.winner = null; changed(true); } });
-    return el("div", { className: `player-row${teams ? ` team-edge team-${p.team}` : ""}` }, win, team, name, ch, remove);
+    const row = el("div", { className: `player-row${teams ? ` team-edge team-${p.team}` : ""}` }, win, team, name, ch, remove);
+    if (!unknown) return row;
+    const asRead = gameMeta.roster.find((r) => r.name.toLowerCase() === p.read.toLowerCase())?.name || p.read;
+    return el("div", {}, row, el("p", { className: "muted small who-hint" },
+      `On screen: "${p.read}". Pick who it is (they'll be recognised next time), or `,
+      el("button", { className: "link small", textContent: `add "${asRead}"`,
+        onclick: () => { if (setName(asRead)) { p.name = asRead; changed(true); } } })));
   });
 
   const modeToggle = g.players.length === MAX_PLAYERS ? el("div", { className: "edit-row" },

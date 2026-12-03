@@ -224,6 +224,9 @@ button.link.expand { color: var(--muted); padding: 8px 4px; }
 .player-row { display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; margin: 6px 0; }
 .player-row input[type=text] { flex: 1 1 0; min-width: 0; }
 .player-row .link { padding: 8px 4px; }
+.player-row input.who { border-color: var(--accent, #e8a33d); }
+.who-hint { margin: -2px 0 8px; }
+.who-hint .link { padding: 0; }
 .win-btn { opacity: .35; padding: 6px 8px; }
 .win-btn.on { opacity: 1; border-color: #f2c744; background: #3a3214; }
 /* Teams: a coloured edge on each player row, and a dot to switch sides. No team names. */

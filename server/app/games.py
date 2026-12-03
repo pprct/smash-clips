@@ -121,8 +121,14 @@ def clean(game, duration, number):
     for p in (game.get("players") or [])[:MAX_PLAYERS + 1]:
         name = str(p.get("name") or "").strip()[:40]
         char = character(p.get("character"))
-        if name or char:  # rows left completely empty are dropped
-            players.append({"name": name, "character": char, "team": p.get("team")})
+        # What the uploader read on screen for this player (kept so the Games tab can ask
+        # "Who's this?" while the name is empty, and so the roster learns that spelling).
+        read = str(p.get("read") or "").strip()[:40]
+        if name or char or read:  # rows left completely empty are dropped
+            row = {"name": name, "character": char, "team": p.get("team")}
+            if read:
+                row["read"] = read
+            players.append(row)
     names = [p["name"].lower() for p in players if p["name"]]
     if len(names) != len(set(names)):
         raise ValueError(f"{label}: the same player is in the game twice.")

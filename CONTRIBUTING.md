@@ -12,6 +12,11 @@ come in as pull requests and get reviewed before they're merged.
 - **`uploader/`** runs on the PC that records. It makes small browser previews with
   ffmpeg and uploads them plus the full-quality recordings to storage.
   - `upload.py`: the uploader (command line)
+  - `detect_games.py`: finds each game's start and end by sound
+  - `read_games.py`: reads each game's players, characters, mode and winner off the screen
+    (RapidOCR). It uses `server/app/games.py` for the site's own rules, so it writes
+    `games.json` exactly as the Games tab would. Try it with
+    `python uploader/read_games.py recording.mkv`
   - `Smash Clips Uploader.pyw`: a window around `upload.py`
 - **`server/`** is the website: Python (FastAPI) + ffmpeg in Docker.
   - `app/main.py`: all routes: login, sessions, clip jobs, share links, admin

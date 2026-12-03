@@ -640,8 +640,9 @@ def save_games(sid: str, body: GamesBody):
 
 
 def _remember_players(games, names=()):
-    """Keep a shared roster of everyone who's ever played (and each one's last character):
-    the suggestions on the Players tab."""
+    """Keep a shared roster of everyone who's ever played (each one's last character, and the
+    on-screen spellings confirmed for them): the suggestions on the Players tab, and what the
+    uploader matches names read off the screen against."""
     players = [p for g in games for p in g["players"] if p["name"]] + [{"name": n, "character": ""} for n in names]
     if not players:
         return
@@ -653,6 +654,11 @@ def _remember_players(games, names=()):
             entry["last_seen"] = now
             if p["character"]:
                 entry["last_character"] = p["character"]
+            # The uploader read this name differently on screen: remember that spelling, so
+            # it's matched to this player automatically next time.
+            read = p.get("read") or ""
+            if read and read.lower() != p["name"].lower() and read not in entry.setdefault("aliases", []):
+                entry["aliases"] = (entry["aliases"] + [read])[-20:]
         storage.put_json("roster.json", roster)
 
 

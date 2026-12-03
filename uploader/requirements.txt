@@ -1,2 +1,3 @@
 boto3>=1.35
 numpy>=1.24   # finding games by sound (detect_games.py)
+rapidocr_onnxruntime>=1.2.3  # reading players, characters and winners off the screen (read_games.py)

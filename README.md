@@ -82,6 +82,8 @@ smash-clips/
 └── uploader/
     ├── Smash Clips Uploader.pyw   the upload window (double-click it)
     ├── upload.py             run on your PC after a session (the window uses this)
+    ├── detect_games.py       finds each game's start and end by sound
+    ├── read_games.py         reads each game's players, characters and winner off the screen
     ├── requirements.txt
     └── uploader.env.example  storage keys → copy to uploader.env
 ```
@@ -193,6 +195,30 @@ The session id is in the site's address (`#/s/<id>`). OBS hotkey markers are kep
 The reference sounds are in `uploader/game_sounds.npz`, built from 32 real games with
 `dev/make_game_sounds.py` (its help explains how to rebuild them with more). Not tested yet:
 Sudden Death, replays, training mode, other modes.
+
+### 5b. Players, characters and winners filled in automatically
+Once the games are found, the uploader reads each one's screens (`uploader/read_games.py`,
+with RapidOCR, from `requirements.txt`; it runs offline) and fills in the Games tab:
+- **Players and characters** from the versus screen before each game. It prints every
+  fighter's name, so new characters and costumes need no setup. Nicknames are matched to the
+  site's list of everyone who's played.
+- **Mode**: 2 players = 1v1, 3 = free-for-all, 4 = teams if the name colours pair up
+  (otherwise free-for-all). Teams go on the site's Red and Blue sides.
+- **Winner** from the victory banner ("RED TEAM", or the winner's character), else the
+  results screen's "1".
+
+It never guesses: anything it can't read is left empty, and it only fills in what's empty (a
+game someone already edited keeps their changes). A nickname that matches nobody is left
+empty with **Who's this?** and what was on screen. Pick who it is (or add them as someone
+new) and the site remembers that spelling, so they're recognised next time.
+
+Untick **Fill in players, characters and winners** in the upload window (or pass
+`--no-read-players`) to skip it; `--redetect` (above) also fills in an uploaded session's
+games. Quick test on a recording: `python read_games.py recording.mkv`.
+
+Tested on 36 games: a 30-game night of 1v1s and 3-player free-for-alls, and six 2v2/1v1
+games with nine people, read online. Every player, character, mode and winner came out right.
+Not handled: more than 4 players, timed battles, uneven teams, and stats like KOs.
 
 ### 6. Players and games (anyone can edit; changes save by themselves)
 - **Players tab**: who played in this session. Add people from a list of everyone who's ever
