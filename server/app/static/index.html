@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Smash Clips</title>
-  <link rel="stylesheet" href="/static/style.css?v=14">
+  <link rel="stylesheet" href="/static/style.css?v=19">
 </head>
 <body>
   <header class="topbar">
@@ -12,14 +12,26 @@
     <button id="logoutBtn" class="link">Log out</button>
   </header>
 
-  <!-- Session list -->
+  <!-- Home: Sessions | Stats | Find (#/, #/stats, #/find) -->
   <main id="listView" hidden>
-    <div class="row-between">
-      <h2>Sessions</h2>
-      <button id="refreshBtn">Refresh</button>
-    </div>
-    <ul id="sessionList" class="session-list"></ul>
-    <p id="emptyList" class="muted" hidden>No sessions yet. Upload one with <code>uploader/upload.py</code>.</p>
+    <nav class="side-tabs home-tabs" aria-label="Sections">
+      <a href="#/" id="homeTabSessions">Sessions</a>
+      <a href="#/stats" id="homeTabStats">Stats</a>
+      <a href="#/find" id="homeTabFind">Find</a>
+    </nav>
+
+    <section id="sessionsPane">
+      <div class="row-between">
+        <h2>Sessions</h2>
+        <button id="refreshBtn">Refresh</button>
+      </div>
+      <ul id="sessionList" class="session-list"></ul>
+      <p id="emptyList" class="muted" hidden>No sessions yet. Upload one with <code>uploader/upload.py</code>.</p>
+    </section>
+
+    <!-- Built by library.js from /api/library -->
+    <section id="statsPane" class="lib" hidden></section>
+    <section id="findPane" class="lib" hidden></section>
   </main>
 
   <!-- One session. Desktop: player + controls on the left (never scroll away), Clips | Games
@@ -138,6 +150,7 @@
   </main>
 
   <script src="/static/games.js?v=13"></script>
-  <script src="/static/app.js?v=17"></script>
+  <script src="/static/library.js?v=5"></script>
+  <script src="/static/app.js?v=18"></script>
 </body>
 </html>
