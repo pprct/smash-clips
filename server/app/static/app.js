@@ -92,7 +92,7 @@ async function openSession(id) {
   $("sessionTitle").textContent = session.title;
   document.title = `${session.title} · Smash Clips`;
 
-  main.src = session.preview_url;
+  setMainSource(wantHD(), false);
   const g = session.game || { width: 16, height: 9 };
   frame.style.setProperty("--ratio", `${g.width} / ${g.height}`);
   frame.style.setProperty("--r", g.width / g.height);
@@ -314,6 +314,49 @@ $("setOutBtn").onclick = setOut;
 $("inTime").onclick = () => { if (inPoint != null) main.currentTime = inPoint; };
 $("outTime").onclick = () => { if (outPoint != null) main.currentTime = outPoint; };
 
+// ---------- main video source: HD original or light preview ----------
+// HD plays the original recording: exactly what clips contain (1080p60 for OBS recordings).
+// Light plays the small preview (720p30, every audio track mixed in), for slow connections
+// or recordings browsers can't play. The choice is remembered on this device.
+const QUALITY_KEY = "smashclips.quality";
+const PREVIEW_FPS = 30;
+let usingHD = false;
+let resume = null; // {t, play} while a switch is loading, so a failed switch still keeps the spot
+function wantHD() { return localStorage.getItem(QUALITY_KEY) !== "light"; }
+function setMainSource(hd, keepTime) {
+  usingHD = hd && !!session.original_url;
+  if (keepTime) resume = resume || { t: main.currentTime, play: !main.paused };
+  else resume = null;
+  main.src = usingHD ? session.original_url : session.preview_url;
+  if (resume) {
+    const r = resume;
+    main.addEventListener("loadedmetadata", () => {
+      if (resume !== r) return;
+      resume = null;
+      main.currentTime = r.t;
+      if (r.play) main.play();
+    }, { once: true });
+  }
+  const b = $("qualityBtn");
+  b.hidden = !session.original_url;
+  b.textContent = usingHD ? "Quality: HD" : "Quality: Light";
+  b.title = usingHD ? "Full quality, same as the clips. Click for the lighter 720p preview."
+                    : "Light 720p preview. Click for full quality.";
+}
+$("qualityBtn").onclick = () => {
+  localStorage.setItem(QUALITY_KEY, usingHD ? "light" : "hd");
+  setMainSource(!usingHD, true);
+};
+// If the original won't play here (old browser, network trouble), fall back to the preview.
+main.addEventListener("error", () => { if (usingHD) setMainSource(false, true); });
+
+function frameStep(n) {
+  main.pause();
+  const fps = usingHD ? (session.game?.fps || 60) : PREVIEW_FPS;
+  main.currentTime = Math.max(0, main.currentTime + n / fps);
+}
+document.querySelectorAll("[data-frames]").forEach((b) => { b.onclick = () => frameStep(parseInt(b.dataset.frames, 10)); });
+
 document.querySelectorAll("[data-nudge]").forEach((b) => {
   b.onclick = () => {
     main.pause();
@@ -339,8 +382,8 @@ document.addEventListener("keydown", (e) => {
   const k = e.key.toLowerCase();
   if (k === "i") setIn();
   else if (k === "o") setOut();
-  else if (k === ",") { main.pause(); main.currentTime -= 1 / 30; }
-  else if (k === ".") { main.pause(); main.currentTime += 1 / 30; }
+  else if (k === ",") frameStep(-1);
+  else if (k === ".") frameStep(1);
   else if (k === " " && !e.target.matches("button, video")) { e.preventDefault(); togglePlay(); }
 });
 
