@@ -232,8 +232,10 @@ The filters are kept in the address, so a view can be bookmarked or pasted to a 
     count), KOs for/against; breakdowns by character, opponent and opponent's character;
     win rate per week or month; and the games themselves (tap one to open it at its start).
     **Show** win rate or total wins, **Sort by** win rate, wins or games, and **At least**
-    N games hides small samples. With no player picked, every player is ranked. A note at the
-    top says Sweat mode is to be used responsibly for learning and improvement.
+    N games hides small samples. With no player picked, every player is ranked. The first time
+    someone opens Sweat mode they tick a box agreeing to use it responsibly, for learning and
+    improvement. There are no accounts, so this is remembered per browser (a new device, a
+    private window or cleared site data asks again).
   KOs show once games have them (`kos` per player in `games.json`; `damage` is stored too but
   not shown yet; there's no way to enter either on the site yet).
 - **Find**: clips or games by **character**, **player** (with a character: that player as that

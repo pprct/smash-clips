@@ -177,6 +177,14 @@ async function showStats() {
 function renderStats() {
   const pane = $("statsPane");
   const f = readStatsParams();
+  if (f.view === "sweat" && !sweatAgreed()) {  // first time on this device: ask first, Fun mode underneath
+    askSweatAgreement((ok) => {
+      if (ok) agreeToSweat();
+      else leaveSweat();
+      renderStats();
+    });
+    f.view = "fun";
+  }
   const change = (patch) => {
     if ("view" in patch && patch.view !== f.view) {
       patch = { ...patch, mode: "" };  // each view starts on its own default mode
@@ -222,10 +230,60 @@ function renderStats() {
     return;
   }
   const body = fun ? funStats(q, bounds, change)
-    : [el("p", { className: "sweat-note", textContent: "Sweat mode is to be used responsibly for learning and improvement." }),
-      sweatControls(q, change), ...(f.p ? playerStats(q, bounds, change) : leaderboard(q, bounds, change, players))];
+    : [sweatControls(q, change), ...(f.p ? playerStats(q, bounds, change) : leaderboard(q, bounds, change, players))];
   pane.replaceChildren(head, filters, ...body, foot);
 }
+
+// ---------- Sweat mode: agree once per device ----------
+// There are no user accounts, so the "I agree" is remembered in this browser (localStorage).
+// A new phone, another browser, a private window or cleared site data asks again.
+const AGREE_KEY = "smashclips.sweatAgreed";
+let sweatAgreedHere = false;  // if this browser can't remember: asked once per visit
+let sweatDialog = null;
+
+function sweatAgreed() {
+  if (sweatAgreedHere) return true;
+  try { return !!localStorage.getItem(AGREE_KEY); } catch { return false; }
+}
+function agreeToSweat() {
+  sweatAgreedHere = true;
+  try { localStorage.setItem(AGREE_KEY, new Date().toISOString()); } catch { /* remembered for this visit only */ }
+}
+function leaveSweat() {  // "Back to Fun mode": drop view=sweat from the address and the remembered view
+  try { localStorage.setItem(VIEW_KEY, "fun"); } catch { /* not remembered */ }
+  const q = new URLSearchParams(location.hash.split("?")[1] || "");
+  q.delete("view");
+  history.replaceState(null, "", `#/stats${q.toString() ? `?${q}` : ""}`);
+}
+
+function askSweatAgreement(done) {
+  if (sweatDialog) return;
+  const box = el("input", { type: "checkbox" });
+  const go = el("button", { className: "primary", textContent: "Continue", disabled: true });
+  const back = el("button", { textContent: "Back to Fun mode" });
+  box.onchange = () => { go.disabled = !box.checked; };
+  const d = el("dialog", { className: "sweat-dialog", "aria-labelledby": "sweatTitle" },
+    el("h3", { id: "sweatTitle", textContent: "💪 Sweat mode" }),
+    el("label", { className: "sweat-check" }, box, el("span", {
+      textContent: "Sweat mode stats are for learning and improvement. By checking this box you agree to use sweat mode responsibly." })),
+    el("div", { className: "sweat-actions" }, back, go));
+  const close = (ok) => {
+    if (!sweatDialog) return;
+    sweatDialog = null;
+    d.close(); d.remove();
+    if (ok != null) done(ok);
+  };
+  go.onclick = () => close(true);
+  back.onclick = () => close(false);
+  d.addEventListener("cancel", (e) => { e.preventDefault(); close(false); });  // Esc = back to Fun mode
+  sweatDialog = { close };
+  document.body.append(d);
+  d.showModal();
+}
+// Leaving Stats (e.g. the Back button) while it's open just closes it.
+window.addEventListener("hashchange", () => {
+  if (sweatDialog && !location.hash.startsWith("#/stats")) sweatDialog.close(null);
+});
 
 function seg(label, value, options, onpick, suffix) {
   return el("span", { className: "seg-wrap" },
