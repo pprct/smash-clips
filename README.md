@@ -222,19 +222,20 @@ every session's games and clips (`/api/library`, cached for 2 minutes; **Refresh
 The filters are kept in the address, so a view can be bookmarked or pasted to a friend.
 - **Stats** has two views, switched at the bottom of the page (remembered on each device and
   kept in the link):
-  - **🎉 Fun mode** (default): totals, starting with everyone. Filter by player, character,
-    mode and dates. Games played, wins, KOs, characters played and clips; players and characters
-    by games, wins or KOs (character bars are coloured by who played them); games per week or
-    month; and records (longest win streak, biggest night, most loyal main, least damage done).
+  - **🎉 Fun mode** (default): totals, starting with everyone, and nothing about who's better.
+    Filter by player, character, mode and dates. Games played, KOs, characters played and
+    clips; players by games (split by mode) or KOs; characters by games or KOs, coloured by who
+    played them; games per week or month.
   - **💪 Sweat mode**: pick a **Player**, and optionally what they're **Playing as**, who
     they're playing **Against** and that player's **character**, plus the mode (1v1 by
     default) and dates. Games, win–loss record, win rate (games with no winner set don't
     count), KOs for/against; breakdowns by character, opponent and opponent's character;
     win rate per week or month; and the games themselves (tap one to open it at its start).
     **Show** win rate or total wins, **Sort by** win rate, wins or games, and **At least**
-    N games hides small samples. With no player picked, every player is ranked.
-  KOs and damage show once games have them (`kos` and `damage` per player in `games.json`;
-  there's no way to enter them on the site yet).
+    N games hides small samples. With no player picked, every player is ranked. A note at the
+    top says Sweat mode is to be used responsibly for learning and improvement.
+  KOs show once games have them (`kos` per player in `games.json`; `damage` is stored too but
+  not shown yet; there's no way to enter either on the site yet).
 - **Find**: clips or games by **character**, **player** (with a character: that player as that
   character), dates, and words in clip titles, session names and player names. Tapping a clip
   or game opens its session at that moment (`#/s/<id>?t=<seconds>`).
