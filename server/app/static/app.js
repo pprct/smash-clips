@@ -87,7 +87,11 @@ async function showList(refresh = false) {
     el("a", { href: `#/s/${s.id}` },
       el("strong", { textContent: s.title }),
       el("span", { className: "muted", textContent:
-        ` ${new Date(s.recorded_at).toLocaleDateString()} · ${fmt(s.duration, false)}` +
+        ` ${new Date(s.recorded_at).toLocaleDateString()}` +
+        (s.games ? ` · ${s.games} game${s.games > 1 ? "s" : ""}` : "") +
+        (s.players ? ` · ${s.players} player${s.players > 1 ? "s" : ""}` : "") +
+        (s.characters ? ` · ${s.characters} character${s.characters > 1 ? "s" : ""}` : "") +
+        ` · ${fmt(s.duration, false)}` +
         (s.webcam_count ? ` · ${s.webcam_count} webcam${s.webcam_count > 1 ? "s" : ""}` : "") +
         (s.markers && s.markers.length ? ` · ${s.markers.length} markers` : "") }),
     ))));

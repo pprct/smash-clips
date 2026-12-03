@@ -608,6 +608,7 @@ function renderPlayers() {
         el("span", { className: "player-main" },
           el("strong", { textContent: n }),
           el("span", { className: "muted small", textContent: u ? `${u.games} game${u.games > 1 ? "s" : ""}${u.chars.size ? ` · ${[...u.chars].join(", ")}` : ""}` : "Not in any game yet" })),
+        otherToggle(n),
         el("button", { className: "link", textContent: "✕", "aria-label": `Remove ${n}`,
           title: u ? `${n} is in ${u.games} game${u.games > 1 ? "s" : ""}: remove them from those first` : `Remove ${n}`,
           disabled: !!u,
@@ -615,6 +616,27 @@ function renderPlayers() {
     }))] : [el("p", { className: "muted small", textContent:
       "No players yet. Add everyone who played in this session (pick from people who've played before, or type a new name); then choose them in each game." })]));
   if (keep) { input.value = keep.value; if (keep.focused) input.focus(); }
+}
+
+// "Other": someone who doesn't play with us often. Stats counts all of them together as
+// "Other players". It belongs to the person (the shared roster), not just this session.
+function otherToggle(name) {
+  const entry = () => gameMeta.roster.find((r) => r.name.toLowerCase() === name.toLowerCase());
+  const box = el("input", { type: "checkbox", checked: !!entry()?.other });
+  box.onchange = async () => {
+    const want = box.checked;
+    try {
+      await api(`/api/roster/${encodeURIComponent(name)}`, { method: "PUT", body: JSON.stringify({ other: want }) });
+      const e = entry();
+      if (e) e.other = want; else gameMeta.roster.push({ name, last_character: "", other: want });
+      setSaveStatus(want ? `${name} counts as "Other players" in Stats.` : `${name} has their own stats again.`);
+    } catch (err) {
+      box.checked = !want;
+      setSaveStatus(`Couldn't save that: ${err.message}`, true);
+    }
+  };
+  return el("label", { className: "other-toggle muted small",
+    title: "Someone who doesn't play with us often: Stats counts them together as \"Other players\"" }, box, " Other");
 }
 
 // ---------- the timeline: games as bands, clips as dots ----------

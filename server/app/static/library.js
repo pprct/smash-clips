@@ -13,6 +13,14 @@ async function loadLibrary(force = false) {
   libraryAt = Date.now();
   library.gameByKey = new Map(library.games.map((g) => [`${g.session_id}/${g.id}`, g]));
   library.games.sort((a, b) => (b.played_at || "").localeCompare(a.played_at || ""));
+  // Find shows everyone by name. Stats counts people marked "Other" (Players tab) together,
+  // as one "Other players".
+  library.allGames = library.games;
+  const others = new Set((library.other_players || []).map(norm));
+  if (others.size) {
+    library.games = library.allGames.map((g) => ({ ...g, players: (g.players || []).map((p) =>
+      others.has(norm(p.name)) ? { ...p, name: OTHER_PLAYERS } : p) }));
+  }
   library.clips.sort((a, b) => (b.played_at || b.created_at || "").localeCompare(a.played_at || a.created_at || ""));
   return library;
 }
@@ -20,6 +28,7 @@ const libClipGame = (c) => (c.game_id ? library.gameByKey.get(`${c.session_id}/$
 
 // ---------- shared bits ----------
 const norm = (s) => String(s || "").trim().toLowerCase();
+const OTHER_PLAYERS = "Other players";
 const filled = (g) => (g.players || []).filter((p) => p.name || p.character);
 const libPct = (x) => `${Math.round(x * 100)}%`;
 const dateText = (iso) => (iso ? new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "");
@@ -39,9 +48,9 @@ function writeParams(page, f, defaults) {
 }
 
 // Every player name in the library (most games first). Names match ignoring case.
-function knownPlayers() {
+function knownPlayers(games = library.games) {
   const count = new Map();
-  for (const g of library.games) for (const p of g.players || []) {
+  for (const g of games) for (const p of g.players || []) {
     if (!p.name) continue;
     const e = count.get(norm(p.name)) || { name: p.name, n: 0 };
     e.n++; count.set(norm(p.name), e);
@@ -628,9 +637,11 @@ function funPlayers(q, entries, change, countSeg) {
   const groups = new Map();
   const add = (name, e) => {
     const k = norm(name);
-    if (!groups.has(k)) groups.set(k, { name, list: [], chars: new Map() });
-    groups.get(k).list.push(e);
-    return groups.get(k);
+    if (!groups.has(k)) groups.set(k, { name, list: [], games: new Map(), chars: new Map() });
+    const grp = groups.get(k);
+    grp.list.push(e);  // every entry, for KOs
+    grp.games.set(`${e.g.session_id}/${e.g.id}`, e.g);  // each game once ("Other players" can be two people in one game)
+    return grp;
   };
   for (const e of entries) {
     if (q.p) {  // e is the picked player's game: count it once per other player in it
@@ -643,8 +654,9 @@ function funPlayers(q, entries, change, countSeg) {
   const what = q.count;
   const rows = [...groups.values()].map((g) => {
     const top = [...g.chars].sort((a, b) => b[1] - a[1])[0];
-    const byMode = Object.fromEntries(MODE_PARTS.map(([m]) => [m, g.list.filter((e) => e.g.mode === m).length]));
-    return { label: g.name, sub: top ? `mostly ${top[0]}` : "", games: g.list.length, byMode,
+    const games = [...g.games.values()];
+    const byMode = Object.fromEntries(MODE_PARTS.map(([m]) => [m, games.filter((x) => x.mode === m).length]));
+    return { label: g.name, sub: top ? `mostly ${top[0]}` : "", games: games.length, byMode,
       kos: countOf(g.list, "kos"), onclick: q.p ? null : () => change({ p: g.name }) };
   }).sort((a, b) => b[what] - a[what] || b.games - a.games || a.label.localeCompare(b.label));
   const section = el("section", { className: "card lib-section" },
@@ -856,7 +868,7 @@ function renderFind(focus = false) {
     search,
     el("div", { className: "lib-selects" },
       select("Character", f.c, knownCharacters(), (v) => change({ c: v }), "Any character"),
-      select(f.c ? `Played by` : "Player", f.p, knownPlayers(), (v) => change({ p: v }), "Anyone")),
+      select(f.c ? `Played by` : "Player", f.p, knownPlayers(library.allGames), (v) => change({ p: v }), "Anyone")),
     ...(extra.length ? [el("div", { className: "chips" }, ...extra)] : []),
     rangeControls(f, change));
 
@@ -869,7 +881,7 @@ function renderFind(focus = false) {
   function renderResults() {
     const words = norm(f.q).split(/\s+/).filter(Boolean);
     const gameText = (g) => [g.label, g.name, g.session_title, ...(g.players || []).flatMap((p) => [p.name, p.character])];
-    const games = library.games.filter((g) => findGameMatches(g, f, bounds) && textMatches(words, ...gameText(g)));
+    const games = library.allGames.filter((g) => findGameMatches(g, f, bounds) && textMatches(words, ...gameText(g)));
     const clips = library.clips.filter((c) => {
       const g = libClipGame(c);
       const needsGame = f.c || f.p || f.vs || f.vc;

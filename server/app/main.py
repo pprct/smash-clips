@@ -192,13 +192,33 @@ async def _make_thumb(video_path, duration):
     return out if proc.returncode == 0 and out.exists() else None
 
 
+_summaries = {}  # session id -> {"at", "summary"}: its games/players/characters counts
+
+
+def _session_summary(s, force=False):
+    """How many games, players and different characters a session has (for the list)."""
+    hit = _summaries.get(s["id"])
+    if hit and not force and time.time() - hit["at"] < 30:
+        return hit["summary"]
+    data = _load_games(s["id"], s)
+    games = data["games"]
+    summary = {"games": len(games), "players": len(data["players"]),
+               "characters": len({p["character"] for g in games for p in g["players"] if p.get("character")})}
+    _summaries[s["id"]] = {"at": time.time(), "summary": summary}
+    return summary
+
+
 @app.get("/api/sessions")
 def list_sessions(refresh: bool = False):
+    sessions = _all_sessions(force=refresh)
+    with ThreadPoolExecutor(8) as pool:
+        summaries = list(pool.map(lambda s: _session_summary(s, refresh), sessions))
     return [
         {k: s.get(k) for k in ("id", "title", "recorded_at", "duration")}
         | {"markers": _clean_markers(s.get("markers"), s.get("duration"))}
         | {"has_webcam": bool(clipper.session_webcams(s)), "webcam_count": len(clipper.session_webcams(s))}
-        for s in _all_sessions(force=refresh)
+        | summary
+        for s, summary in zip(sessions, summaries)
     ]
 
 
@@ -646,6 +666,7 @@ def save_games(sid: str, body: GamesBody):
                 "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
         storage.put_json(f"sessions/{sid}/games.json", data)
         storage.put_json(f"sessions/{sid}/games-history/{data['version']}.json", data)
+    _summaries.pop(sid, None)  # the session list's counts
     _remember_players(cleaned, players)
     _forget_library()
     return {"games": data["games"], "games_version": data["version"], "players": data["players"]}
@@ -733,7 +754,7 @@ def library(refresh: bool = False):
         with ThreadPoolExecutor(8) as pool:
             parts = list(pool.map(lambda s: _session_library(s, public_ids), sessions))
         data = {"games": [g for gs, _ in parts for g in gs], "clips": [c for _, cs in parts for c in cs],
-                "characters": gm.CHARACTERS}
+                "characters": gm.CHARACTERS, "other_players": _other_players()}
         _library.update(at=time.time(), data=data)
         return data
 
@@ -743,4 +764,34 @@ def meta():
     roster = (storage.get_json("roster.json") or {"players": {}})["players"]
     names = sorted(roster, key=lambda n: roster[n].get("last_seen", ""), reverse=True)
     return {"characters": gm.CHARACTERS,
-            "roster": [{"name": n, "last_character": roster[n].get("last_character", "")} for n in names]}
+            "roster": [{"name": n, "last_character": roster[n].get("last_character", ""),
+                        "other": bool(roster[n].get("other"))} for n in names]}
+
+
+def _other_players():
+    """Names marked "Other" (people who don't play with us often): Stats counts them together."""
+    roster = (storage.get_json("roster.json") or {"players": {}})["players"]
+    return sorted(n for n, e in roster.items() if e.get("other"))
+
+
+class RosterBody(BaseModel):
+    other: bool
+
+
+@app.put("/api/roster/{name}")
+def set_roster_player(name: str, body: RosterBody):
+    """Mark someone as "Other" (or not). Matches the roster's spelling, ignoring case."""
+    name = name.strip()[:40]
+    if not name:
+        raise HTTPException(400, "No name.")
+    with _games_lock:
+        roster = storage.get_json("roster.json") or {"players": {}}
+        key = next((n for n in roster["players"] if n.lower() == name.lower()), name)
+        entry = roster["players"].setdefault(key, {})
+        if body.other:
+            entry["other"] = True
+        else:
+            entry.pop("other", None)
+        storage.put_json("roster.json", roster)
+    _library["at"] = 0.0  # Stats picks it up on its next load
+    return {"name": key, "other": body.other}
