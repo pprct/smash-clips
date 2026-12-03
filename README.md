@@ -235,7 +235,8 @@ The filters are kept in the address, so a view can be bookmarked or pasted to a 
     N games hides small samples. With no player picked, every player is ranked. The first time
     someone opens Sweat mode they tick a box agreeing to use it responsibly, for learning and
     improvement. There are no accounts, so this is remembered per browser (a new device, a
-    private window or cleared site data asks again).
+    private window or cleared site data asks again). A reminder under the Fun / Sweat switch
+    always shows in Sweat mode.
   KOs show once games have them (`kos` per player in `games.json`; `damage` is stored too but
   not shown yet; there's no way to enter either on the site yet).
 - **Find**: clips or games by **character**, **player** (with a character: that player as that

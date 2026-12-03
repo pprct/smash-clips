@@ -222,7 +222,8 @@ function renderStats() {
   const foot = el("div", { className: "mode-foot" },
     el("div", { className: "seg", role: "group", "aria-label": "Stats view" },
       el("button", { className: fun ? "on" : "", textContent: "🎉 Fun mode", "aria-pressed": String(fun), onclick: () => change({ view: "fun" }) }),
-      el("button", { className: fun ? "" : "on", textContent: "💪 Sweat mode", "aria-pressed": String(!fun), onclick: () => change({ view: "sweat" }) })));
+      el("button", { className: fun ? "" : "on", textContent: "💪 Sweat mode", "aria-pressed": String(!fun), onclick: () => change({ view: "sweat" }) })),
+    ...(fun ? [] : [el("p", { className: "sweat-note", textContent: "Sweat mode is to be used responsibly for learning and improvement." })]));
 
   if (!library.games.some((g) => filled(g).length)) {
     pane.replaceChildren(head, el("p", { className: "muted",

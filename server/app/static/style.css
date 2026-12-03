@@ -477,6 +477,7 @@ a.clip-thumb { text-decoration: none; }
 .cols span:hover { opacity: .8; }
 .cols-x { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin-top: 4px; }
 
+.sweat-note { margin: 4px 0 0; font-size: 14px; color: var(--muted); font-style: italic; text-align: center; }
 /* Sweat mode: agree once (per device) */
 .sweat-dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 14px;
   padding: 20px; width: min(420px, calc(100vw - 32px)); }
