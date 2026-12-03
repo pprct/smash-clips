@@ -212,6 +212,22 @@ async function saveNow() {
 const newGameId = () => "g" + Math.random().toString(16).slice(2, 10);
 const sessionPlayers = () => session?.players || [];
 const findPlayer = (name) => sessionPlayers().find((n) => n.toLowerCase() === name.trim().toLowerCase());
+// Same on-screen name? Ignores case, spaces and symbols, and the letters OCR mixes up with
+// digits (O/0, l/I/1), like the uploader does.
+const looseName = (s) => (s || "").toLowerCase().replace(/[^a-z0-9]/g, "").replace(/o/g, "0").replace(/[li]/g, "1");
+// Someone said who an on-screen name is: name every other "Who's this?" row in this session
+// with the same on-screen name (unless that person is already in that game). Returns how many.
+function nameSameRead(read, name) {
+  const k = looseName(read);
+  let n = 0;
+  if (!k) return n;
+  for (const g of gameList()) {
+    if (g.players.some((o) => (o.name || "").toLowerCase() === name.toLowerCase())) continue;
+    const p = g.players.find((o) => !o.name && o.read && looseName(o.read) === k);
+    if (p) { p.name = name; n++; refreshGameHeader(g); }
+  }
+  return n;
+}
 const findChar = (name) => gameMeta.characters.find((c) => c.toLowerCase() === name.trim().toLowerCase());
 
 function refreshPlayerLists() {
@@ -399,6 +415,14 @@ function editor(g) {
     ch.setAttribute("list", "charList");
     // Only this session's players: anything else is put back, with a note.
     // A "Who's this?" row also takes someone new (they're added to the session's players).
+    // After naming this row: the same name in this session's other games too.
+    const nameNowEverywhere = (who) => {
+      const n = nameSameRead(p.read, who);
+      if (!n) return false;
+      changed(true);
+      setSaveStatus(`Also filled in ${who} in ${n} other game${n > 1 ? "s" : ""}.`);
+      return true;
+    };
     const setName = (known) => {
       if (known && g.players.some((o) => o !== p && (o.name || "").toLowerCase() === known.toLowerCase())) {
         name.value = p.name || "";
@@ -435,7 +459,7 @@ function editor(g) {
         setTimeout(() => { if (document.activeElement === ch) ch.select(); }, 0);  // typing replaces it
       }
       refreshWinnerLabels();
-      changed();
+      if (!(known && unknown && nameNowEverywhere(known))) changed();
     };
     // Only real fighters (type to search the list).
     ch.onchange = () => {
@@ -467,7 +491,7 @@ function editor(g) {
     return el("div", {}, row, el("p", { className: "muted small who-hint" },
       `On screen: "${p.read}". Pick who it is (they'll be recognised next time), or `,
       el("button", { className: "link small", textContent: `add "${asRead}"`,
-        onclick: () => { if (setName(asRead)) { p.name = asRead; changed(true); } } })));
+        onclick: () => { if (setName(asRead)) { p.name = asRead; if (!nameNowEverywhere(asRead)) changed(true); } } })));
   });
 
   const modeToggle = g.players.length === MAX_PLAYERS ? el("div", { className: "edit-row" },
