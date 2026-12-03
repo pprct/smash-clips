@@ -215,6 +215,9 @@ def get_session(sid: str):
     return {
         **s,
         "preview_url": storage.presign(s["preview"]["game"], ttl),
+        # Full-quality original, when browsers can play it: the player shows exactly what
+        # clips will contain. The light preview stays as the fallback / data-saver.
+        "original_url": storage.presign(s["original"]["game"], ttl) if clipper.browser_playable(s) else None,
         "webcams": [
             {"id": c["id"], "label": c.get("label") or c["id"], "width": c.get("width"), "height": c.get("height"),
              "offset": float(c.get("offset", 0)),

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Smash Clips</title>
-  <link rel="stylesheet" href="/static/style.css?v=19">
+  <link rel="stylesheet" href="/static/style.css?v=20">
 </head>
 <body>
   <header class="topbar">
@@ -41,6 +41,7 @@
       <div class="session-head">
         <a href="#/" class="back">&larr; All sessions</a>
         <h2 id="sessionTitle"></h2>
+        <button id="qualityBtn" class="quality-btn small-btn" hidden></button>
       </div>
 
       <div class="player-sticky">
@@ -77,9 +78,9 @@
         <div class="nudge">
           <button data-nudge="-5" class="wide-only">&minus;5s</button>
           <button data-nudge="-1">&minus;1s</button>
-          <button data-nudge="-0.0333" title="Shortcut: ,">&minus;1 frame</button>
+          <button data-frames="-1" title="Shortcut: ,">&minus;1 frame</button>
           <button id="playPauseBtn" class="play" title="Shortcut: space">&#9654; Play</button>
-          <button data-nudge="0.0333" title="Shortcut: .">+1 frame</button>
+          <button data-frames="1" title="Shortcut: .">+1 frame</button>
           <button data-nudge="1">+1s</button>
           <button data-nudge="5" class="wide-only">+5s</button>
         </div>
@@ -149,8 +150,8 @@
     <datalist id="sessionPlayerList"></datalist> <!-- this session's players (name boxes in games) -->
   </main>
 
-  <script src="/static/games.js?v=13"></script>
+  <script src="/static/games.js?v=14"></script>
   <script src="/static/library.js?v=5"></script>
-  <script src="/static/app.js?v=18"></script>
+  <script src="/static/app.js?v=20"></script>
 </body>
 </html>

@@ -39,7 +39,7 @@ FAKE_S3 = {
 def make_test_recordings():
     """2-minute 'game' recording (3 audio tracks: 440/660/880 Hz tones for game/mic/discord,
     two chapter markers) and two webcam files, like OBS + Source Record would make."""
-    game = WORK / "2026-01-01 20-00-00.mkv"
+    game = WORK / "2026-01-01 20-00-00.mp4"  # MP4 like current OBS recordings: the player can play it in HD
     cams = [WORK / "2026-01-01 20-00-00 webcam Sam.mkv", WORK / "2026-01-01 20-00-01 webcam Mark.mkv"]
     if game.exists() and all(c.exists() for c in cams):
         return game, cams

@@ -263,6 +263,7 @@ main.session { max-width: none; }
 .session-head { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
 .session-head h2 { margin: 6px 0 10px; font-size: 20px; }
 .session-head .back { margin: 0; }
+.session-head .quality-btn { margin-left: auto; align-self: center; font-weight: 700; letter-spacing: .04em; }
 .player-sticky { position: sticky; top: 0; z-index: 6; background: var(--bg); padding: 6px 0 4px; }
 .now-playing { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 6px 10px; margin-bottom: 8px;
   background: var(--panel); border: 1px solid var(--line); border-radius: 10px; font-size: 15px; }

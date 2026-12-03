@@ -78,6 +78,21 @@ def can_copy_audio(source, track):
     return track < len(codecs) and codecs[track] in COPYABLE_AUDIO
 
 
+BROWSER_CONTAINERS = (".mp4", ".m4v", ".mov")
+
+
+def browser_playable(session):
+    """True if browsers can play the game recording's original directly: an indexed MP4
+    with H.264 8-bit video and AAC (or no) audio. Browsers play only the first audio
+    track, so that track must be the game audio (the preview mixes every track instead)."""
+    key = ((session.get("original") or {}).get("game") or "").lower()
+    source = session.get("game") or {}
+    acodecs = source.get("acodecs") or []
+    tracks = session.get("audio_tracks") or {}
+    return (key.endswith(BROWSER_CONTAINERS) and can_copy_video(source)
+            and (not acodecs or (acodecs[0] in COPYABLE_AUDIO and tracks.get("game", 0) == 0)))
+
+
 def is_copy(cmd):
     """True if this command copies the video instead of re-encoding it (the fast path)."""
     return "-c:v" in cmd and cmd[cmd.index("-c:v") + 1] == "copy"
