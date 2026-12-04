@@ -446,7 +446,7 @@ function askSweatAgreement(done) {
   const go = el("button", { className: "primary agree-btn", textContent: "Lock in", disabled: true });
   const back = el("button", { textContent: "Back to Fun mode" });
   const d = el("dialog", { className: "sweat-dialog quiz-dialog", "aria-labelledby": "sweatTitle" },
-    el("h3", { id: "sweatTitle", textContent: "💪 Sweat mode" }), body,
+    el("h3", { id: "sweatTitle", textContent: "💪 Sweat Mode Weekly Gate" }), body,
     el("div", { className: "sweat-actions" }, back, go));
   const close = (ok) => {
     if (!sweatDialog) return;
