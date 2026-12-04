@@ -409,16 +409,23 @@ document.addEventListener("keydown", (e) => {
   if (d) { d.open = false; d.querySelector("summary").focus(); }
 });
 
-// ---------- Sweat mode: agree once per device ----------
-// There are no user accounts, so the "I agree" is remembered in this browser (localStorage).
+// ---------- Sweat mode: a shield-safety quiz, then agree (per device, every 7 days) ----------
+// There are no user accounts, so the agreement is remembered in this browser (localStorage) for a week.
 // A new phone, another browser, a private window or cleared site data asks again.
+// The quiz's moves and hitbox videos come from ultimateframedata.com, fetched weekly by the server.
+// If the server has no moves yet (or can't reach that site), the old checkbox shows instead.
 const AGREE_KEY = "smashclips.sweatAgreed";
+const AGREE_DAYS = 7;
+const AGREE_TEXT = "By entering Sweat Mode I agree to use these stats for learning, improvement, and fun";
 let sweatAgreedHere = false;  // if this browser can't remember: asked once per visit
 let sweatDialog = null;
 
 function sweatAgreed() {
   if (sweatAgreedHere) return true;
-  try { return !!localStorage.getItem(AGREE_KEY); } catch { return false; }
+  try {
+    const at = Date.parse(localStorage.getItem(AGREE_KEY) || "");
+    return !isNaN(at) && Date.now() - at < AGREE_DAYS * 864e5;
+  } catch { return false; }
 }
 function agreeToSweat() {
   sweatAgreedHere = true;
@@ -431,16 +438,15 @@ function leaveSweat() {  // "Back to Fun mode": drop view=sweat from the address
   history.replaceState(null, "", `#/stats${q.toString() ? `?${q}` : ""}`);
 }
 
+const signed = (n) => (n > 0 ? `+${n}` : String(n));
+
 function askSweatAgreement(done) {
   if (sweatDialog) return;
-  const box = el("input", { type: "checkbox" });
-  const go = el("button", { className: "primary", textContent: "Continue", disabled: true });
+  const body = el("div", { className: "quiz-body" }, el("p", { className: "muted", textContent: "Loading this week's move…" }));
+  const go = el("button", { className: "primary agree-btn", textContent: "Lock in", disabled: true });
   const back = el("button", { textContent: "Back to Fun mode" });
-  box.onchange = () => { go.disabled = !box.checked; };
-  const d = el("dialog", { className: "sweat-dialog", "aria-labelledby": "sweatTitle" },
-    el("h3", { id: "sweatTitle", textContent: "💪 Sweat mode" }),
-    el("label", { className: "sweat-check" }, box, el("span", {
-      textContent: "Sweat mode stats are for learning and improvement. By checking this box you agree to use sweat mode responsibly." })),
+  const d = el("dialog", { className: "sweat-dialog quiz-dialog", "aria-labelledby": "sweatTitle" },
+    el("h3", { id: "sweatTitle", textContent: "💪 Sweat mode" }), body,
     el("div", { className: "sweat-actions" }, back, go));
   const close = (ok) => {
     if (!sweatDialog) return;
@@ -448,12 +454,80 @@ function askSweatAgreement(done) {
     d.close(); d.remove();
     if (ok != null) done(ok);
   };
-  go.onclick = () => close(true);
   back.onclick = () => close(false);
   d.addEventListener("cancel", (e) => { e.preventDefault(); close(false); });  // Esc = back to Fun mode
   sweatDialog = { close };
   document.body.append(d);
   d.showModal();
+
+  const agreeButton = () => {  // shown once the quiz is passed (or with no quiz)
+    go.textContent = AGREE_TEXT;
+    go.classList.add("wide");
+    go.disabled = false;
+    go.onclick = () => close(true);
+  };
+
+  // No quiz this week: the old checkbox.
+  const checkbox = () => {
+    const box = el("input", { type: "checkbox" });
+    body.replaceChildren(el("label", { className: "sweat-check" }, box, el("span", {
+      textContent: "Sweat mode stats are for learning and improvement. By checking this box you agree to use sweat mode responsibly." })));
+    go.textContent = "Continue";
+    go.disabled = true;
+    box.onchange = () => { go.disabled = !box.checked; };
+    go.onclick = () => close(true);
+  };
+
+  let q = null;
+  const ask = async (avoid = "") => {
+    try { q = await api(`/api/quiz?avoid=${encodeURIComponent(avoid)}`); } catch { q = null; }
+    if (!sweatDialog) return;
+    if (!q || !q.ready) return checkbox();
+    const media = q.kind === "video"
+      ? el("video", { src: q.media, autoplay: true, loop: true, muted: true, playsInline: true, "aria-label": `${q.character} ${q.move} hitboxes` })
+      : el("img", { src: q.media, alt: `${q.character} ${q.move} hitboxes` });
+    const input = el("input", { type: "text", inputMode: "numeric", autocomplete: "off", placeholder: "-8",
+      id: "quizGuess", "aria-describedby": "quizHelp" });
+    const msg = el("p", { className: "quiz-msg muted", id: "quizHelp",
+      textContent: `How many frames is this on shield? Minus means the attacker is punishable. Within ${q.tolerance} counts.` });
+    body.replaceChildren(
+      el("p", { className: "quiz-move" }, el("b", { textContent: q.character }), document.createTextNode(`: ${q.move}`)),
+      el("div", { className: "quiz-media" }, media),
+      el("label", { className: "quiz-row", htmlFor: "quizGuess" }, el("span", { textContent: "On shield:" }), input,
+        el("span", { className: "muted", textContent: "frames" })),
+      msg,
+      el("p", { className: "quiz-credit" }, document.createTextNode("Frame data and hitbox GIFs: "),
+        el("a", { href: q.source, target: "_blank", rel: "noopener", textContent: "ultimateframedata.com" })));
+    go.textContent = "Lock in";
+    go.disabled = false;
+    const lock = async () => {
+      const guess = parseInt(input.value.replace("−", "-").replace(/\s/g, ""), 10);
+      if (isNaN(guess)) { input.focus(); return; }
+      go.disabled = true;
+      let r;
+      try { r = await api(`/api/quiz/${encodeURIComponent(q.id)}`, { method: "POST", body: JSON.stringify({ guess }) }); }
+      catch { return ask(q.id); }  // rotated out mid-week: a new move
+      if (!sweatDialog) return;
+      input.disabled = true;
+      if (r.correct) {
+        msg.className = "quiz-msg ok";
+        msg.textContent = `${signed(r.answer)} on shield. You said ${signed(guess)}. Close enough. You may enter.`;
+        agreeButton();
+        go.focus();
+      } else {
+        msg.className = "quiz-msg error";
+        msg.textContent = `Nope: it's ${signed(r.answer)}, not ${signed(guess)}. Try another one.`;
+        go.textContent = "Next move";
+        go.disabled = false;
+        go.onclick = () => ask(q.id);
+        go.focus();
+      }
+    };
+    go.onclick = lock;
+    input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); lock(); } });
+    input.focus();
+  };
+  ask();
 }
 // Leaving Stats (e.g. the Back button) while it's open just closes it.
 window.addEventListener("hashchange", () => {
