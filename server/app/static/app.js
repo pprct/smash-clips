@@ -409,16 +409,114 @@ $("playRangeBtn").onclick = () => {
   main.play();
 };
 
-// Keyboard shortcuts (ignored while typing in a text box).
-document.addEventListener("keydown", (e) => {
-  if ($("sessionView").hidden || e.target.matches("input[type=text], input[type=password]")) return;
-  const k = e.key.toLowerCase();
-  if (k === "i") setIn();
-  else if (k === "o") setOut();
-  else if (k === ",") frameStep(-1);
-  else if (k === ".") frameStep(1);
-  else if (k === " " && !e.target.matches("button, video")) { e.preventDefault(); togglePlay(); }
-});
+// ---------- keyboard shortcuts ----------
+// YouTube-style J/K/L. Letters D, A, E, T, N, C (and Esc, Ctrl+Z) stay free for the analysis room.
+const SPEEDS = [0.25, 0.5, 1, 1.5, 2];
+const SHORTCUTS = [
+  ["Playback", [
+    ["Space / K", "Play / pause"],
+    ["J / L", "Back / forward 5 seconds"],
+    ["\u2190 / \u2192", "Back / forward 1 second"],
+    [", / .", "Back / forward 1 frame"],
+    ["< / >", "Slower / faster"],
+    ["M", "Mute"],
+  ]],
+  ["Games", [
+    ["\u2191 / \u2193", "Previous / next game"],
+    ["Home / End", "Start / end of the session"],
+  ]],
+  ["Clips", [
+    ["I / O", "Set In / Out"],
+    ["Shift+I / Shift+O", "Jump to In / Out"],
+    ["P", "Play In \u2192 Out"],
+  ]],
+  ["", [["?", "Show this list"]]],
+];
+
+function seekBy(sec) {
+  const end = totalTime() || Infinity;
+  main.currentTime = Math.min(end, Math.max(0, main.currentTime + sec));
+}
+function changeSpeed(dir) {
+  const now = main.playbackRate;
+  let i = SPEEDS.findIndex((s) => s >= now - 0.001);
+  if (i < 0) i = SPEEDS.length - 1;
+  else if (dir > 0 && SPEEDS[i] <= now + 0.001) i++;
+  else if (dir < 0) i--;
+  main.playbackRate = SPEEDS[Math.min(SPEEDS.length - 1, Math.max(0, i))];
+  flashKey(`Speed ${main.playbackRate}\u00d7`);
+}
+let flashTimer = null;
+function flashKey(text) {
+  let box = $("keyFlash");
+  if (!box) { box = el("div", { id: "keyFlash", className: "key-flash" }); frame.append(box); }
+  box.textContent = text;
+  box.classList.add("show");
+  clearTimeout(flashTimer);
+  flashTimer = setTimeout(() => box.classList.remove("show"), 900);
+}
+function showShortcuts() {
+  let d = $("shortcutsDialog");
+  if (!d) {
+    d = el("dialog", { id: "shortcutsDialog", className: "sweat-dialog keys-dialog", "aria-labelledby": "keysTitle" },
+      el("h3", { id: "keysTitle", textContent: "Keyboard shortcuts" }),
+      ...SHORTCUTS.map(([title, rows]) => el("div", { className: "keys-group" },
+        ...(title ? [el("div", { className: "keys-title muted small", textContent: title })] : []),
+        ...rows.map(([k, what]) => el("div", { className: "keys-row" },
+          el("span", {}, ...k.split(" / ").flatMap((part, n) => [...(n ? [" / "] : []), el("kbd", { textContent: part })])),
+          el("span", { textContent: what }))))),
+      el("div", { className: "sweat-actions" }, el("button", { textContent: "Close", onclick: () => d.close() })));
+    d.addEventListener("click", (e) => { if (e.target === d) d.close(); });  // click outside closes
+    document.body.append(d);
+  }
+  if (!d.open) d.showModal();
+}
+
+// Typing in a box (any text-like input, textarea, select, contenteditable) never triggers shortcuts.
+function isTyping(t) {
+  if (!t || !t.matches) return false;
+  if (t.isContentEditable || t.matches("textarea, select")) return true;
+  return t.matches("input") && !["checkbox", "radio", "button", "submit", "reset", "range", "color", "file"].includes(t.type);
+}
+
+// Capture phase: runs before the video's own controls, so a focused player doesn't act twice.
+window.addEventListener("keydown", (e) => {
+  if ($("sessionView").hidden || !session || isTyping(e.target)) return;
+  if (e.ctrlKey || e.metaKey || e.altKey) return;  // leave copy/paste and browser shortcuts alone
+  if (document.querySelector("dialog[open]")) return;
+  let k = e.key;
+  // Some layouts/tools report Shift+, Shift+. Shift+/ as the unshifted key.
+  if (e.shiftKey) k = { ",": "<", ".": ">", "/": "?" }[k] || k;
+  const lower = k.length === 1 ? k.toLowerCase() : k;
+  let handled = true;
+  switch (lower) {
+    case " ":
+      // A focused button already "clicks" on Space; don't also toggle play.
+      if (e.target.matches("button, a, summary, input")) return;
+      stopAt = null; togglePlay(); break;
+    case "k": stopAt = null; togglePlay(); break;
+    case "j": seekBy(-5); break;
+    case "l": seekBy(5); break;
+    case "ArrowLeft": seekBy(-1); break;
+    case "ArrowRight": seekBy(1); break;
+    case "ArrowUp": jumpGame(-1); break;
+    case "ArrowDown": jumpGame(1); break;
+    case "Home": main.currentTime = 0; break;
+    case "End": main.currentTime = Math.max(0, totalTime() - 0.05); break;
+    case ",": frameStep(-1); break;
+    case ".": frameStep(1); break;
+    case "<": changeSpeed(-1); break;
+    case ">": changeSpeed(1); break;
+    case "m": main.muted = !main.muted; flashKey(main.muted ? "Muted" : "Sound on"); break;
+    case "i": if (e.shiftKey) { if (inPoint != null) main.currentTime = inPoint; } else setIn(); break;
+    case "o": if (e.shiftKey) { if (outPoint != null) main.currentTime = outPoint; } else setOut(); break;
+    case "p": if (inPoint != null && outPoint != null) $("playRangeBtn").click(); break;
+    case "?": showShortcuts(); break;
+    default: handled = false;
+  }
+  if (handled) { e.preventDefault(); e.stopPropagation(); }  // no page scroll, no double action
+}, true);
+$("keysBtn").onclick = showShortcuts;
 
 // ---------- timeline under the video ----------
 // Shows the In→Out range, the playhead and markers. Click/drag to seek; drag the IN/OUT
