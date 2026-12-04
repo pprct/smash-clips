@@ -63,6 +63,9 @@ button.link { background: none; border: none; color: var(--muted); }
   color: var(--text); text-decoration: none;
 }
 .session-list li a:hover { border-color: var(--muted); }
+.session-players { margin-top: 6px; font-size: 15px; }
+.session-chars { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+.char-icon { width: 28px; height: 28px; }
 
 /* Player */
 .stage { position: relative; background: #000; border-radius: 10px; overflow: hidden; }

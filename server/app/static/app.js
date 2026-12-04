@@ -80,6 +80,21 @@ function showHome() {
 }
 
 // ---------- session list ----------
+// Who played (most games first; people marked "Other" as "+N others") and as whom (head icons).
+const charIcon = (c) => `/static/icons/${c.toLowerCase().replace(/é/g, "e").replace(/&/g, "and").replace(/[^a-z0-9]/g, "")}.png`;
+function sessionWho(s) {
+  const out = [];
+  const names = [...(s.players || [])];
+  if (s.others) names.push(`+${s.others} other${s.others > 1 ? "s" : ""}`);
+  if (names.length) out.push(el("div", { className: "session-players", textContent: names.join(", ") }));
+  if (s.characters?.length) {
+    out.push(el("div", { className: "session-chars" }, ...s.characters.map(([c, n]) => {
+      const label = `${c} · ${n} game${n > 1 ? "s" : ""}`;
+      return el("img", { className: "char-icon", src: charIcon(c), alt: c, title: label, width: 28, height: 28, loading: "lazy" });
+    })));
+  }
+  return out;
+}
 async function showList(refresh = false) {
   const sessions = await api(`/api/sessions${refresh ? "?refresh=1" : ""}`);
   const list = $("sessionList");
@@ -89,11 +104,9 @@ async function showList(refresh = false) {
       el("span", { className: "muted", textContent:
         ` ${new Date(s.recorded_at).toLocaleDateString()}` +
         (s.games ? ` · ${s.games} game${s.games > 1 ? "s" : ""}` : "") +
-        (s.players ? ` · ${s.players} player${s.players > 1 ? "s" : ""}` : "") +
-        (s.characters ? ` · ${s.characters} character${s.characters > 1 ? "s" : ""}` : "") +
         ` · ${fmt(s.duration, false)}` +
-        (s.webcam_count ? ` · ${s.webcam_count} webcam${s.webcam_count > 1 ? "s" : ""}` : "") +
-        (s.markers && s.markers.length ? ` · ${s.markers.length} markers` : "") }),
+        (s.webcam_count ? ` · ${s.webcam_count} webcam${s.webcam_count > 1 ? "s" : ""}` : "") }),
+      ...sessionWho(s),
     ))));
   $("emptyList").hidden = sessions.length > 0;
 }

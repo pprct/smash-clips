@@ -78,7 +78,8 @@ smash-clips/
 │       ├── auth.py           password → signed cookie
 │       ├── storage.py        Spaces/R2 access; describes the bucket layout
 │       ├── clipper.py        builds + runs the ffmpeg command
-│       └── static/           index.html, login.html, app.js, style.css (no build step)
+│       └── static/           index.html, login.html, app.js, style.css (no build step);
+│                             icons/ = character head icons (from SmashWiki's SSBU head icons)
 └── uploader/
     ├── Smash Clips Uploader.pyw   the upload window (double-click it)
     ├── upload.py             run on your PC after a session (the window uses this)

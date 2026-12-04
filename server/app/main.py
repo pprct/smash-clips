@@ -5,6 +5,7 @@ import re
 import secrets
 import threading
 import time
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from urllib.parse import quote
@@ -196,14 +197,22 @@ _summaries = {}  # session id -> {"at", "summary"}: its games/players/characters
 
 
 def _session_summary(s, force=False):
-    """How many games, players and different characters a session has (for the list)."""
+    """For the session list: how many games, and who played and as whom, most games first."""
     hit = _summaries.get(s["id"])
     if hit and not force and time.time() - hit["at"] < 30:
         return hit["summary"]
     data = _load_games(s["id"], s)
     games = data["games"]
-    summary = {"games": len(games), "players": len(data["players"]),
-               "characters": len({p["character"] for g in games for p in g["players"] if p.get("character")})}
+    players, chars = Counter(), Counter()
+    for g in games:
+        for name in {p["name"] for p in g["players"] if p.get("name")}:
+            players[name] += 1
+        for c in {p["character"] for p in g["players"] if p.get("character")}:
+            chars[c] += 1
+    for name in data["players"]:  # on the Players tab but in no game yet
+        players.setdefault(name, 0)
+    summary = {"games": len(games), "players": [[n, k] for n, k in players.most_common()],
+               "characters": [[c, k] for c, k in chars.most_common()]}
     _summaries[s["id"]] = {"at": time.time(), "summary": summary}
     return summary
 
@@ -213,6 +222,9 @@ def list_sessions(refresh: bool = False):
     sessions = _all_sessions(force=refresh)
     with ThreadPoolExecutor(8) as pool:
         summaries = list(pool.map(lambda s: _session_summary(s, refresh), sessions))
+    others = {n.lower() for n in _other_players()}  # shown as "+N others"
+    summaries = [{**x, "players": [n for n, _ in x["players"] if n.lower() not in others],
+                  "others": sum(n.lower() in others for n, _ in x["players"])} for x in summaries]
     return [
         {k: s.get(k) for k in ("id", "title", "recorded_at", "duration")}
         | {"markers": _clean_markers(s.get("markers"), s.get("duration"))}
