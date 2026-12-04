@@ -291,7 +291,17 @@ def read_versus(path, start, chars):
 
 
 BANNER_HEIGHT = 120  # the banner's letters are ~200 px tall (720p); results-screen names ~60
-TEAM_TEXT = re.compile(r"(red|blue|yellow|green)tea[mnw]")
+# "<colour> TEAM", allowing for a misread colour word ("BEUE TEAM", "ELU TEAM", "BLU TEAY").
+TEAM_TEXT = re.compile(r"([a-z]{2,7})tea[mnwy]")
+
+
+def team_colour(word):
+    """The team colour a (possibly misread) banner word is: "beue", "elu" -> "blue"; else None."""
+    close = difflib.get_close_matches(word[-6:], COLOURS, n=2, cutoff=0.5)
+    if len(close) == 2:  # two colours fit: only take the clearly better one
+        a, b = (difflib.SequenceMatcher(None, word[-6:], c).ratio() for c in close)
+        return close[0] if a > b else None
+    return close[0] if close else None
 
 
 def read_banner(path, end, chars):
@@ -305,8 +315,8 @@ def read_banner(path, end, chars):
             if t["y1"] - t["y0"] < BANNER_HEIGHT:
                 continue
             k = key(t["text"])
-            if m := TEAM_TEXT.search(k):
-                hits.append(("team", m.group(1)))
+            if (m := TEAM_TEXT.search(k)) and (colour := team_colour(m.group(1))):
+                hits.append(("team", colour))
             elif c := chars.snap(t["text"]):
                 hits.append(("character", c))
         if len(hits) >= 2 and len(hits) == before:
