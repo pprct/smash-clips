@@ -104,6 +104,9 @@ smash-clips/
   ```bash
   python upload.py --game "path\to\recording.mkv" --replace-original <session id>
   ```
+  Add `--keep-tracks game` to keep game audio only, even where the site used mic or Discord
+  too. `python dev/audio_tracks_report.py` (add `--game-only` for that) lists which
+  sessions still need it and prints the command for each.
 - **Format**: MKV or Hybrid MP4 both work. MKV is the safest choice (it survives crashes and
   seeks well). The uploader automatically and losslessly fixes any MP4 that ended up
   *fragmented* (e.g. a crashed Hybrid MP4), because the server can't jump around in those.

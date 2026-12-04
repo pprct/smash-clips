@@ -161,6 +161,12 @@ def replace_original(args):
         sys.exit(f"{args.game.name} is {local['duration'] / 60:.1f} min but that session is "
                  f"{float(session.get('duration') or 0) / 60:.1f} min: is it the right recording?")
     tracks = session.get("audio_tracks") or {}
+    if args.keep_tracks:  # e.g. "game": keep fewer tracks than the site uses now
+        wanted = [t.strip() for t in args.keep_tracks.split(",") if t.strip()]
+        unknown = [t for t in wanted if t not in tracks]
+        if unknown:
+            sys.exit(f"--keep-tracks: this session has no {', '.join(unknown)} track (it has: {', '.join(tracks) or 'none'}).")
+        tracks = {name: i for name, i in tracks.items() if name in wanted}
     kept = sorted(tracks.values())
     stored = len((session.get("game") or {}).get("acodecs") or []) or local["audio_streams"]
     if local["audio_streams"] <= len(kept) or stored <= len(kept):  # (already done: stored has only those)
@@ -451,6 +457,9 @@ def main():
     p.add_argument("--replace-original", metavar="SESSION_ID",
                    help="Don't upload a new session: re-upload this session's original from --game with only "
                         "the audio tracks the site uses (for sessions uploaded before that was the default)")
+    p.add_argument("--keep-tracks", metavar="NAMES",
+                   help="With --replace-original: keep only these of the session's tracks (e.g. game); "
+                        "the others are no longer offered on the site either")
     p.add_argument("--dry-run", action="store_true", help="Make previews and show what would be uploaded, but upload nothing")
     p.add_argument("--keep-previews", type=Path, help="Also save the previews to this folder")
     p.add_argument("--temp-dir", type=Path,
