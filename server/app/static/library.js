@@ -40,11 +40,16 @@ function readParams(defaults) {
   for (const k of Object.keys(defaults)) if (q.has(k)) f[k] = q.get(k);
   return f;
 }
-function writeParams(page, f, defaults) {
+// push: a new step in the browser's history, so Back (the browser's or Stats' own) returns to
+// the filters before it. Otherwise the current step is just updated (e.g. typing in Find).
+function writeParams(page, f, defaults, push = false) {
   const q = new URLSearchParams();
   for (const [k, v] of Object.entries(f)) if (v && v !== defaults[k]) q.set(k, v);
   const hash = `#/${page}${q.toString() ? `?${q}` : ""}`;
-  if (location.hash !== hash) history.replaceState(null, "", hash);  // no hashchange: we re-render ourselves
+  if (location.hash === hash) return;
+  // no hashchange either way: we re-render ourselves
+  if (push) history.pushState({ statsDepth: (history.state?.statsDepth || 0) + 1 }, "", hash);
+  else history.replaceState(history.state, "", hash);
 }
 
 // Every player name in the library (most games first). Names match ignoring case.
@@ -119,8 +124,10 @@ function refreshButton(rerender) {
 // view: "fun" (totals, everyone) or "sweat" (win rates). mode "" = that view's default.
 // Sweat controls: show = rate|wins, sort = rate|wins|games, min = fewest games a row needs.
 // Fun control: count = games|kos.
-const STATS_DEFAULTS = { view: "fun", p: "", mc: "", vs: "", vc: "", mode: "", range: "all", from: "", to: "",
-  show: "rate", sort: "rate", min: "0", count: "games" };
+// p / mc / vs / vc are checkbox lists: "a,b" keeps only those, and xp / xmc / xvs / xvc ("a,b")
+// leave those out. Neither set = everyone / every character.
+const STATS_DEFAULTS = { view: "fun", p: "", xp: "", mc: "", xmc: "", vs: "", xvs: "", vc: "", xvc: "", mode: "",
+  range: "all", from: "", to: "", show: "rate", sort: "rate", min: "0", count: "games" };
 const MODES = [["1v1", "1v1"], ["ffa", "FFA"], ["teams", "Teams"], ["all", "All modes"]];
 const VIEW_KEY = "smashclips.statsView";
 let statsShowAllGames = false;
@@ -133,7 +140,19 @@ function readStatsParams() {
   return f;
 }
 // The filters actually applied (each view has its own default mode).
-const effective = (f) => ({ ...f, mode: f.mode || (f.view === "sweat" ? "1v1" : "all"), min: parseInt(f.min, 10) || 0 });
+const effective = (f) => withPicks({ ...f, mode: f.mode || (f.view === "sweat" ? "1v1" : "all"), min: parseInt(f.min, 10) || 0 });
+
+// ---------- checkbox filters ----------
+const splitList = (s) => String(s || "").split(",").map((x) => x.trim()).filter(Boolean);
+// One checkbox filter. has(v): is v ticked. single: the one name when it's "only" one thing.
+function pickOf(f, key) {
+  const only = splitList(f[key]), except = splitList(f[`x${key}`]);
+  const on = new Set(only.map(norm)), off = new Set(except.map(norm));
+  return { key, only, except, all: !only.length && !except.length,
+    has: (v) => (on.size ? on.has(norm(v)) : !off.has(norm(v))), single: only.length === 1 ? only[0] : "" };
+}
+const withPicks = (f) => ({ ...f, P: pickOf(f, "p"), MC: pickOf(f, "mc"), VS: pickOf(f, "vs"), VC: pickOf(f, "vc") });
+const onlyThis = (key, v) => ({ [key]: v, [`x${key}`]: "" });  // tapping a bar: just that one
 
 // One game seen from one player's side, or null if they weren't in it.
 function perspective(g, name) {
@@ -148,15 +167,18 @@ function perspective(g, name) {
   return { g, me, opps, result, kosFor: kos ? me.kos : null, kosAgainst: kos ? opps.reduce((s, p) => s + p.kos, 0) : null };
 }
 
-function statsMatches(x, f, bounds) {
-  if (f.mode !== "all" && x.g.mode !== f.mode) return false;
+// Against: ticking only some players keeps games with any of them; unticking someone drops
+// every game they were an opponent in. Their character works the same way, on the opponents
+// "Against" keeps (or all of them). skip: filters to ignore (for counting another filter's options).
+const againstOk = (pick, values) => pick.all || (pick.only.length ? values.some((v) => pick.has(v)) : values.every((v) => pick.has(v)));
+const targets = (x, f) => (f.VS.only.length ? x.opps.filter((p) => f.VS.has(p.name)) : x.opps);
+function statsMatches(x, f, bounds, skip = "") {
+  if (!f.P) f = withPicks(f);
+  if (!skip.includes("mode") && f.mode !== "all" && x.g.mode !== f.mode) return false;
   if (!inDates(x.g.played_at, bounds)) return false;
-  if (f.mc && norm(x.me.character) !== norm(f.mc)) return false;
-  if (f.vs) {
-    const opp = x.opps.find((p) => norm(p.name) === norm(f.vs));
-    if (!opp) return false;
-    if (f.vc && norm(opp.character) !== norm(f.vc)) return false;
-  } else if (f.vc && !x.opps.some((p) => norm(p.character) === norm(f.vc))) return false;
+  if (!skip.includes("mc") && !f.MC.all && !f.MC.has(x.me.character || "")) return false;
+  if (!skip.includes("vs") && !againstOk(f.VS, x.opps.map((p) => p.name || ""))) return false;
+  if (!skip.includes("vc") && !againstOk(f.VC, targets(x, f).map((p) => p.character || ""))) return false;
   return true;
 }
 
@@ -183,6 +205,8 @@ async function showStats() {
   renderStats();
 }
 
+let statsGroup = null;  // changes inside one open checkbox list make one Back step
+
 function renderStats() {
   const pane = $("statsPane");
   const f = readStatsParams();
@@ -194,40 +218,55 @@ function renderStats() {
     });
     f.view = "fun";
   }
-  const change = (patch) => {
+  // group: the checkbox list a change came from. The first change in it is a new Back step,
+  // the rest update that step, until the list is closed.
+  const change = (patch, group = null) => {
     if ("view" in patch && patch.view !== f.view) {
       patch = { ...patch, mode: "" };  // each view starts on its own default mode
       try { localStorage.setItem(VIEW_KEY, patch.view); } catch { /* not remembered */ }
     }
     Object.assign(f, patch);
     if ("p" in patch) statsShowAllGames = false;
-    if (norm(f.vs) && norm(f.vs) === norm(f.p)) f.vs = "";
+    const push = !group || group !== statsGroup;
+    statsGroup = group;
     const write = { ...f };
     if (write.view === "fun") delete write.view;  // the default; omitted unless sweat
-    writeParams("stats", { view: f.view === "sweat" ? "sweat" : "", ...write }, { ...STATS_DEFAULTS, view: "" });
+    writeParams("stats", { view: f.view === "sweat" ? "sweat" : "", ...write }, { ...STATS_DEFAULTS, view: "" }, push);
     renderStats();
   };
   const q = effective(f);
   const fun = f.view !== "sweat";
-  const players = knownPlayers();
-  const chars = knownCharacters();
   const bounds = dateBounds(q);
+  const facets = fun ? funFacets(q, bounds) : sweatFacets(q, bounds);
 
   const modeChips = el("div", { className: "chips lib-modes" },
-    ...MODES.map(([key, label]) => el("button", { className: `chip${q.mode === key ? " on" : ""}`, textContent: label,
-      onclick: () => change({ mode: key }) })));
+    ...MODES.map(([key, label]) => {
+      const n = facets.modes[key] || 0;
+      return el("button", { className: `chip${q.mode === key ? " on" : ""}`, disabled: !n && q.mode !== key,
+        title: `${plural(n, "game")} with the other filters`, onclick: () => change({ mode: key }) },
+        label, el("span", { className: "chip-n", textContent: String(n) }));
+    }));
   const filters = el("div", { className: "lib-filters card" },
     el("div", { className: "lib-selects" },
-      select("Player", f.p, players, (v) => change({ p: v }), "Everyone"),
-      select(fun ? "Character" : "Playing as", f.mc, chars, (v) => change({ mc: v }), "Any character"),
+      multiPick("Player", q.P, facets.players, change, "Everyone"),
+      multiPick(fun ? "Character" : "Playing as", q.MC, facets.chars, change, "Any character"),
       ...(fun ? [] : [
-        select("Against", f.vs, players.filter((n) => norm(n) !== norm(f.p)), (v) => change({ vs: v }), "Anyone"),
-        select(f.vs ? `${f.vs} playing` : "Their character", f.vc, chars, (v) => change({ vc: v }), "Any character")])),
+        multiPick("Against", q.VS, facets.vs, change, "Anyone"),
+        multiPick(q.VS.single ? `${q.VS.single} playing` : "Their character", q.VC, facets.vc, change, "Any character")])),
     modeChips,
     rangeControls(f, change));
 
-  const head = el("div", { className: "row-between" }, el("h2", { textContent: f.p ? `${f.p}'s stats` : "Stats" }),
-    refreshButton(renderStats));
+  const filtered = ["p", "xp", "mc", "xmc", "vs", "xvs", "vc", "xvc", "mode", "from", "to"].some((k) => f[k]) || f.range !== "all";
+  const head = el("div", { className: "row-between" },
+    el("span", { className: "stats-title" },
+      ...(history.state?.statsDepth > 0 ? [el("button", { className: "back-btn", textContent: "← Back",
+        title: "Undo the last filter change", onclick: () => history.back() })] : []),
+      el("h2", { textContent: q.P.single ? `${q.P.single}'s stats` : "Stats" })),
+    el("span", { className: "stats-actions" },
+      ...(filtered ? [el("button", { textContent: "Reset", title: "Clear every filter",
+        onclick: () => change(Object.fromEntries(["p", "xp", "mc", "xmc", "vs", "xvs", "vc", "xvc", "mode", "from", "to"]
+          .map((k) => [k, ""]).concat([["range", "all"]]))) })] : []),
+      refreshButton(renderStats)));
   const foot = el("div", { className: "mode-foot" },
     el("div", { className: "seg", role: "group", "aria-label": "Stats view" },
       el("button", { className: fun ? "on" : "", textContent: "🎉 Fun mode", "aria-pressed": String(fun), onclick: () => change({ view: "fun" }) }),
@@ -240,9 +279,123 @@ function renderStats() {
     return;
   }
   const body = fun ? funStats(q, bounds, change)
-    : [sweatControls(q, change), ...(f.p ? playerStats(q, bounds, change) : leaderboard(q, bounds, change, players))];
+    : [sweatControls(q, change), ...(q.P.single ? playerStats(q, bounds, change) : leaderboard(q, bounds, change, knownPlayers()))];
   pane.replaceChildren(head, filters, ...body, foot);
+  if (pickFocus) {  // keep the keyboard where it was in an open checkbox list
+    const box = pane.querySelector(`[data-pick="${CSS.escape(pickFocus)}"]`);
+    if (box) box.focus();
+  }
 }
+
+// ---------- what each filter can still offer ----------
+// Each filter lists only what still has games once every *other* filter is applied, with
+// how many games. (Ticked things always stay listed so they can be unticked.)
+const gameKey = (g) => `${g.session_id}/${g.id}`;
+function counter() {
+  const m = new Map();
+  return {
+    add(v, g) { if (!v) return; const k = norm(v); if (!m.has(k)) m.set(k, { v, games: new Set() }); m.get(k).games.add(gameKey(g)); },
+    list() { return [...m.values()].map((e) => ({ v: e.v, n: e.games.size })).sort((a, b) => b.n - a.n || a.v.localeCompare(b.v)); },
+  };
+}
+function modeCounts(pairs) {  // [mode, game] -> {1v1: n, ..., all: n}
+  const sets = { all: new Set() };
+  for (const [m, g] of pairs) { (sets[m] ||= new Set()).add(gameKey(g)); sets.all.add(gameKey(g)); }
+  return Object.fromEntries(Object.entries(sets).map(([k, v]) => [k, v.size]));
+}
+
+// Sweat: every game from every player's side.
+function sweatFacets(q, bounds) {
+  const xs = [];
+  for (const name of knownPlayers()) for (const g of library.games) {
+    const x = perspective(g, name);
+    if (x && inDates(g.played_at, bounds)) xs.push(x);
+  }
+  const players = counter(), chars = counter(), vs = counter(), vc = counter();
+  const modes = [];
+  for (const x of xs) {
+    if (statsMatches(x, q, bounds)) players.add(x.me.name, x.g);
+    if (!q.P.has(x.me.name)) continue;
+    if (statsMatches(x, q, bounds, "mc")) chars.add(x.me.character, x.g);
+    if (statsMatches(x, q, bounds, "vs vc")) for (const o of x.opps) if (q.VC.all || q.VC.has(o.character || "")) vs.add(o.name, x.g);
+    if (statsMatches(x, q, bounds, "vc")) for (const o of targets(x, q)) vc.add(o.character, x.g);
+    if (statsMatches(x, q, bounds, "mode")) modes.push([x.g.mode, x.g]);
+  }
+  return { players: players.list(), chars: chars.list(), vs: vs.list(), vc: vc.list(), modes: modeCounts(modes) };
+}
+
+// Fun: every (game, player) in the date range.
+function funFacets(q, bounds) {
+  const players = counter(), chars = counter();
+  const modes = [];
+  for (const g of library.games) {
+    if (!inDates(g.played_at, bounds)) continue;
+    const modeOk = q.mode === "all" || g.mode === q.mode;
+    for (const p of g.players || []) {
+      if (!p.name && !p.character) continue;
+      const pOk = q.P.all || q.P.has(p.name || ""), cOk = q.MC.all || q.MC.has(p.character || "");
+      if (modeOk && cOk) players.add(p.name, g);
+      if (modeOk && pOk) chars.add(p.character, g);
+      if (pOk && cOk) modes.push([g.mode, g]);
+    }
+  }
+  return { players: players.list(), chars: chars.list(), modes: modeCounts(modes) };
+}
+
+// ---------- a checkbox list ----------
+// Starts with everything ticked. Untick to leave things out (stored as x<key>), or "only" to
+// keep just one (stored as <key>; ticking more adds to it).
+let openPick = null;   // which list is open (kept open while its boxes re-render the page)
+let pickFocus = null;  // the box that had the keyboard
+function multiPick(label, pick, options, change, anyText) {
+  const rows = [...options];
+  const listed = new Set(rows.map((o) => norm(o.v)));
+  for (const v of [...pick.only, ...pick.except]) if (!listed.has(norm(v))) rows.push({ v, n: 0 });
+  const set = (only, except) => change({ [pick.key]: only.join(","), [`x${pick.key}`]: except.join(",") }, pick.key);
+  const without = (list, v) => list.filter((x) => norm(x) !== norm(v));
+  const toggle = (v, on) => {
+    if (pick.only.length) set(on ? [...pick.only, v] : without(pick.only, v), []);
+    else set([], on ? without(pick.except, v) : [...pick.except, v]);
+  };
+  const summary = pick.all ? anyText : pick.only.length ? pick.only.join(", ") : `All but ${pick.except.join(", ")}`;
+  const menu = el("div", { className: "mp-menu" },
+    el("div", { className: "mp-top" },
+      el("button", { className: "link small", textContent: "Select all", disabled: pick.all, onclick: () => set([], []) }),
+      el("span", { className: "muted small", textContent: rows.length ? "Games with the other filters" : "" })),
+    ...(rows.length ? [] : [el("p", { className: "muted small", textContent: "Nothing left with the other filters." })]),
+    ...rows.map((o) => {
+      const id = `${pick.key}|${norm(o.v)}`;
+      const box = el("input", { type: "checkbox", checked: pick.has(o.v) });
+      box.dataset.pick = id;
+      box.onchange = () => { pickFocus = id; toggle(o.v, box.checked); };
+      return el("div", { className: `mp-row${o.n ? "" : " empty"}` },
+        el("label", {}, box, el("span", { className: "mp-name", textContent: o.v }),
+          el("span", { className: "muted small mp-n", textContent: String(o.n) })),
+        el("button", { className: "link small mp-only", textContent: "only", title: `Only ${o.v}`,
+          onclick: () => { pickFocus = null; set([o.v], []); } }));
+    }));
+  const d = el("details", { className: "mp" },
+    el("summary", { className: "lib-field" },
+      el("span", { textContent: label }),
+      el("span", { className: `mp-value${pick.all ? "" : " set"}`, textContent: summary })),
+    menu);
+  d.open = openPick === pick.key;
+  d.addEventListener("toggle", () => {
+    if (d.open) { openPick = pick.key; document.querySelectorAll("details.mp[open]").forEach((o) => o !== d && (o.open = false)); }
+    else if (openPick === pick.key && d.isConnected) { openPick = null; pickFocus = null; statsGroup = null; }
+  });
+  return d;
+}
+// A click outside an open list (or Esc) closes it.
+document.addEventListener("click", (e) => {
+  if (!e.target.isConnected) return;  // the list re-drew under the click
+  document.querySelectorAll("details.mp[open]").forEach((d) => { if (!d.contains(e.target)) d.open = false; });
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  const d = document.querySelector("details.mp[open]");
+  if (d) { d.open = false; d.querySelector("summary").focus(); }
+});
 
 // ---------- Sweat mode: agree once per device ----------
 // There are no user accounts, so the "I agree" is remembered in this browser (localStorage).
@@ -314,7 +467,7 @@ function sweatControls(q, change) {
 
 // No player picked: everyone, ranked.
 function leaderboard(f, bounds, change, players) {
-  const rows = players.map((name) => {
+  const rows = players.filter((name) => f.P.has(name)).map((name) => {
     const xs = perspectives(name, f, bounds);
     const chars = new Map();
     xs.forEach((x) => x.me.character && chars.set(x.me.character, (chars.get(x.me.character) || 0) + 1));
@@ -325,7 +478,7 @@ function leaderboard(f, bounds, change, players) {
   return [el("section", { className: "card lib-section" },
     el("h3", { textContent: "Players" }),
     el("p", { className: "muted small", textContent: "Pick one to see their characters, matchups and trend." }),
-    winRateBars(rows.map((r) => ({ label: r.name, sub: r.main ? `mostly ${r.main}` : "", t: r.t, onclick: () => change({ p: r.name }) })), f, "things"))];
+    winRateBars(rows.map((r) => ({ label: r.name, sub: r.main ? `mostly ${r.main}` : "", t: r.t, onclick: () => change(onlyThis("p", r.name)) })), f, "things"))];
 }
 
 function noGames() {
@@ -333,7 +486,7 @@ function noGames() {
 }
 
 function playerStats(f, bounds, change) {
-  const xs = perspectives(f.p, f, bounds);
+  const xs = perspectives(f.P.single, f, bounds);
   if (!xs.length) return [noGames()];
   const t = tally(xs);
   const out = [];
@@ -356,10 +509,10 @@ function playerStats(f, bounds, change) {
 
   // Breakdowns: whichever filters aren't pinned down yet
   const groups = [];
-  if (!f.mc) groups.push(["Playing as", "Which of your characters does best here", (x) => [x.me.character || "No character set"], "mc"]);
-  if (!f.vs) groups.push(["Against each player", "", (x) => x.opps.map((p) => p.name).filter(Boolean), "vs"]);
-  if (!f.vc) groups.push([f.vs ? `Against ${f.vs}'s characters` : "Against each character", "",
-    (x) => (f.vs ? x.opps.filter((p) => norm(p.name) === norm(f.vs)) : x.opps).map((p) => p.character).filter(Boolean), "vc"]);
+  if (!f.MC.single) groups.push(["Playing as", "Which of your characters does best here", (x) => [x.me.character || "No character set"], "mc"]);
+  if (!f.VS.single) groups.push(["Against each player", "", (x) => x.opps.map((p) => p.name).filter((n) => n && f.VS.has(n)), "vs"]);
+  if (!f.VC.single) groups.push([f.VS.single ? `Against ${f.VS.single}'s characters` : "Against each character", "",
+    (x) => targets(x, f).map((p) => p.character).filter((c) => c && f.VC.has(c)), "vc"]);
   for (const [title, note, keys, param] of groups) {
     const buckets = new Map();
     for (const x of xs) for (const k of new Set(keys(x))) {
@@ -368,7 +521,7 @@ function playerStats(f, bounds, change) {
     }
     if (buckets.size === 0 || (buckets.size === 1 && param !== "mc")) continue;
     const rows = [...buckets].map(([k, list]) => ({ label: k, t: tally(list),
-      onclick: k === "No character set" ? null : () => change({ [param]: k }) }));
+      onclick: k === "No character set" ? null : () => change(onlyThis(param, k)) }));
     markBest(rows.filter((r) => r.t.games >= f.min), param === "mc");
     out.push(el("section", { className: "card lib-section" },
       el("h3", { textContent: title }),
@@ -589,8 +742,8 @@ function funEntries(q, bounds) {
     if (!inDates(g.played_at, bounds)) continue;
     for (const p of g.players || []) {
       if (!p.name && !p.character) continue;
-      if (q.p && norm(p.name) !== norm(q.p)) continue;
-      if (q.mc && norm(p.character) !== norm(q.mc)) continue;
+      if (!q.P.all && !q.P.has(p.name || "")) continue;
+      if (!q.MC.all && !q.MC.has(p.character || "")) continue;
       const x = p.name ? perspective(g, p.name) : null;
       out.push({ g, p, x, won: x?.result === "W", decided: !!x?.result, kos: Number.isInteger(p.kos) ? p.kos : null });
     }
@@ -644,8 +797,8 @@ function funPlayers(q, entries, change, countSeg) {
     return grp;
   };
   for (const e of entries) {
-    if (q.p) {  // e is the picked player's game: count it once per other player in it
-      for (const o of e.g.players || []) if (o.name && norm(o.name) !== norm(q.p)) add(o.name, e);
+    if (q.P.single) {  // e is the picked player's game: count it once per other player in it
+      for (const o of e.g.players || []) if (o.name && norm(o.name) !== norm(q.P.single)) add(o.name, e);
     } else if (e.p.name) {
       const g = add(e.p.name, e);
       if (e.p.character) g.chars.set(e.p.character, (g.chars.get(e.p.character) || 0) + 1);
@@ -657,10 +810,10 @@ function funPlayers(q, entries, change, countSeg) {
     const games = [...g.games.values()];
     const byMode = Object.fromEntries(MODE_PARTS.map(([m]) => [m, games.filter((x) => x.mode === m).length]));
     return { label: g.name, sub: top ? `mostly ${top[0]}` : "", games: games.length, byMode,
-      kos: countOf(g.list, "kos"), onclick: q.p ? null : () => change({ p: g.name }) };
+      kos: countOf(g.list, "kos"), onclick: q.P.single ? null : () => change(onlyThis("p", g.name)) };
   }).sort((a, b) => b[what] - a[what] || b.games - a.games || a.label.localeCompare(b.label));
   const section = el("section", { className: "card lib-section" },
-    el("div", { className: "row-between wrap" }, el("h3", { textContent: q.p ? `Who ${q.p} played with` : "Players" }), countSeg()));
+    el("div", { className: "row-between wrap" }, el("h3", { textContent: q.P.single ? `Who ${q.P.single} played with` : "Players" }), countSeg()));
   if (what === "kos" && !rows.some((r) => r.kos)) {
     section.append(el("p", { className: "muted small", textContent: "KOs aren't tracked yet." }));
     return section;
@@ -674,7 +827,7 @@ function funPlayers(q, entries, change, countSeg) {
         value: String(r.games), unit: " games" };
     }
     return { segs: [[r.kos, "var(--viz)", ""]], value: String(r.kos), unit: " KOs" };
-  }, max, q.p ? "" : "Tap a player to see only their games."));
+  }, max, q.P.single ? "" : "Tap a player to see only their games."));
   return section;
 }
 
@@ -697,7 +850,7 @@ function funCharacters(q, entries, change, countSeg) {
     const parts = [...byPlayer].map(([name, l]) => ({ name, n: countOf(l, what) })).filter((x) => x.n)
       .sort((a, b) => (a.name === "Others") - (b.name === "Others") || b.n - a.n);
     return { label: char, total: countOf(list, what), parts,
-      sub: q.p ? "" : parts.filter((x) => x.name !== "Others").map((x) => x.name).join(", "), onclick: () => change({ mc: char }) };
+      sub: q.P.single ? "" : parts.filter((x) => x.name !== "Others").map((x) => x.name).join(", "), onclick: () => change(onlyThis("mc", char)) };
   }).filter((r) => r.total).sort((a, b) => b.total - a.total || a.label.localeCompare(b.label));
 
   const section = el("section", { className: "card lib-section" },
@@ -779,12 +932,12 @@ function funActivity(games, bounds) {
 function gamesSection(xs, f) {
   const section = el("section", { className: "card lib-section" });
   const clipCount = xs.reduce((s, x) => s + x.g.clip_ids.length, 0);
-  const findLink = `#/find?${new URLSearchParams(Object.entries({ p: f.p, c: f.mc, vs: f.vs, vc: f.vc, range: f.range === "all" ? "" : f.range,
+  const findLink = `#/find?${new URLSearchParams(Object.entries({ p: f.P.single, c: f.MC.single, vs: f.VS.single, vc: f.VC.single, range: f.range === "all" ? "" : f.range,
     from: f.range === "custom" ? f.from : "", to: f.range === "custom" ? f.to : "", show: "clips" }).filter(([, v]) => v))}`;
   section.append(el("div", { className: "row-between" }, el("h3", { textContent: `Games (${xs.length})` }),
     ...(clipCount ? [el("a", { href: findLink, className: "small", textContent: `${clipCount} clip${clipCount > 1 ? "s" : ""} from these games →` })] : [])));
   const shown = statsShowAllGames ? xs : xs.slice(0, 10);
-  section.append(el("ul", { className: "lib-games" }, ...shown.map((x) => libGameRow(x.g, x.result, f.p))));
+  section.append(el("ul", { className: "lib-games" }, ...shown.map((x) => libGameRow(x.g, x.result, f.P.single))));
   if (xs.length > shown.length) {
     section.append(el("button", { className: "link small", textContent: `Show all ${xs.length}`,
       onclick: () => { statsShowAllGames = true; renderStats(); } }));
