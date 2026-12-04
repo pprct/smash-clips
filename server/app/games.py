@@ -119,15 +119,20 @@ def clean(game, duration, number):
     if start is not None and end is not None and end <= start:
         raise ValueError(f"{label}: the end must be after the start.")
 
+    if not isinstance(game.get("players") or [], list):
+        raise ValueError(f"{label}: players must be a list.")
     players = []
     for p in (game.get("players") or [])[:MAX_PLAYERS + 1]:
+        if not isinstance(p, dict):
+            raise ValueError(f"{label}: each player must be an object.")
         name = str(p.get("name") or "").strip()[:40]
         char = character(p.get("character"))
         # What the uploader read on screen for this player (kept so the Games tab can ask
         # "Who's this?" while the name is empty, and so the roster learns that spelling).
         read = str(p.get("read") or "").strip()[:40]
         if name or char or read:  # rows left completely empty are dropped
-            players.append({"name": name, "character": char, "team": p.get("team")})
+            team = p.get("team")
+            players.append({"name": name, "character": char, "team": team if team in TEAMS else None})
             if read:
                 players[-1]["read"] = read
             if p.get("kos") not in (None, ""):  # KOs scored, kept for the Stats tab
@@ -158,6 +163,8 @@ def clean(game, duration, number):
             p.pop("team", None)
 
     winner = game.get("winner") or None
+    if winner and not isinstance(winner, dict):
+        winner = None
     if winner:
         if mode == "teams" and winner.get("team") in {p["team"] for p in players}:
             winner = {"team": winner["team"]}
