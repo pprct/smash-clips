@@ -69,7 +69,8 @@ CHARACTER_ALIASES = {
     "alph": "Olimar", "alex": "Steve", "zombie": "Steve", "enderman": "Steve",
     "larry": "Bowser Jr.", "wendy": "Bowser Jr.", "iggy": "Bowser Jr.", "morton": "Bowser Jr.",
     "lemmy": "Bowser Jr.", "ludwig": "Bowser Jr.",
-    "pyra": "Pyra / Mythra", "mythra": "Pyra / Mythra", "rosalina": "Rosalina & Luma",
+    "pyra": "Pyra / Mythra", "mythra": "Pyra / Mythra", "mythrapyra": "Pyra / Mythra",
+    "rosalina": "Rosalina & Luma",
     "pokemontrainer": "Pokémon Trainer", "banjo": "Banjo & Kazooie",
 }
 
@@ -184,7 +185,11 @@ def find_characters(toks, chars):
                 continue
             if 0 < b["cy"] - a["cy"] < 2.2 * (a["y1"] - a["y0"]) and abs(b["cx"] - a["cx"]) < 0.08 * W:
                 c = chars.snap(a["text"] + b["text"])
-                if c and chars.snap(a["text"]) != c:
+                # "MYTHRA/" over "PYRA": two lines that each name the same fighter are one name.
+                both = chars.snap(a["text"])
+                if not c and both and chars.snap(b["text"]) == both:
+                    c = both
+                if c and (chars.snap(a["text"]) != c or chars.snap(b["text"]) == c):
                     found.append((c, (a["cx"] + b["cx"]) / 2, {i, j}))
                     used |= {i, j}
                     break
@@ -427,7 +432,15 @@ def interpret(reading, roster):
     side = {}
     if mode == "teams":  # the site's two sides are "red" and "blue"
         pair = sorted(counts, key=colours.index)
-        side = {c: c for c in pair} if set(pair) == {"red", "blue"} else {pair[0]: "red", pair[1]: "blue"}
+        # A red or blue team keeps its colour; the other team (yellow, green) takes the free side.
+        keep = [c for c in pair if c in ("red", "blue")]
+        if len(keep) == 2:
+            side = {c: c for c in pair}
+        elif keep:
+            other = next(c for c in pair if c not in keep)
+            side = {keep[0]: keep[0], other: "blue" if keep[0] == "red" else "red"}
+        else:
+            side = {pair[0]: "red", pair[1]: "blue"}
         for p, c in zip(players, colours):
             p["team"] = side[c]
 
