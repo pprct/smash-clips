@@ -142,6 +142,33 @@ def keep_tracks_only(src, dst, track_indexes):
                f"Leaving out the audio tracks the site doesn't use (lossless copy of {src.name})")
 
 
+def bitrate_args(encoder, kbps):
+    """Video encoder settings for a fixed bitrate (kbps), like OBS's CBR."""
+    rate = ["-b:v", f"{kbps}k", "-maxrate", f"{kbps}k", "-bufsize", f"{2 * kbps}k"]
+    if encoder == "libx264":
+        return ["-c:v", "libx264", "-preset", "veryfast", *rate]
+    if encoder == "h264_nvenc":
+        return ["-c:v", "h264_nvenc", "-preset", "p5", "-rc", "cbr", *rate]
+    if encoder == "h264_qsv":
+        return ["-c:v", "h264_qsv", *rate]
+    if encoder == "h264_amf":
+        return ["-c:v", "h264_amf", "-rc", "cbr", *rate]
+    sys.exit(f"Unknown encoder {encoder}")
+
+
+def recode(src, dst, track_indexes, info, args):
+    """Re-encode the video at --recode kbps (H.264, 8-bit, a keyframe every 2 s) into an MP4
+    with only these audio tracks; AAC audio is copied as is."""
+    maps = ["-map", "0:v:0"] + [a for i in track_indexes for a in ("-map", f"0:a:{i}")]
+    aac = all(info["acodecs"][i] == "aac" for i in track_indexes)
+    keyframes = str(max(1, round((info["fps"] or 60) * 2)))
+    run_ffmpeg(["-i", str(src), *maps, "-map_chapters", "0", *bitrate_args(args.encoder, args.recode),
+                "-pix_fmt", "yuv420p", "-g", keyframes,
+                *(["-c:a", "copy"] if aac else ["-c:a", "aac", "-b:a", "192k"]),
+                "-movflags", "+faststart", str(dst)],
+               f"Re-encoding {src.name} at {args.recode} kbps (this takes a while)")
+
+
 def replace_original(args):
     """--replace-original: re-upload an uploaded session's original recording with only the
     audio tracks the site uses, for sessions uploaded before the uploader left the others out."""
@@ -169,14 +196,23 @@ def replace_original(args):
         tracks = {name: i for name, i in tracks.items() if name in wanted}
     kept = sorted(tracks.values())
     stored = len((session.get("game") or {}).get("acodecs") or []) or local["audio_streams"]
-    if local["audio_streams"] <= len(kept) or stored <= len(kept):  # (already done: stored has only those)
+    if not args.recode and (local["audio_streams"] <= len(kept) or stored <= len(kept)):  # (already done)
         print(f"{args.game.name} has only the audio tracks the site uses ({', '.join(tracks) or 'none'}). Nothing to do.")
         return
-    original_key = session["original"]["game"]
+    old_key = session["original"]["game"]
+    # Re-encoded originals are MP4s (browsers can play those: the site's HD player).
+    original_key = str(Path(old_key).with_suffix(".mp4")).replace("\\", "/") if args.recode else old_key
     temp_root = args.temp_dir or args.game.parent
     with tempfile.TemporaryDirectory(prefix="smashclips-", dir=temp_root) as tmp:
         slim = Path(tmp) / f"game{Path(original_key).suffix}"
-        keep_tracks_only(args.game, slim, kept)
+        if args.recode:
+            recode(args.game, slim, kept, local, args)
+            new = probe(slim)
+            session["game"] = {**(session.get("game") or {}),
+                               **{k: new[k] for k in ("width", "height", "fps", "vcodec", "pix_fmt", "acodecs")}}
+            print(f"  {os.path.getsize(args.game) / 1e9:.1f} GB -> {os.path.getsize(slim) / 1e9:.1f} GB")
+        else:
+            keep_tracks_only(args.game, slim, kept)
         print(f"\nUploading (replaces the original, {local['audio_streams']} -> {len(kept)} audio tracks)…")
         s3.upload_file(str(slim), bucket, original_key,
                        ExtraArgs={"ContentType": CONTENT_TYPES.get(slim.suffix.lower(), "application/octet-stream")},
@@ -184,10 +220,14 @@ def replace_original(args):
                        Callback=Progress(slim, "original/" + Path(original_key).name))
     # The tracks are numbered from 0 again in the new file.
     session["audio_tracks"] = {name: kept.index(i) for name, i in tracks.items()}
-    if session.get("game", {}).get("acodecs"):
-        session["game"]["acodecs"] = [local["acodecs"][i] for i in kept]
+    if not args.recode:
+        session.setdefault("game", {})["acodecs"] = [local["acodecs"][i] for i in kept]
+    session["original"]["game"] = original_key
     s3.put_object(Bucket=bucket, Key=key, Body=json.dumps(session, indent=2).encode(), ContentType="application/json")
-    print(f"\nDone! The original of '{session.get('title')}' now has only: {', '.join(tracks)}.")
+    if original_key != old_key:  # the old .mkv: replaced by the .mp4 above
+        s3.delete_object(Bucket=bucket, Key=old_key)
+    print(f"\nDone! The original of '{session.get('title')}' now has only: {', '.join(tracks)}"
+          + (f", re-encoded at {args.recode} kbps." if args.recode else "."))
 
 
 def find_games(path, track):
@@ -460,6 +500,9 @@ def main():
     p.add_argument("--keep-tracks", metavar="NAMES",
                    help="With --replace-original: keep only these of the session's tracks (e.g. game); "
                         "the others are no longer offered on the site either")
+    p.add_argument("--recode", type=int, metavar="KBPS",
+                   help="With --replace-original: also re-encode the video at this bitrate (e.g. 10000), "
+                        "to make a big recording smaller; uses --encoder")
     p.add_argument("--dry-run", action="store_true", help="Make previews and show what would be uploaded, but upload nothing")
     p.add_argument("--keep-previews", type=Path, help="Also save the previews to this folder")
     p.add_argument("--temp-dir", type=Path,
