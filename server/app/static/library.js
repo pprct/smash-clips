@@ -414,7 +414,7 @@ document.addEventListener("keydown", (e) => {
 // A new phone, another browser, a private window or cleared site data asks again.
 // The quiz's moves and hitbox videos come from ultimateframedata.com, fetched weekly by the server.
 // If the server has no moves yet (or can't reach that site), the old checkbox shows instead.
-const AGREE_KEY = "smashclips.sweatAgreed";
+const AGREE_KEY = "smashclips.sweatQuizPassed";  // new key (Dec 2026): old checkbox agreements don't skip the quiz
 const AGREE_DAYS = 7;
 const AGREE_TEXT = "By entering Sweat Mode I agree to use these stats for learning, improvement, and fun";
 let sweatAgreedHere = false;  // if this browser can't remember: asked once per visit
