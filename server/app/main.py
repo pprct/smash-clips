@@ -105,7 +105,10 @@ def logout():
 
 @app.get("/healthz")
 def healthz():
-    return {"ok": True}
+    pool = quiz.pool or {}
+    # Public, so the quiz's weekly fetch can be checked without logging in.
+    return {"ok": True, "quiz": {"week": pool.get("week"), "moves": len(pool.get("moves", [])), "fetching": quiz._busy,
+                                 "failed_at": quiz._failed_at or None}}
 
 
 @app.get("/")
