@@ -571,10 +571,11 @@ function renderPlayers() {
   const box = $("playersPanel");
   if (!box || !session) return;
   refreshPlayerLists();
-  const used = {};  // name -> games and characters they're in
+  const used = new Map();  // name -> games and characters they're in (a Map: any name is safe as a key)
   gameList().forEach((g) => g.players.forEach((p) => {
     if (!p.name) return;
-    const u = (used[p.name] ||= { games: 0, chars: new Set() });
+    if (!used.has(p.name)) used.set(p.name, { games: 0, chars: new Set() });
+    const u = used.get(p.name);
     u.games++;
     if (p.character) u.chars.add(p.character);
   }));
@@ -603,7 +604,7 @@ function renderPlayers() {
     el("datalist", { id: "rosterAllList" }, ...others.map((n) => el("option", { value: n }))),
     paintStatus(el("p", { className: "save-status muted small" })),
     ...(sessionPlayers().length ? [el("ul", { className: "player-list" }, ...sessionPlayers().map((n) => {
-      const u = used[n];
+      const u = used.get(n);
       return el("li", { className: "player-item" },
         el("span", { className: "player-main" },
           el("strong", { textContent: n }),

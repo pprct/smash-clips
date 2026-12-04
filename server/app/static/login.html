@@ -25,7 +25,12 @@
       // Go back to the page that asked for the login (only paths on this site).
       const next = new URLSearchParams(location.search).get("next") || "/";
       if (!res.ok) { err.textContent = "Wrong password."; err.hidden = false; return; }
-      const target = next.startsWith("/") && !next.startsWith("//") ? next : "/";
+      // Parse it the way the browser will: "/\evil.com" or "/\t/evil.com" would otherwise leave the site.
+      let target = "/";
+      try {
+        const url = new URL(next, location.origin);
+        if (url.origin === location.origin) target = url.pathname + url.search + url.hash;
+      } catch (e) { /* not a URL: go home */ }
       if (target === location.pathname + location.search || (target === "/" && location.pathname === "/")) location.reload();
       else location.href = target;
     });
