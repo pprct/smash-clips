@@ -279,7 +279,7 @@ function renderStats() {
     return;
   }
   const body = fun ? funStats(q, bounds, change)
-    : [sweatControls(q, change), ...(q.P.single ? playerStats(q, bounds, change) : leaderboard(q, bounds, change, knownPlayers()))];
+    : [charChart(q, bounds, change), sweatControls(q, change), ...(q.P.single ? playerStats(q, bounds, change) : leaderboard(q, bounds, change, knownPlayers()))];
   pane.replaceChildren(head, filters, ...body, foot);
   if (pickFocus) {  // keep the keyboard where it was in an open checkbox list
     const box = pane.querySelector(`[data-pick="${CSS.escape(pickFocus)}"]`);
@@ -467,6 +467,99 @@ function seg(label, value, options, onpick, suffix) {
       ...options.map(([key, text]) => el("button", { className: value === key ? "on" : "", textContent: text,
         "aria-pressed": String(value === key), onclick: () => onpick(key) }))),
     ...(suffix ? [el("span", { className: "seg-label", textContent: suffix })] : []));
+}
+
+// ---------- Characters: how often vs how well ----------
+// One icon per character the picked players used: across = games played (square-root scale, so
+// a 40-game main doesn't squash everyone else), up = win rate or wins (the Show control).
+// Every filter applies except the player's own character. Dashed lines: the median games, and
+// 50% (or the median wins). Hover for the numbers; tap to filter by that character.
+function charChart(q, bounds, change) {
+  const section = el("section", { className: "card lib-section" });
+  const byChar = new Map();
+  for (const name of knownPlayers()) {
+    if (!q.P.has(name)) continue;
+    for (const g of library.games) {
+      const x = perspective(g, name);
+      if (!x || !x.me.character || !statsMatches(x, q, bounds, "mc")) continue;
+      if (!byChar.has(x.me.character)) byChar.set(x.me.character, { list: [], who: new Map() });
+      const c = byChar.get(x.me.character);
+      c.list.push(x);
+      if (!c.who.has(x.me.name)) c.who.set(x.me.name, []);
+      c.who.get(x.me.name).push(x);
+    }
+  }
+  const pts = [...byChar].map(([char, c]) => ({ char, t: tally(c.list), who: c.who }))
+    .filter((p) => p.t.decided && p.t.games >= q.min);
+  const wins = q.show === "wins";
+  section.append(el("div", { className: "row-between wrap" },
+    el("h3", { textContent: wins ? "Wins vs games played, by character" : "Win rate vs games played, by character" }),
+    seg("Up is", q.show, [["rate", "Win rate"], ["wins", "Wins"]], (v) => change({ show: v, sort: v }))));
+  if (pts.length < 2) {
+    section.append(el("p", { className: "muted small", textContent: "Not enough characters with a winner set for these filters." }));
+    return section;
+  }
+  const maxG = Math.max(4, ...pts.map((p) => p.t.games));
+  const maxW = Math.max(2, ...pts.map((p) => p.t.w));
+  const sx = (g) => Math.sqrt(g) / Math.sqrt(maxG);
+  const sy = (p) => (wins ? p.t.w / maxW : p.t.rate);
+  const median = (a) => { const v = [...a].sort((x, y) => x - y), m = v.length >> 1; return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2; };
+  const X = (v) => `${4 + v * 92}%`, Y = (v) => `${6 + (1 - v) * 88}%`;
+
+  const plot = el("div", { className: "cc-plot" });
+  const vline = el("span", { className: "cc-split v" }); vline.style.left = X(sx(median(pts.map((p) => p.t.games))));
+  const hline = el("span", { className: "cc-split h" }); hline.style.top = Y(wins ? median(pts.map((p) => p.t.w)) / maxW : 0.5);
+  plot.append(vline, hline);
+  const tip = el("div", { className: "tr-tip cc-tip", hidden: true });
+  const show = (p, dot) => {
+    const t = p.t;
+    const lines = [el("strong", { textContent: p.char }),
+      el("span", { textContent: `${plural(t.games, "game")} · ${libPct(t.rate)} won (${t.w}–${t.l})` })];
+    if (p.who.size > 1) {
+      for (const [name, xs] of [...p.who].sort((a, b) => b[1].length - a[1].length).slice(0, 4)) {
+        const u = tally(xs);
+        lines.push(el("span", { className: "muted small", textContent: `${name}: ${plural(u.games, "game")}${u.decided ? `, ${libPct(u.rate)}` : ""}` }));
+      }
+    }
+    tip.replaceChildren(...lines);
+    tip.hidden = false;
+    tipFor = p;
+    const r = plot.getBoundingClientRect(), d = dot.getBoundingClientRect();
+    const left = Math.min(Math.max(d.left - r.left + d.width / 2 - tip.offsetWidth / 2, 0), r.width - tip.offsetWidth);
+    const above = d.top - r.top - tip.offsetHeight - 8;
+    tip.style.left = `${left}px`;
+    tip.style.top = `${above >= 0 ? above : d.bottom - r.top + 8}px`;
+  };
+  let touched = false, tipFor = null;
+  const seen = new Map();
+  for (const p of [...pts].sort((a, b) => a.t.games - b.t.games)) {
+    const key = `${Math.round(sx(p.t.games) * 40)}:${Math.round(sy(p) * 25)}`;
+    const n = seen.get(key) || 0; seen.set(key, n + 1);
+    const dx = n ? (n % 2 ? 1 : -1) * Math.ceil(n / 2) : 0;  // icons on the same spot fan out sideways
+    const dot = el("button", { className: `cc-dot${p.t.decided < 5 ? " thin" : ""}`,
+      "aria-label": `${p.char}: ${plural(p.t.games, "game")}, ${libPct(p.t.rate)} won`,
+      onclick: () => {
+        if (touched && tipFor !== p) { show(p, dot); return; }  // on a phone: first tap shows the numbers
+        change(onlyThis("mc", p.char));
+      } },
+      el("img", { src: charIcon(p.char), alt: "", width: 28, height: 28 }));
+    dot.style.left = `calc(${X(sx(p.t.games))} + ${dx} * var(--cc-step))`;
+    dot.addEventListener("pointerdown", (e) => { touched = e.pointerType !== "mouse"; });
+    dot.style.top = Y(sy(p));
+    dot.addEventListener("pointerenter", () => show(p, dot));
+    dot.addEventListener("focus", () => show(p, dot));
+    dot.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") { tip.hidden = true; tipFor = null; } });
+    dot.addEventListener("blur", () => { tip.hidden = true; tipFor = null; });
+    plot.append(dot);
+  }
+  plot.append(tip);
+  const yAxis = el("div", { className: "cc-y" }, ...(wins ? [[0, "0"], [0.5, String(Math.round(maxW / 2))], [1, String(maxW)]]
+    : [[0, "0%"], [0.5, "50%"], [1, "100%"]]).map(([v, label]) => { const t = el("span", { textContent: label }); t.style.top = Y(v); return t; }));
+  const xAxis = el("div", { className: "cc-x" }, ...[1, 5, 10, 20, 50, 100, 200, 500].filter((g) => g <= maxG)
+    .map((g) => { const t = el("span", { textContent: String(g) }); t.style.left = X(sx(g)); return t; }));
+  section.append(el("div", { className: "cc-wrap" }, yAxis, plot, el("span"), xAxis),
+    el("p", { className: "muted small", textContent: "Games played → · Faded icons have fewer than 5 games with a winner. Hover (or tap) an icon for its numbers; click it (or tap again) to see only that character." }));
+  return section;
 }
 
 // Show / Sort by / At least N games: one row for every chart below it.
