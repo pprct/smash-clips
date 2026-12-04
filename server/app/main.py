@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import auth, clipper
+from . import auth, clipper, framequiz
 from . import games as gm
 from .config import settings
 from .storage import Storage
@@ -758,6 +758,7 @@ def _session_library(s, public_ids):
 
 @app.get("/api/library")
 def library(refresh: bool = False):
+    quiz.ensure_fresh()
     with _library_lock:
         if not refresh and _library["data"] and time.time() - _library["at"] < LIBRARY_SECONDS:
             return _library["data"]
@@ -778,6 +779,39 @@ def meta():
     return {"characters": gm.CHARACTERS,
             "roster": [{"name": n, "last_character": roster[n].get("last_character", ""),
                         "other": bool(roster[n].get("other"))} for n in names]}
+
+
+# ---------------------------------------------------------------------------
+# Sweat mode's shield-safety quiz (weekly moves from ultimateframedata.com, see framequiz.py)
+# ---------------------------------------------------------------------------
+quiz = framequiz.Quiz(settings.work_dir / "framequiz")
+# Refreshes in the background when the week changes: checked whenever Stats or the quiz loads,
+# so the new week's moves are usually ready by the time anyone needs them.
+
+
+@app.get("/api/quiz")
+def quiz_question(avoid: str = ""):
+    return JSONResponse(quiz.question(avoid), headers={"Cache-Control": "no-store"})
+
+
+class QuizGuess(BaseModel):
+    guess: int = Field(ge=-200, le=200)
+
+
+@app.post("/api/quiz/{mid}")
+def quiz_answer(mid: str, body: QuizGuess):
+    result = quiz.answer(mid, body.guess)
+    if result is None:
+        raise HTTPException(404, "That move has rotated out. Here's a new one.")
+    return result
+
+
+@app.get("/api/quiz/media/{mid}")
+def quiz_media(mid: str):
+    path = quiz.media_path(mid)
+    if not path or not path.exists():
+        raise HTTPException(404, "Not found")
+    return FileResponse(path, headers={"Cache-Control": "private, max-age=86400"})
 
 
 def _other_players():
