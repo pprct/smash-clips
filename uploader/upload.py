@@ -134,6 +134,56 @@ def remux_to_plain_mp4(src, dst):
                f"Remuxing {src.name} (lossless) so the server can seek in it")
 
 
+def keep_tracks_only(src, dst, track_indexes):
+    """Lossless copy of a recording with only these audio tracks (in this order): skipped
+    tracks (e.g. mic, Discord) never leave this PC. Video, chapters and quality unchanged."""
+    maps = ["-map", "0:v"] + [a for i in track_indexes for a in ("-map", f"0:a:{i}")]
+    run_ffmpeg(["-i", str(src), *maps, "-map_chapters", "0", "-c", "copy", str(dst)],
+               f"Leaving out the audio tracks the site doesn't use (lossless copy of {src.name})")
+
+
+def replace_original(args):
+    """--replace-original: re-upload an uploaded session's original recording with only the
+    audio tracks the site uses, for sessions uploaded before the uploader left the others out."""
+    load_env_file(args.env)
+    import boto3
+    from boto3.s3.transfer import TransferConfig
+    s3 = boto3.client("s3", endpoint_url=need("S3_ENDPOINT"), region_name=os.environ.get("S3_REGION", "auto"),
+                      aws_access_key_id=need("S3_ACCESS_KEY"), aws_secret_access_key=need("S3_SECRET_KEY"))
+    bucket, sid = need("S3_BUCKET"), args.replace_original
+    key = f"sessions/{sid}/session.json"
+    try:
+        session = json.loads(s3.get_object(Bucket=bucket, Key=key)["Body"].read())
+    except s3.exceptions.NoSuchKey:
+        sys.exit(f"No session {sid!r} on the site. Copy the id from the address bar (#/s/<id>).")
+    local = probe(args.game)
+    if abs(local["duration"] - float(session.get("duration") or 0)) > 2:
+        sys.exit(f"{args.game.name} is {local['duration'] / 60:.1f} min but that session is "
+                 f"{float(session.get('duration') or 0) / 60:.1f} min: is it the right recording?")
+    tracks = session.get("audio_tracks") or {}
+    kept = sorted(tracks.values())
+    stored = len((session.get("game") or {}).get("acodecs") or []) or local["audio_streams"]
+    if local["audio_streams"] <= len(kept) or stored <= len(kept):  # (already done: stored has only those)
+        print(f"{args.game.name} has only the audio tracks the site uses ({', '.join(tracks) or 'none'}). Nothing to do.")
+        return
+    original_key = session["original"]["game"]
+    temp_root = args.temp_dir or args.game.parent
+    with tempfile.TemporaryDirectory(prefix="smashclips-", dir=temp_root) as tmp:
+        slim = Path(tmp) / f"game{Path(original_key).suffix}"
+        keep_tracks_only(args.game, slim, kept)
+        print(f"\nUploading (replaces the original, {local['audio_streams']} -> {len(kept)} audio tracks)…")
+        s3.upload_file(str(slim), bucket, original_key,
+                       ExtraArgs={"ContentType": CONTENT_TYPES.get(slim.suffix.lower(), "application/octet-stream")},
+                       Config=TransferConfig(multipart_chunksize=64 * 1024 * 1024, max_concurrency=8),
+                       Callback=Progress(slim, "original/" + Path(original_key).name))
+    # The tracks are numbered from 0 again in the new file.
+    session["audio_tracks"] = {name: kept.index(i) for name, i in tracks.items()}
+    if session.get("game", {}).get("acodecs"):
+        session["game"]["acodecs"] = [local["acodecs"][i] for i in kept]
+    s3.put_object(Bucket=bucket, Key=key, Body=json.dumps(session, indent=2).encode(), ContentType="application/json")
+    print(f"\nDone! The original of '{session.get('title')}' now has only: {', '.join(tracks)}.")
+
+
 def find_games(path, track):
     """Game starts/ends found by listening for the countdown and "GAME!" (detect_games.py).
     Never stops the upload: if it can't run, it says why and carries on without them."""
@@ -395,6 +445,12 @@ def main():
                    help="Don't look for game starts/ends (the countdown and \"GAME!\") in the game audio")
     p.add_argument("--no-read-players", action="store_true",
                    help="Don't fill in each game's players, characters and winner by reading the screen")
+    p.add_argument("--keep-all-tracks", action="store_true",
+                   help="Upload the original with every audio track, including ones --tracks skips "
+                        "(by default only the tracks the site uses are uploaded)")
+    p.add_argument("--replace-original", metavar="SESSION_ID",
+                   help="Don't upload a new session: re-upload this session's original from --game with only "
+                        "the audio tracks the site uses (for sessions uploaded before that was the default)")
     p.add_argument("--dry-run", action="store_true", help="Make previews and show what would be uploaded, but upload nothing")
     p.add_argument("--keep-previews", type=Path, help="Also save the previews to this folder")
     p.add_argument("--temp-dir", type=Path,
@@ -421,6 +477,8 @@ def main():
 
     if args.redetect:
         return redetect(args)
+    if args.replace_original:
+        return replace_original(args)
 
     track_names = [t.strip() for t in args.tracks.split(",") if t.strip()]
     for t in track_names:
@@ -457,6 +515,8 @@ def main():
 
     if args.check:
         print(f"  audio used on the site: {', '.join(audio_tracks) or 'none'}")
+        if game["audio_streams"] > len(audio_tracks) and not args.keep_all_tracks:
+            print(f"  only those {len(audio_tracks)} of {game['audio_streams']} audio track(s) will be uploaded")
         print("\nCheck OK. Nothing was uploaded.")
         return
 
@@ -495,6 +555,16 @@ def main():
                 fixed = tmp / f"{cam['id']}-remux.mp4"
                 remux_to_plain_mp4(cam["path"], fixed)
                 cam["path"], cam["original"] = fixed, f"{base}/original/{cam['id']}.mp4"
+        # Only the audio tracks the site uses go up: tracks --tracks skips (mic, Discord…)
+        # stay on this PC, even in the original. Lossless; the tracks are renumbered from 0.
+        kept = sorted(audio_tracks.values())
+        if game["audio_streams"] > len(kept) and not args.keep_all_tracks:
+            slim = tmp / f"game-tracks{Path(game_key).suffix}"
+            keep_tracks_only(args.game, slim, kept)
+            args.game = slim
+            audio_tracks = {name: kept.index(i) for name, i in audio_tracks.items()}
+            game["acodecs"] = [game["acodecs"][i] for i in kept]
+            game["audio_streams"] = len(kept)
         game_prev = tmp / "game.mp4"
         make_game_preview(args.game, game_prev, sorted(audio_tracks.values()), args)
         for cam in cams:

@@ -95,6 +95,15 @@ smash-clips/
   Then in **Advanced Audio Properties**: game capture on track 1 only, your mic on track 2 only,
   Discord (Application Audio Capture) on track 3 only. If you also want a "everything" track,
   put it on track 4 and pass `--tracks game,mic,discord,skip` to the uploader.
+- **Only the audio you name is uploaded.** Tracks marked `skip` in `--tracks` (or left off
+  the end) never leave your PC, not even in the full-quality original: the uploader makes a
+  lossless copy without them first (it needs as much free space next to the recording as
+  the recording itself). `--tracks game` uploads game audio only. To upload every track
+  anyway, pass `--keep-all-tracks`. Sessions uploaded before this have all their tracks in
+  the original; to replace it with one that has only the named tracks:
+  ```bash
+  python upload.py --game "path\to\recording.mkv" --replace-original <session id>
+  ```
 - **Format**: MKV or Hybrid MP4 both work. MKV is the safest choice (it survives crashes and
   seeks well). The uploader automatically and losslessly fixes any MP4 that ended up
   *fragmented* (e.g. a crashed Hybrid MP4), because the server can't jump around in those.
