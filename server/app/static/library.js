@@ -164,7 +164,9 @@ function perspective(g, name) {
   let result = null;  // "W", "L", or null when nobody set the winner
   if (g.winner) result = (g.mode === "teams" ? g.winner.team === me.team : g.winner.player === i) ? "W" : "L";
   const kos = Number.isInteger(me.kos) && opps.length && opps.every((p) => Number.isInteger(p.kos));
-  return { g, me, opps, result, kosFor: kos ? me.kos : null, kosAgainst: kos ? opps.reduce((s, p) => s + p.kos, 0) : null };
+  const dmg = Number.isFinite(me.damage) && opps.length && opps.every((p) => Number.isFinite(p.damage));
+  return { g, me, opps, result, kosFor: kos ? me.kos : null, kosAgainst: kos ? opps.reduce((s, p) => s + p.kos, 0) : null,
+    dmgFor: dmg ? me.damage : null, dmgAgainst: dmg ? opps.reduce((s, p) => s + p.damage, 0) : null };
 }
 
 // Against: ticking only some players keeps games with any of them; unticking someone drops
@@ -187,11 +189,12 @@ function perspectives(name, f, bounds) {
 }
 
 function tally(xs) {
-  const t = { games: xs.length, w: 0, l: 0, kosFor: 0, kosAgainst: 0, kosGames: 0 };
+  const t = { games: xs.length, w: 0, l: 0, kosFor: 0, kosAgainst: 0, kosGames: 0, dmgFor: 0, dmgAgainst: 0, dmgGames: 0 };
   for (const x of xs) {
     if (x.result === "W") t.w++;
     else if (x.result === "L") t.l++;
     if (x.kosFor != null) { t.kosFor += x.kosFor; t.kosAgainst += x.kosAgainst; t.kosGames++; }
+    if (x.dmgFor != null) { t.dmgFor += x.dmgFor; t.dmgAgainst += x.dmgAgainst; t.dmgGames++; }
   }
   t.decided = t.w + t.l;
   t.rate = t.decided ? t.w / t.decided : null;
@@ -509,7 +512,11 @@ function playerStats(f, bounds, change) {
       ? tile("KOs for / against", `${t.kosFor} / ${t.kosAgainst}`,
         `${(t.kosFor / t.kosGames).toFixed(1)} / ${(t.kosAgainst / t.kosGames).toFixed(1)} per game` +
         (t.kosGames < t.games ? ` (${t.kosGames} games tracked)` : ""))
-      : tile("KOs for / against", "–", "Not tracked yet")));
+      : tile("KOs for / against", "–", "Not tracked yet"),
+    t.dmgGames
+      ? tile("Damage per game", `${Math.round(t.dmgFor / t.dmgGames)}% / ${Math.round(t.dmgAgainst / t.dmgGames)}%`,
+        "dealt / taken" + (t.dmgGames < t.games ? ` (${t.dmgGames} games tracked)` : ""))
+      : tile("Damage per game", "–", "Not tracked yet")));
 
   // Breakdowns: whichever filters aren't pinned down yet
   const groups = [];
@@ -749,7 +756,8 @@ function funEntries(q, bounds) {
       if (!q.P.all && !q.P.has(p.name || "")) continue;
       if (!q.MC.all && !q.MC.has(p.character || "")) continue;
       const x = p.name ? perspective(g, p.name) : null;
-      out.push({ g, p, x, won: x?.result === "W", decided: !!x?.result, kos: Number.isInteger(p.kos) ? p.kos : null });
+      out.push({ g, p, x, won: x?.result === "W", decided: !!x?.result, kos: Number.isInteger(p.kos) ? p.kos : null,
+        damage: Number.isFinite(p.damage) ? p.damage : null });
     }
   }
   return out;
@@ -770,6 +778,8 @@ function funStats(q, bounds, change) {
   const gameKeys = new Set([...games].map((g) => `${g.session_id}/${g.id}`));
   const clips = library.clips.filter((c) => gameKeys.has(`${c.session_id}/${c.game_id}`));
   const kosTracked = entries.filter((e) => e.kos != null);
+  const dmgTracked = entries.filter((e) => e.damage != null);
+  const dmgTotal = dmgTracked.reduce((s, e) => s + e.damage, 0);
   const chars = new Set(entries.map((e) => e.p.character).filter(Boolean));
   const tile = (label, value, note) => el("div", { className: "stat-tile" },
     el("span", { className: "stat-label", textContent: label }),
@@ -780,6 +790,9 @@ function funStats(q, bounds, change) {
     kosTracked.length
       ? tile("KOs", String(countOf(kosTracked, "kos")), `${(countOf(kosTracked, "kos") / new Set(kosTracked.map((e) => e.g)).size).toFixed(1)} per game`)
       : tile("KOs", "–", "Not tracked yet"),
+    dmgTracked.length
+      ? tile("Damage dealt", `${Math.round(dmgTotal).toLocaleString()}%`, `${Math.round(dmgTotal / dmgTracked.length)}% per player per game`)
+      : tile("Damage dealt", "–", "Not tracked yet"),
     tile("Characters played", String(chars.size), `of ${library.characters.length}`),
     tile("Clips", String(clips.length), clips.length ? `from ${plural(new Set(clips.map((c) => c.game_id)).size, "game")}` : ""));
 

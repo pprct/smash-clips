@@ -13,7 +13,7 @@ come in as pull requests and get reviewed before they're merged.
   ffmpeg and uploads them plus the full-quality recordings to storage.
   - `upload.py`: the uploader (command line)
   - `detect_games.py`: finds each game's start and end by sound
-  - `read_games.py`: reads each game's players, characters, mode and winner off the screen
+  - `read_games.py`: reads each game's players, characters, mode, winner, KOs and damage off the screen
     (RapidOCR). It uses `server/app/games.py` for the site's own rules, so it writes
     `games.json` exactly as the Games tab would. Try it with
     `python uploader/read_games.py recording.mkv`

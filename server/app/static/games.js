@@ -29,6 +29,18 @@ function playerText(p) {
   if (p.name && p.character) return `${p.name} (${p.character})`;
   return p.name || p.character || "?";
 }
+// KOs, falls, self-destructs and damage the uploader read off the results screen (read-only).
+function resultsLine(g) {
+  const bits = (g.players || []).filter((p) => p.kos != null || p.damage != null).map((p) => {
+    const parts = [];
+    if (p.kos != null) parts.push(`${p.kos} KO${p.kos === 1 ? "" : "s"}`);
+    if (p.falls != null) parts.push(`${p.falls} fall${p.falls === 1 ? "" : "s"}`);
+    if (p.sds) parts.push(`${p.sds} SD${p.sds === 1 ? "" : "s"}`);
+    if (p.damage != null) parts.push(`${p.damage}% dealt`);
+    return `${p.name || p.character || "?"}: ${parts.join(", ")}`;
+  });
+  return bits.length ? [el("p", { className: "muted small", textContent: `Results screen: ${bits.join(" · ")}` })] : [];
+}
 const teamNames = (g, team) => (g.players || []).filter((p) => p.team === team && (p.name || p.character)).map((p) => p.name || p.character).join(" & ");
 
 // "Sam (Kirby) vs Mark (Pikachu)", "Sam & Ana vs Mark & Joe", with a trophy for the winner.
@@ -529,6 +541,7 @@ function editor(g) {
       } }),
     ...(modeToggle ? [modeToggle] : []),
     ...(teamWinner ? [teamWinner] : []),
+    ...resultsLine(g),
     el("div", { className: "edit-buttons" },
       (() => {
         const done = wholeGameClip(g);
