@@ -351,7 +351,15 @@ function multiPick(label, pick, options, change, anyText) {
   const rows = [...options];
   const listed = new Set(rows.map((o) => norm(o.v)));
   for (const v of [...pick.only, ...pick.except]) if (!listed.has(norm(v))) rows.push({ v, n: 0 });
-  const set = (only, except) => change({ [pick.key]: only.join(","), [`x${pick.key}`]: except.join(",") }, pick.key);
+  const set = (only, except) => {
+    // Player: one person left ticked, however you got there, is that person's own stats page.
+    if (pick.key === "p" && !only.length && except.length) {
+      const off = new Set(except.map(norm));
+      const left = rows.filter((o) => !off.has(norm(o.v)));
+      if (left.length === 1) [only, except] = [[left[0].v], []];
+    }
+    change({ [pick.key]: only.join(","), [`x${pick.key}`]: except.join(",") }, pick.key);
+  };
   const without = (list, v) => list.filter((x) => norm(x) !== norm(v));
   const toggle = (v, on) => {
     if (pick.only.length) set(on ? [...pick.only, v] : without(pick.only, v), []);
