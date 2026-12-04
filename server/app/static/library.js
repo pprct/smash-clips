@@ -343,8 +343,8 @@ function funFacets(q, bounds) {
 }
 
 // ---------- a checkbox list ----------
-// Starts with everything ticked. Untick to leave things out (stored as x<key>), or "only" to
-// keep just one (stored as <key>; ticking more adds to it).
+// Starts with everything ticked. Untick to leave things out (stored as x<key>; "Unselect all"
+// leaves out every listed option), or "only" to keep just one (stored as <key>; ticking more adds to it).
 let openPick = null;   // which list is open (kept open while its boxes re-render the page)
 let pickFocus = null;  // the box that had the keyboard
 function multiPick(label, pick, options, change, anyText) {
@@ -357,11 +357,14 @@ function multiPick(label, pick, options, change, anyText) {
     if (pick.only.length) set(on ? [...pick.only, v] : without(pick.only, v), []);
     else set([], on ? without(pick.except, v) : [...pick.except, v]);
   };
-  const summary = pick.all ? anyText : pick.only.length ? pick.only.join(", ") : `All but ${pick.except.join(", ")}`;
+  const ticked = rows.filter((o) => pick.has(o.v)).map((o) => o.v);
+  const summary = pick.all ? anyText : pick.only.length ? pick.only.join(", ")
+    : !ticked.length ? "None" : ticked.length <= pick.except.length ? ticked.join(", ") : `All but ${pick.except.join(", ")}`;
   const menu = el("div", { className: "mp-menu" },
     el("div", { className: "mp-top" },
       el("button", { className: "link small", textContent: "Select all", disabled: pick.all, onclick: () => set([], []) }),
-      el("span", { className: "muted small", textContent: rows.length ? "Games with the other filters" : "" })),
+      el("button", { className: "link small", textContent: "Unselect all", disabled: !rows.length || rows.every((o) => !pick.has(o.v)),
+        onclick: () => set([], rows.map((o) => o.v)) })),
     ...(rows.length ? [] : [el("p", { className: "muted small", textContent: "Nothing left with the other filters." })]),
     ...rows.map((o) => {
       const id = `${pick.key}|${norm(o.v)}`;
@@ -373,7 +376,8 @@ function multiPick(label, pick, options, change, anyText) {
           el("span", { className: "muted small mp-n", textContent: String(o.n) })),
         el("button", { className: "link small mp-only", textContent: "only", title: `Only ${o.v}`,
           onclick: () => { pickFocus = null; set([o.v], []); } }));
-    }));
+    }),
+    ...(rows.length ? [el("p", { className: "muted small mp-note", textContent: "Counts update to reflect all filters" })] : []));
   const d = el("details", { className: "mp" },
     el("summary", { className: "lib-field" },
       el("span", { textContent: label }),

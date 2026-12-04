@@ -527,7 +527,7 @@ kbd { display: inline-block; min-width: 1.6em; padding: 1px 6px; border: 1px sol
 .mp-menu { position: absolute; z-index: 20; top: calc(100% + 4px); left: 0; min-width: 100%; width: max-content; max-width: min(92vw, 340px);
   max-height: 340px; overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
   padding: 6px; box-shadow: 0 8px 24px rgba(0, 0, 0, .45); }
-.mp-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 2px 6px 6px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+.mp-top { display: flex; justify-content: flex-start; align-items: center; gap: 12px; padding: 2px 6px 6px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
 .mp-row { display: flex; align-items: center; gap: 6px; border-radius: 6px; }
 .mp-row:hover { background: var(--bg); }
 .mp-row label { flex: 1; display: flex; align-items: center; gap: 10px; padding: 6px; min-height: 36px; cursor: pointer; color: var(--text); font-size: 15px; }
@@ -541,3 +541,4 @@ kbd { display: inline-block; min-width: 1.6em; padding: 1px 6px; border: 1px sol
 .mp > summary:focus-visible { outline: none; }
 .mp > summary:focus-visible .mp-value { outline: 2px solid var(--accent); outline-offset: 1px; }
 .lib-selects > .mp:last-child:not(:first-child) .mp-menu { left: auto; right: 0; }
+.mp-note { margin: 6px 6px 2px; padding-top: 6px; border-top: 1px solid var(--line); }
