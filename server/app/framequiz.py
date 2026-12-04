@@ -112,6 +112,8 @@ def parse_moves(html, page_url):
         adv = (m.get("advantage") or "").replace("−", "-").strip()
         if not SINGLE.match(adv) or not m["gifs"] or not m.get("movename"):
             continue
+        if int(adv) > 0:  # plus on shield is rare (projectiles); left out so every answer is 0 or minus
+            continue
         out.append({"move": m["movename"], "advantage": int(adv), "gif": urljoin(page_url, m["gifs"][0])})
     return out, p.title
 
@@ -276,7 +278,10 @@ class Quiz:
         pool = self.pool
         if not pool or not pool.get("moves"):
             return {"ready": False}
-        choices = [m for m in pool["moves"] if m["id"] != avoid] or pool["moves"]
+        usable = [m for m in pool["moves"] if m["advantage"] <= 0]  # pools fetched before plus moves were skipped
+        if not usable:
+            return {"ready": False}
+        choices = [m for m in usable if m["id"] != avoid] or usable
         m = random.choice(choices)
         return {"ready": True, "id": m["id"], "character": m["character"], "move": m["move"],
                 "media": f"/api/quiz/media/{m['id']}", "kind": "video" if m["media"].endswith(".mp4") else "image",

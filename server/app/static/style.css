@@ -501,7 +501,6 @@ a.clip-thumb { text-decoration: none; }
 .quiz-media video, .quiz-media img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .quiz-row { display: flex; align-items: center; gap: 8px; }
 .quiz-row input { width: 96px; text-align: right; }
-.quiz-row .quiz-sign { min-width: 52px; padding: 8px 10px; font-weight: 600; }
 .quiz-msg { margin: 10px 0 0; font-size: 14px; min-height: 1.45em; }
 .quiz-msg.ok { color: var(--ok); }
 .quiz-credit { margin: 10px 0 0; font-size: 13px; color: var(--muted); }

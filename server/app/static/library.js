@@ -486,21 +486,16 @@ function askSweatAgreement(done) {
     const media = q.kind === "video"
       ? el("video", { src: q.media, autoplay: true, loop: true, muted: true, playsInline: true, "aria-label": `${q.character} ${q.move} hitboxes` })
       : el("img", { src: q.media, alt: `${q.character} ${q.move} hitboxes` });
-    // Phone number pads have no minus key: start with "-" filled in (most moves are minus) and add a +/- button.
+    // Phone number pads have no minus key, and every answer is 0 or minus: "-" starts filled in,
+    // and a guess typed without it still counts as minus.
     const input = el("input", { type: "text", inputMode: "numeric", autocomplete: "off", placeholder: "-8", value: "-",
       id: "quizGuess", "aria-describedby": "quizHelp" });
-    const flip = el("button", { type: "button", className: "quiz-sign", textContent: "+/−", "aria-label": "Switch plus or minus",
-      onclick: () => {
-        const v = input.value.trim();
-        input.value = v.startsWith("-") ? v.slice(1) : `-${v.replace(/^\+/, "")}`;
-        input.focus();
-      } });
     const msg = el("p", { className: "quiz-msg muted", id: "quizHelp",
-      textContent: `How many frames is this on shield? Minus means the attacker is punishable. Within ${q.tolerance} counts.` });
+      textContent: `How minus is this on shield? Within ${q.tolerance} frames counts.` });
     body.replaceChildren(
       el("p", { className: "quiz-move" }, el("b", { textContent: q.character }), document.createTextNode(`: ${q.move}`)),
       el("div", { className: "quiz-media" }, media),
-      el("label", { className: "quiz-row", htmlFor: "quizGuess" }, el("span", { textContent: "On shield:" }), flip, input,
+      el("label", { className: "quiz-row", htmlFor: "quizGuess" }, el("span", { textContent: "On shield:" }), input,
         el("span", { className: "muted", textContent: "frames" })),
       msg,
       el("p", { className: "quiz-credit" }, document.createTextNode("Frame data and hitbox GIFs: "),
@@ -508,7 +503,8 @@ function askSweatAgreement(done) {
     go.textContent = "Lock in";
     go.disabled = false;
     const lock = async () => {
-      const guess = parseInt(input.value.replace("−", "-").replace(/\s/g, ""), 10);
+      const n = parseInt(input.value.replace(/[^0-9]/g, ""), 10);
+      const guess = isNaN(n) ? NaN : -n;
       if (isNaN(guess)) { input.focus(); return; }
       go.disabled = true;
       let r;
