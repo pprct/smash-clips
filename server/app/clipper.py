@@ -83,12 +83,18 @@ BROWSER_CONTAINERS = (".mp4", ".m4v", ".mov")
 
 def browser_playable(session):
     """True if browsers can play the game recording's original directly: an indexed MP4
-    with H.264 8-bit video and AAC (or no) audio. Browsers play only the first audio
-    track, so that track must be the game audio (the preview mixes every track instead)."""
+    with H.264 8-bit video and AAC (or no) audio, and no audio tracks the site doesn't use.
+    Browsers play only the first audio track, so that track must be the game audio (the
+    preview mixes every track instead)."""
     key = ((session.get("original") or {}).get("game") or "").lower()
     source = session.get("game") or {}
     acodecs = source.get("acodecs") or []
     tracks = session.get("audio_tracks") or {}
+    # An original holding audio tracks the site doesn't use (mic, Discord: uploaded before the
+    # uploader left them out) isn't handed to browsers; it plays the preview until it's
+    # replaced (upload.py --replace-original).
+    if len(acodecs) > len(tracks):
+        return False
     return (key.endswith(BROWSER_CONTAINERS) and can_copy_video(source)
             and (not acodecs or (acodecs[0] in COPYABLE_AUDIO and tracks.get("game", 0) == 0)))
 
