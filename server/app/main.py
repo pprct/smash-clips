@@ -102,9 +102,18 @@ async def login(body: LoginBody):
 
 @app.post("/logout")
 def logout():
+    # Logs out of admin too: the admin login also opens the site.
     resp = JSONResponse({"ok": True})
     resp.delete_cookie(auth.COOKIE_NAME)
+    resp.delete_cookie(auth.ADMIN_COOKIE_NAME)
     return resp
+
+
+@app.get("/api/me")
+def me(request: Request):
+    # The site shows the Admin tag, Storage tab, Sweat mode and recaps when this is true.
+    # (Each of those is also checked on the server.)
+    return JSONResponse({"admin": _is_admin(request)}, headers={"Cache-Control": "no-store"})
 
 
 @app.get("/healthz")

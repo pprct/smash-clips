@@ -8,11 +8,11 @@
   <link rel="icon" href="/static/favicon.svg?v=2" type="image/svg+xml">
   <link rel="icon" href="/static/favicon-32.png?v=2" type="image/png" sizes="32x32">
   <link rel="apple-touch-icon" href="/static/apple-touch-icon.png?v=2">
-  <link rel="stylesheet" href="/static/style.css?v=31">
+  <link rel="stylesheet" href="/static/style.css?v=32">
 </head>
 <body>
   <header class="topbar">
-    <a href="#/" class="brand">Smash Clips</a>
+    <a href="#/" class="brand">Smash Clips <span id="adminTag" class="admin-tag" hidden>Admin</span></a>
     <button id="logoutBtn" class="link">Log out</button>
   </header>
 
@@ -22,6 +22,7 @@
       <a href="#/" id="homeTabSessions">Sessions</a>
       <a href="#/stats" id="homeTabStats">Stats</a>
       <a href="#/find" id="homeTabFind">Find</a>
+      <a href="#/storage" id="homeTabStorage" hidden>Storage</a>
     </nav>
 
     <section id="sessionsPane">
@@ -36,6 +37,18 @@
     <!-- Built by library.js from /api/library -->
     <section id="statsPane" class="lib" hidden></section>
     <section id="findPane" class="lib" hidden></section>
+
+    <!-- Admin only: what's stored, rename / delete (storage.js) -->
+    <section id="storagePane" hidden>
+      <div class="row-between">
+        <h2>Storage</h2>
+        <button id="storageRefresh">Refresh</button>
+      </div>
+      <p id="storageTotals" class="muted"></p>
+      <p id="storageErr" class="error" hidden></p>
+      <ul id="storageSessions" class="admin-list"></ul>
+      <p id="storageEmpty" class="muted" hidden>No sessions.</p>
+    </section>
   </main>
 
   <!-- One session. Desktop: player + controls on the left (never scroll away), Clips | Games
@@ -162,6 +175,7 @@
   <script src="/static/games.js?v=17"></script>
   <script src="/static/library.js?v=16"></script>
   <script src="/static/recap.js?v=1"></script>
-  <script src="/static/app.js?v=24"></script>
+  <script src="/static/storage.js?v=1"></script>
+  <script src="/static/app.js?v=25"></script>
 </body>
 </html>

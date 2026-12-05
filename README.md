@@ -48,7 +48,7 @@ browser, pick In/Out, choose which video and audio to include, and get a share l
 - **Share links** look like `https://your.site/c/Xk3...`. Each one forwards to a fresh
   temporary storage link, so links pasted in Discord keep working. They need the site
   password (someone not logged in gets the login page, then the clip).
-- **Public clips.** "Make public" on a clip (on the site or the admin page) lets anyone with
+- **Public clips.** "Make public" on a clip (on the site or the Storage tab) lets anyone with
   its link watch it without the password, e.g. for Discord previews. "Make private" undoes
   it; a viewer who already opened the link keeps the storage link it forwarded them to until
   that expires (`PRESIGN_SECONDS`, 6 hours by default). Set `PUBLIC_CLIP_LINKS=true` to make
@@ -180,16 +180,19 @@ The clip uses exactly the layout you see (remembered per session in your browser
 puts them back). With **Game video** unticked, the webcams are placed on black. The preview always
 plays all audio mixed; only the checked tracks go in the clip.
 
-### 4. Admin page
-`https://<your site>/admin`, with its own password (`ADMIN_PASSWORD` in the droplet's `.env`;
-empty = admin page off). Shows how much storage each session and clip uses and deletes whole
-sessions (recordings, previews and their clips; you type DELETE to confirm) or single clips,
-and renames sessions and clips (renaming a clip also renames its download file; links keep working).
-Deleting can't be undone, and links to deleted clips stop working. The admin password also
-opens the normal site, and unlocks Sweat mode in Stats and a Session / Recap switch on each
-session (the recap: the night's highlights, a win/loss square per player per game, everyone's
-record and characters, team-ups, clips and odds and ends); your friends' password doesn't open
-the admin page.
+### 4. Admin mode
+Log in at `https://<your site>/admin` with the admin password (`ADMIN_PASSWORD` in the droplet's
+`.env`; empty = admin off). The admin login lasts 7 days and also opens the normal site, which
+then shows a red **Admin** tag at the top and adds, for admins only:
+- a **Storage** tab: how much storage each session and clip uses; delete whole sessions
+  (recordings, previews and their clips; you type DELETE to confirm) or single clips; rename
+  sessions and clips (renaming a clip also renames its download file; links keep working).
+  Deleting can't be undone, and links to deleted clips stop working.
+- **Sweat mode** in Stats.
+- a **Session / Recap** switch on each session (the recap: the night's highlights, a win/loss
+  square per player per game, everyone's record and characters, team-ups, clips and odds and ends).
+
+Log out (top right) ends both logins. Your friends' password doesn't open admin mode.
 
 ### 5. Games found automatically
 While checking/uploading, the uploader listens to the game audio track for Smash's
@@ -279,8 +282,7 @@ The filters are kept in the address, so a view can be bookmarked or pasted to a 
     count), KOs for/against; breakdowns by character, opponent and opponent's character;
     win rate per week or month; and the games themselves (tap one to open it at its start).
     **Show** win rate or total wins, **Sort by** win rate, wins or games, and **At least**
-    N games hides small samples. With no player picked, every player is ranked. The admin page
-    links straight to it. Admin only: log in at `/admin` first (the admin login lasts 7 days
+    N games hides small samples. With no player picked, every player is ranked. Admin only: log in at `/admin` first (the admin login lasts 7 days
     per browser).
   KOs show once games have them (`kos` per player in `games.json`; `damage` is stored too but
   not shown yet; there's no way to enter either on the site yet).
