@@ -433,7 +433,7 @@ const SHORTCUTS = [
     ["Shift+I / Shift+O", "Jump to In / Out"],
     ["P", "Play In \u2192 Out"],
   ]],
-  ["", [["?", "Show this list"]]],
+  ["", [["B", "Hide / show the side panel"], ["?", "Show this list"]]],
 ];
 
 function seekBy(sec) {
@@ -515,11 +515,29 @@ window.addEventListener("keydown", (e) => {
     case "o": if (e.shiftKey) { if (outPoint != null) main.currentTime = outPoint; } else setOut(); break;
     case "p": if (inPoint != null && outPoint != null) $("playRangeBtn").click(); break;
     case "?": showShortcuts(); break;
+    case "b": if (wideLayout.matches) toggleSide(); else handled = false; break;
     default: handled = false;
   }
   if (handled) { e.preventDefault(); e.stopPropagation(); }  // no page scroll, no double action
 }, true);
 $("keysBtn").onclick = showShortcuts;
+
+// ---------- hide / show the side panel (desktop): the player takes the room ----------
+const SIDE_KEY = "smashclips.sideHidden";  // remembered per browser
+const wideLayout = window.matchMedia("(min-width: 1000px)");  // below this the panel sits under the player
+function setSideHidden(hidden) {
+  $("sessionView").classList.toggle("side-hidden", hidden);
+  $("sideBtn").textContent = hidden ? "Show panel" : "Hide panel";
+  $("sideBtn").setAttribute("aria-pressed", String(hidden));
+  $("sideBtn").title = `${hidden ? "Show the side panel" : "Hide the side panel for a bigger player"} (B)`;
+}
+function toggleSide() {
+  const hidden = !$("sessionView").classList.contains("side-hidden");
+  setSideHidden(hidden);
+  try { localStorage.setItem(SIDE_KEY, hidden ? "1" : ""); } catch { /* not remembered */ }
+}
+try { setSideHidden(localStorage.getItem(SIDE_KEY) === "1"); } catch { setSideHidden(false); }
+$("sideBtn").onclick = toggleSide;
 
 // ---------- timeline under the video ----------
 // Shows the In→Out range, the playhead and markers. Click/drag to seek; drag the IN/OUT
