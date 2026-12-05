@@ -186,7 +186,8 @@ empty = admin page off). Shows how much storage each session and clip uses and d
 sessions (recordings, previews and their clips; you type DELETE to confirm) or single clips,
 and renames sessions and clips (renaming a clip also renames its download file; links keep working).
 Deleting can't be undone, and links to deleted clips stop working. The admin password also
-opens the normal site; your friends' password doesn't open the admin page.
+opens the normal site, and unlocks Sweat mode in Stats; your friends' password doesn't open
+the admin page.
 
 ### 5. Games found automatically
 While checking/uploading, the uploader listens to the game audio track for Smash's
@@ -263,8 +264,9 @@ characters and winner as they are now: details added or fixed later show up on e
 The home page has three tabs: **Sessions**, **Stats** and **Find**. Both Stats and Find read
 every session's games and clips (`/api/library`, cached for 2 minutes; **Refresh** fetches now).
 The filters are kept in the address, so a view can be bookmarked or pasted to a friend.
-- **Stats** has two views, switched at the bottom of the page (remembered on each device and
-  kept in the link):
+- **Stats** has two views. Everyone sees Fun mode; Sweat mode is only for whoever is logged in
+  with the admin password (the switch at the bottom of the page shows only for them, and the
+  server leaves out who won each game from everyone else's copy of the game list):
   - **🎉 Fun mode** (default): totals, starting with everyone, and nothing about who's better.
     Filter by player, character, mode and dates. Games played, KOs, characters played and
     clips; players by games (split by mode) or KOs; characters by games or KOs, coloured by who
@@ -275,11 +277,9 @@ The filters are kept in the address, so a view can be bookmarked or pasted to a 
     count), KOs for/against; breakdowns by character, opponent and opponent's character;
     win rate per week or month; and the games themselves (tap one to open it at its start).
     **Show** win rate or total wins, **Sort by** win rate, wins or games, and **At least**
-    N games hides small samples. With no player picked, every player is ranked. The first time
-    someone opens Sweat mode they tick a box agreeing to use it responsibly, for learning and
-    improvement. There are no accounts, so this is remembered per browser (a new device, a
-    private window or cleared site data asks again). A reminder under the Fun / Sweat switch
-    always shows in Sweat mode.
+    N games hides small samples. With no player picked, every player is ranked. The admin page
+    links straight to it. Admin only: log in at `/admin` first (the admin login lasts 7 days
+    per browser).
   KOs show once games have them (`kos` per player in `games.json`; `damage` is stored too but
   not shown yet; there's no way to enter either on the site yet).
 - **Find**: clips or games by **character**, **player** (with a character: that player as that

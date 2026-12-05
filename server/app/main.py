@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import auth, clipper, framequiz
+from . import auth, clipper
 from . import games as gm
 from .config import settings
 from .storage import Storage
@@ -49,6 +49,10 @@ def _logged_in(request):
             or auth.admin_token_valid(settings, request.cookies.get(auth.ADMIN_COOKIE_NAME)))
 
 
+def _is_admin(request):
+    return auth.admin_token_valid(settings, request.cookies.get(auth.ADMIN_COOKIE_NAME))
+
+
 def _can_view_clip(request, clip_id):
     return settings.public_clip_links or _logged_in(request) or storage.exists(f"public/{clip_id}")
 
@@ -62,7 +66,7 @@ def _login_redirect(request):
 @app.middleware("http")
 async def require_login(request: Request, call_next):
     if request.url.path.startswith("/api/admin/"):
-        if auth.admin_token_valid(settings, request.cookies.get(auth.ADMIN_COOKIE_NAME)):
+        if _is_admin(request):
             return await call_next(request)
         return JSONResponse({"detail": "Admin login needed"}, status_code=401)
     if _is_public(request.url.path) or _logged_in(request):
@@ -105,10 +109,7 @@ def logout():
 
 @app.get("/healthz")
 def healthz():
-    pool = quiz.pool or {}
-    # Public, so the quiz's weekly fetch can be checked without logging in.
-    return {"ok": True, "quiz": {"week": pool.get("week"), "moves": len(pool.get("moves", [])), "fetching": quiz._busy,
-                                 "failed_at": quiz._failed_at or None}}
+    return {"ok": True}
 
 
 @app.get("/")
@@ -760,19 +761,22 @@ def _session_library(s, public_ids):
 
 
 @app.get("/api/library")
-def library(refresh: bool = False):
-    quiz.ensure_fresh()
+def library(request: Request, refresh: bool = False):
     with _library_lock:
-        if not refresh and _library["data"] and time.time() - _library["at"] < LIBRARY_SECONDS:
-            return _library["data"]
-        sessions = _all_sessions(force=refresh)
-        public_ids = _public_clip_ids()
-        with ThreadPoolExecutor(8) as pool:
-            parts = list(pool.map(lambda s: _session_library(s, public_ids), sessions))
-        data = {"games": [g for gs, _ in parts for g in gs], "clips": [c for _, cs in parts for c in cs],
-                "characters": gm.CHARACTERS, "other_players": _other_players()}
-        _library.update(at=time.time(), data=data)
-        return data
+        if refresh or not _library["data"] or time.time() - _library["at"] >= LIBRARY_SECONDS:
+            sessions = _all_sessions(force=refresh)
+            public_ids = _public_clip_ids()
+            with ThreadPoolExecutor(8) as pool:
+                parts = list(pool.map(lambda s: _session_library(s, public_ids), sessions))
+            data = {"games": [g for gs, _ in parts for g in gs], "clips": [c for _, cs in parts for c in cs],
+                    "characters": gm.CHARACTERS, "other_players": _other_players()}
+            _library.update(at=time.time(), data=data)
+        data = _library["data"]
+    if _is_admin(request):
+        return {**data, "admin": True}
+    # Sweat mode (win rates) is admin-only: without the admin login, the full list of games
+    # goes out without who won, so win rates can't be worked out from it.
+    return {**data, "admin": False, "games": [{**g, "winner": None} for g in data["games"]]}
 
 
 @app.get("/api/meta")
@@ -782,39 +786,6 @@ def meta():
     return {"characters": gm.CHARACTERS,
             "roster": [{"name": n, "last_character": roster[n].get("last_character", ""),
                         "other": bool(roster[n].get("other"))} for n in names]}
-
-
-# ---------------------------------------------------------------------------
-# Sweat mode's shield-safety quiz (weekly moves from ultimateframedata.com, see framequiz.py)
-# ---------------------------------------------------------------------------
-quiz = framequiz.Quiz(settings.work_dir / "framequiz")
-# Refreshes in the background when the week changes: checked whenever Stats or the quiz loads,
-# so the new week's moves are usually ready by the time anyone needs them.
-
-
-@app.get("/api/quiz")
-def quiz_question(avoid: str = ""):
-    return JSONResponse(quiz.question(avoid), headers={"Cache-Control": "no-store"})
-
-
-class QuizGuess(BaseModel):
-    guess: int = Field(ge=-200, le=200)
-
-
-@app.post("/api/quiz/{mid}")
-def quiz_answer(mid: str, body: QuizGuess):
-    result = quiz.answer(mid, body.guess)
-    if result is None:
-        raise HTTPException(404, "That move has rotated out. Here's a new one.")
-    return result
-
-
-@app.get("/api/quiz/media/{mid}")
-def quiz_media(mid: str):
-    path = quiz.media_path(mid)
-    if not path or not path.exists():
-        raise HTTPException(404, "Not found")
-    return FileResponse(path, headers={"Cache-Control": "private, max-age=86400"})
 
 
 def _other_players():
