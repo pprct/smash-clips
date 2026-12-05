@@ -340,7 +340,8 @@ function wholeGameClip(g) {
 // The name a clip gets if its title box is left empty (same rule as games.py: default_clip_title).
 function defaultClipTitle(start) {
   const found = start != null ? gameForClip({ start }) : null;
-  return found ? `${gameName(found.game)} - Untitled` : "Untitled";
+  const name = session?.title || session?.id || "Clip";
+  return found ? `${name} - ${gameName(found.game)}` : name;
 }
 
 function clipGame(g) {

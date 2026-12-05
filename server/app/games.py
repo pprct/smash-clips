@@ -227,10 +227,10 @@ def game_label(games, g):
     return f"Game {order.index(g['id']) + 1}" if g.get("id") in order else "Game"
 
 
-def default_clip_title(games, start):
-    """A clip with no title: "Game 3 - Untitled" if it starts in a game, else "Untitled"."""
+def default_clip_title(games, start, session_title):
+    """A clip with no title: "<session> - Game 3" if it starts in a game, else just "<session>"."""
     g = game_for(games, start)
-    return f"{game_label(games, g)} - Untitled" if g else "Untitled"
+    return f"{session_title} - {game_label(games, g)}" if g else session_title
 
 
 def clip_game(g):
