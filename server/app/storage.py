@@ -12,6 +12,7 @@ Bucket layout:
   sessions/<session_id>/clips/<clip_id>.json  one file per finished clip
   clips/<clip_id>/<nice-name>.mp4             the clip video itself
   public/<clip_id>                            exists = anyone can open /c/<clip_id>
+  sessions/<session_id>/analysis/<id>.json    analysis notebooks (Pro), pictures in analysis/<id>/
 """
 import json
 
@@ -40,6 +41,14 @@ class Storage:
                 return None
             raise
         return json.loads(obj["Body"].read())
+
+    def get_bytes(self, key):
+        try:
+            return self.s3.get_object(Bucket=self.bucket, Key=key)["Body"].read()
+        except ClientError as e:
+            if e.response.get("Error", {}).get("Code") in ("NoSuchKey", "404"):
+                return None
+            raise
 
     def put_json(self, key, data):
         self.s3.put_object(

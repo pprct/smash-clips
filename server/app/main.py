@@ -13,10 +13,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from . import analysis as an
 from . import auth, clipper
 from . import games as gm
 from .config import settings
@@ -276,6 +277,8 @@ def get_session(sid: str, request: Request):
         **games_view,
         "clips": [_clip_view(c, public_ids) for c in clips],
         "admin": _is_admin(request),  # shows the Session / Recap switch
+        # Pro: this session's analysis notebooks (Analyze buttons open them)
+        "analyses": _analysis_list(sid) if _is_admin(request) else [],
     }
 
 
@@ -825,3 +828,250 @@ def set_roster_player(name: str, body: RosterBody):
         storage.put_json("roster.json", roster)
     _library["at"] = 0.0  # Stats picks it up on its next load
     return {"name": key, "other": body.other}
+
+
+# ---------------------------------------------------------------------------
+# Analysis notebooks (Pro: /api/admin/* needs the admin login). See analysis.py.
+# Snaps are made with ffmpeg: stills from the full-quality original, GIFs from the preview.
+# ---------------------------------------------------------------------------
+_nb_locks: dict[str, asyncio.Lock] = {}
+
+
+def _nb_lock(aid):
+    return _nb_locks.setdefault(aid, asyncio.Lock())
+
+
+def _analysis_list(sid):
+    out = []
+    for k in storage.list_keys(f"sessions/{sid}/analysis/"):
+        if k.endswith(".json") and k.count("/") == 3:
+            nb = storage.get_json(k)
+            if nb:
+                out.append({"id": nb["id"], "title": nb.get("title", ""), "of": nb.get("of") or {},
+                            "entries": len(nb.get("entries", [])), "updated_at": nb.get("updated_at")})
+    return sorted(out, key=lambda a: a.get("updated_at") or "", reverse=True)
+
+
+def _load_nb(sid, aid):
+    if not SESSION_ID.match(sid) or not an.ANALYSIS_ID.match(aid):
+        raise HTTPException(404, "No such analysis")
+    nb = storage.get_json(an.key(sid, aid))
+    if not nb:
+        raise HTTPException(404, "No such analysis")
+    return nb
+
+
+def _save_nb(sid, nb):
+    nb["updated_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    nb["entries"].sort(key=lambda e: e["t"])
+    storage.put_json(an.key(sid, nb["id"]), nb)
+
+
+def _entry_view(sid, aid, e):
+    ttl = settings.presign_seconds
+    view = dict(e)
+    if e.get("image"):
+        view["image_url"] = storage.presign(an.file_key(sid, aid, e["id"], "jpg"), ttl)
+    if e.get("gif"):
+        view["gif_url"] = storage.presign(an.file_key(sid, aid, e["id"], "gif"), ttl)
+    return view
+
+
+def _nb_view(sid, nb):
+    return {**nb, "session_id": sid, "entries": [_entry_view(sid, nb["id"], e) for e in nb["entries"]]}
+
+
+class NewAnalysisBody(BaseModel):
+    title: str = Field(default="", max_length=120)
+    game: str | None = Field(default=None, max_length=40)
+    clip: str | None = Field(default=None, max_length=40)
+
+
+@app.get("/api/admin/sessions/{sid}/analyses")
+def list_analyses(sid: str):
+    _load_session(sid)
+    return _analysis_list(sid)
+
+
+@app.post("/api/admin/sessions/{sid}/analyses")
+def create_analysis(sid: str, body: NewAnalysisBody):
+    _load_session(sid)
+    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    of = {"game": body.game} if body.game else {"clip": body.clip} if body.clip else {}
+    nb = {"id": an.new_id("a"), "title": body.title.strip() or "Analysis", "of": of, "summary": "",
+          "created_at": now, "entries": []}
+    _save_nb(sid, nb)
+    log.info("analysis %s made for session %s (%s)", nb["id"], sid, of)
+    return _nb_view(sid, nb)
+
+
+@app.get("/api/admin/sessions/{sid}/analyses/{aid}")
+def get_analysis(sid: str, aid: str):
+    return _nb_view(sid, _load_nb(sid, aid))
+
+
+class AnalysisPatch(BaseModel):
+    title: str | None = Field(default=None, max_length=120)
+    summary: str | None = Field(default=None, max_length=8000)
+
+
+@app.patch("/api/admin/sessions/{sid}/analyses/{aid}")
+async def patch_analysis(sid: str, aid: str, body: AnalysisPatch):
+    async with _nb_lock(aid):
+        nb = await asyncio.to_thread(_load_nb, sid, aid)
+        if body.title is not None:
+            nb["title"] = body.title.strip() or nb["title"]
+        if body.summary is not None:
+            nb["summary"] = body.summary.strip()
+        await asyncio.to_thread(_save_nb, sid, nb)
+    return {"title": nb["title"], "summary": nb["summary"], "updated_at": nb["updated_at"]}
+
+
+@app.delete("/api/admin/sessions/{sid}/analyses/{aid}")
+async def delete_analysis(sid: str, aid: str):
+    async with _nb_lock(aid):
+        await asyncio.to_thread(_load_nb, sid, aid)
+        files = await asyncio.to_thread(storage.list_keys, f"sessions/{sid}/analysis/{aid}/")
+        await asyncio.to_thread(storage.delete_keys, [an.key(sid, aid), *files])
+    return {"deleted": True}
+
+
+class EntryBody(BaseModel):
+    kind: str
+    t: float = Field(ge=0)
+    len: float | None = None
+    note: str = Field(default="", max_length=4000)
+    tags: list[str] = Field(default_factory=list, max_length=20)
+    shapes: list[dict] = Field(default_factory=list, max_length=an.MAX_SHAPES)
+    overlay: str | None = Field(default=None, max_length=12_000_000)  # the drawing as a PNG data URL
+    render: bool = True  # PUT: false = only the note/tags changed, keep the pictures
+
+
+async def _render_entry(session, sid, aid, entry, overlay):
+    """Makes the entry's picture (and GIF) and uploads them. Returns the flags to store."""
+    if entry["kind"] == "note":
+        return {"image": False, "gif": False}
+    png = an.tmp_path(settings.work_dir, "overlay.png") if overlay else None
+    jpg = an.tmp_path(settings.work_dir, "snap.jpg")
+    gif = an.tmp_path(settings.work_dir, "snap.gif")
+    ttl = 3600
+    try:
+        if png:
+            png.write_bytes(overlay)
+        # Stills: the exact frame, full quality. The preview is the fallback (older sessions).
+        orig = (session.get("original") or {}).get("game")
+        still_src = storage.presign(orig or session["preview"]["game"], ttl)
+        try:
+            await an.make_still(session, still_src, entry["t"], png, jpg)
+        except RuntimeError:
+            if not orig:
+                raise
+            await an.make_still(session, storage.presign(session["preview"]["game"], ttl), entry["t"], png, jpg)
+        await asyncio.to_thread(storage.upload_file, jpg, an.file_key(sid, aid, entry["id"], "jpg"), "image/jpeg")
+        flags = {"image": True, "gif": False}
+        if entry["kind"] == "gif":
+            await an.make_gif(session, storage.presign(session["preview"]["game"], ttl), entry["t"], entry["len"], png, gif)
+            await asyncio.to_thread(storage.upload_file, gif, an.file_key(sid, aid, entry["id"], "gif"), "image/gif")
+            flags["gif"] = True
+        return flags
+    finally:
+        for f in (png, jpg, gif):
+            if f:
+                f.unlink(missing_ok=True)
+
+
+async def _save_entry(sid, aid, body, eid=None):
+    session = await asyncio.to_thread(_load_session, sid)
+    await asyncio.to_thread(_load_nb, sid, aid)  # 404 before doing any work
+    try:
+        entry = an.clean_entry(body.model_dump(), session.get("duration"))
+        overlay = an.decode_overlay(body.overlay) if entry["shapes"] else None
+    except (ValueError, TypeError) as e:
+        raise HTTPException(400, str(e))
+    entry["id"] = eid or an.new_id("e")
+    old = None
+    if eid:
+        old = next((e for e in (await asyncio.to_thread(_load_nb, sid, aid))["entries"] if e["id"] == eid), None)
+        if not old:
+            raise HTTPException(404, "No such entry")
+    if old and not body.render and old["kind"] == entry["kind"] and old["t"] == entry["t"]:
+        entry.update(image=old.get("image", False), gif=old.get("gif", False),
+                     shapes=old.get("shapes", []), **({"len": old["len"]} if "len" in old else {}))
+    else:
+        try:
+            entry.update(await _render_entry(session, sid, aid, entry, overlay))
+        except RuntimeError as e:
+            log.error("analysis snap failed: %s", e)
+            raise HTTPException(502, f"Couldn't make the picture ({e}).")
+        if old and old.get("gif") and not entry["gif"]:
+            await asyncio.to_thread(storage.delete_keys, [an.file_key(sid, aid, eid, "gif")])
+        if old and old.get("image") and not entry["image"]:
+            await asyncio.to_thread(storage.delete_keys, [an.file_key(sid, aid, eid, "jpg")])
+    entry["created_at"] = (old or {}).get("created_at") or datetime.now(timezone.utc).isoformat(timespec="seconds")
+    async with _nb_lock(aid):
+        nb = await asyncio.to_thread(_load_nb, sid, aid)
+        nb["entries"] = [e for e in nb["entries"] if e["id"] != entry["id"]] + [entry]
+        await asyncio.to_thread(_save_nb, sid, nb)
+    return _entry_view(sid, aid, entry)
+
+
+@app.post("/api/admin/sessions/{sid}/analyses/{aid}/entries")
+async def add_entry(sid: str, aid: str, body: EntryBody):
+    return await _save_entry(sid, aid, body)
+
+
+@app.put("/api/admin/sessions/{sid}/analyses/{aid}/entries/{eid}")
+async def update_entry(sid: str, aid: str, eid: str, body: EntryBody):
+    if not an.ENTRY_ID.match(eid):
+        raise HTTPException(404, "No such entry")
+    return await _save_entry(sid, aid, body, eid)
+
+
+@app.delete("/api/admin/sessions/{sid}/analyses/{aid}/entries/{eid}")
+async def delete_entry(sid: str, aid: str, eid: str):
+    async with _nb_lock(aid):
+        nb = await asyncio.to_thread(_load_nb, sid, aid)
+        if not any(e["id"] == eid for e in nb["entries"]):
+            raise HTTPException(404, "No such entry")
+        nb["entries"] = [e for e in nb["entries"] if e["id"] != eid]
+        await asyncio.to_thread(_save_nb, sid, nb)
+    await asyncio.to_thread(storage.delete_keys, [an.file_key(sid, aid, eid, x) for x in ("jpg", "gif")])
+    return {"deleted": True}
+
+
+def _matchup(g):
+    ps = [p for p in g.get("players") or [] if p.get("name") or p.get("character")]
+    text = lambda p: f"{p['name']} ({p['character']})" if p.get("name") and p.get("character") else p.get("name") or p.get("character")
+    if g.get("mode") == "teams":
+        return " vs ".join(" & ".join(p.get("name") or p.get("character") for p in ps if p.get("team") == t) or "?"
+                           for t in ("red", "blue"))
+    return (" · " if g.get("mode") == "ffa" else " vs ").join(text(p) for p in ps)
+
+
+@app.get("/api/admin/sessions/{sid}/analyses/{aid}/docx")
+def export_docx(sid: str, aid: str, request: Request):
+    session = _load_session(sid)
+    nb = _load_nb(sid, aid)
+    games = _load_games(sid, session)["games"]
+    bits = [session.get("title") or sid]
+    if (nb.get("of") or {}).get("game"):
+        g = next((g for g in games if g["id"] == nb["of"]["game"]), None)
+        if g:
+            bits += [gm.game_label(games, g), _matchup(g)]
+    elif (nb.get("of") or {}).get("clip"):
+        clip = storage.get_json(f"sessions/{sid}/clips/{nb['of']['clip']}.json")
+        if clip:
+            bits.append(f"Clip: {clip.get('title')}")
+    base = str(request.base_url).rstrip("/")
+
+    def image_for(e):
+        if e.get("gif"):
+            return storage.get_bytes(an.file_key(sid, aid, e["id"], "gif"))
+        if e.get("image"):
+            return storage.get_bytes(an.file_key(sid, aid, e["id"], "jpg"))
+        return None
+
+    data = an.build_docx(nb, " · ".join(b for b in bits if b), lambda t: f"{base}/#/s/{sid}?t={t:.2f}", image_for)
+    name = an.docx_name(nb.get("title"))
+    return Response(data, media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store"})

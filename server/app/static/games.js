@@ -295,8 +295,10 @@ function gameRow(w, clipCount) {
   const toggle = el("button", { className: "go-btn", textContent: isOpen ? "▴" : "▾",
     title: isOpen ? "Close" : "Show details", "aria-label": isOpen ? "Close details" : "Show details", "aria-expanded": String(!!isOpen),
     onclick: () => (isOpen ? closeGame() : openGame(g, false)) });
+  const analyzeBtn = isAdmin ? el("button", { className: "link small an-open", textContent: "Analyze",
+    title: "Pro: go through this game, snap and annotate moments, take notes", onclick: () => analyzeTarget({ game: g.id, gameObj: g }) }) : null;
   return withData(el("li", { className: `game-row${g.id === nowGameId ? " now" : ""}${isOpen ? " open" : ""}` },
-    el("div", { className: "game-head" }, head, ...(clipsBtn ? [clipsBtn] : []), toggle),
+    el("div", { className: "game-head" }, head, ...(clipsBtn ? [clipsBtn] : []), ...(analyzeBtn ? [analyzeBtn] : []), toggle),
     ...(isOpen ? [editor(g)] : [])), { id: g.id });
 }
 
