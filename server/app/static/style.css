@@ -582,16 +582,9 @@ main.session.recap-on { display: block; }
 .recap-highlights .recap-hl { margin: 0; display: flex; flex-direction: column; gap: 6px; }
 .recap-hl-label { font-size: 13px; color: var(--muted); font-weight: 600; }
 .recap-hl strong { font-size: 22px; }
-.recap-grid-head { flex-wrap: wrap; gap: 8px; align-items: baseline; }
-.recap-grid-head h3 { margin: 0; }
-.recap-legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: 13px; color: var(--muted); }
-.recap-legend > span { display: inline-flex; align-items: center; gap: 6px; }
-.recap-legend .recap-cell { width: 12px; height: 12px; border-radius: 3px; display: inline-block; aspect-ratio: auto; }
 .recap-scroll { overflow-x: auto; margin: 12px 0 8px; }
 .recap-grid { display: grid; gap: 5px; align-items: center; }
 .recap-name { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.recap-mode { font-size: 11px; text-align: center; color: var(--muted); font-weight: 600; }
-.recap-mode.num { font-weight: 400; }
 .recap-cell { width: 100%; aspect-ratio: 1; border-radius: 5px; box-sizing: border-box; border: none; padding: 0; min-height: 0; cursor: pointer; }
 .recap-cell.W { background: var(--viz); }
 .recap-cell.S { background: #ffb44a; }
@@ -614,3 +607,13 @@ main.session.recap-on { display: block; }
 .recap-clip-text { display: flex; flex-direction: column; gap: 4px; }
 .recap-fact { display: flex; justify-content: space-between; gap: 16px; padding: 8px 0; border-top: 1px solid var(--line); font-size: 15px; }
 .recap-fact span:last-child { text-align: right; }
+
+/* Recap squares: character icon framed by the result (the legend keeps plain swatches) */
+.recap-grid .recap-cell.icon { background: var(--viz-track); display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.recap-grid .recap-cell.icon img { width: 82%; height: 82%; object-fit: contain; pointer-events: none; }
+.recap-grid .recap-cell.icon.W { border: 3px solid var(--viz); }
+.recap-grid .recap-cell.icon.S { border: 3px solid #ffb44a; }
+.recap-grid .recap-cell.icon.L { border: 2px solid #4a5163; }
+.recap-grid .recap-cell.icon.L img { opacity: .75; filter: grayscale(.25); }
+.recap-grid .recap-cell.icon.U { border: 2px dashed #6b7385; }
+.recap-grid-title { margin: 0 0 10px; }
