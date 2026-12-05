@@ -491,6 +491,15 @@ a.clip-thumb { text-decoration: none; }
 /* Keyboard shortcuts: header button, cheat sheet, and a brief on-video notice (speed, mute) */
 .session-head .keys-btn { margin-left: auto; align-self: center; }
 .session-head .quality-btn:not([hidden]) + .keys-btn { margin-left: 8px; }
+/* Hide/show side panel (desktop only; on narrow screens the panel is under the player) */
+.session-head .side-btn { margin-left: 8px; align-self: center; }
+@media (max-width: 999px) { .session-head .side-btn { display: none; } }
+@media (min-width: 1000px) {
+  main.session.side-hidden { grid-template-columns: minmax(0, 1fr); }
+  main.session.side-hidden > .session-side { display: none; }
+  /* Taller cap too, so the video really grows: video, timeline and nudge buttons fit; In/Out etc. scroll. */
+  main.session.side-hidden .frame { width: min(100%, max(360px, calc((100dvh - 280px) * var(--r, 1.7778)))); }
+}
 .keys-dialog { width: min(460px, calc(100vw - 32px)); }
 .keys-group + .keys-group { margin-top: 12px; }
 .keys-title { text-transform: uppercase; letter-spacing: .06em; margin-bottom: 4px; }
