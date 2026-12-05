@@ -17,6 +17,8 @@ come in as pull requests and get reviewed before they're merged.
     (RapidOCR). It uses `server/app/games.py` for the site's own rules, so it writes
     `games.json` exactly as the Games tab would. Try it with
     `python uploader/read_games.py recording.mkv`
+  - `mii_samples/`: what each Mii fighter looks like on the versus screen (a Mii shows its
+    own name there, so its picture is used instead). Add one with `dev/add_mii_sample.py`
   - `Smash Clips Uploader.pyw`: a window around `upload.py`
 - **`server/`** is the website: Python (FastAPI) + ffmpeg in Docker.
   - `app/main.py`: all routes: login, sessions, clip jobs, share links, admin

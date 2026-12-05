@@ -130,11 +130,17 @@ def clean(game, duration, number):
         # What the uploader read on screen for this player (kept so the Games tab can ask
         # "Who's this?" while the name is empty, and so the roster learns that spelling).
         read = str(p.get("read") or "").strip()[:40]
-        if name or char or read:  # rows left completely empty are dropped
+        # The fighter's name as read on screen when it isn't a fighter: a Mii shows its own
+        # name ("1332"). Kept so the Games tab can ask "Which fighter?", and so the roster
+        # learns which fighter that name is.
+        char_read = str(p.get("char_read") or "").strip()[:40]
+        if name or char or read or char_read:  # rows left completely empty are dropped
             team = p.get("team")
             players.append({"name": name, "character": char, "team": team if team in TEAMS else None})
             if read:
                 players[-1]["read"] = read
+            if char_read:
+                players[-1]["char_read"] = char_read
             if p.get("kos") not in (None, ""):  # KOs scored, kept for the Stats tab
                 kos = int(p["kos"])
                 if not 0 <= kos <= 99:
