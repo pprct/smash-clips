@@ -158,6 +158,7 @@ async function openSession(id, jumpTo = null) {
   setSaveStatus("");
   showTab(savedTab());
   updateNowPlaying(true);
+  setRecap(recapWanted());  // admin only; ?view=recap opens on the recap
 }
 
 // ---------- sidebar tabs: Clips | Games ----------
@@ -481,7 +482,7 @@ function isTyping(t) {
 
 // Capture phase: runs before the video's own controls, so a focused player doesn't act twice.
 window.addEventListener("keydown", (e) => {
-  if ($("sessionView").hidden || !session || isTyping(e.target)) return;
+  if ($("sessionView").hidden || recapOn || !session || isTyping(e.target)) return;
   if (e.ctrlKey || e.metaKey || e.altKey) return;  // leave copy/paste and browser shortcuts alone
   if (document.querySelector("dialog[open]")) return;
   let k = e.key;

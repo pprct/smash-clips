@@ -186,7 +186,9 @@ empty = admin page off). Shows how much storage each session and clip uses and d
 sessions (recordings, previews and their clips; you type DELETE to confirm) or single clips,
 and renames sessions and clips (renaming a clip also renames its download file; links keep working).
 Deleting can't be undone, and links to deleted clips stop working. The admin password also
-opens the normal site, and unlocks Sweat mode in Stats; your friends' password doesn't open
+opens the normal site, and unlocks Sweat mode in Stats and a Session / Recap switch on each
+session (the recap: the night's highlights, a win/loss square per player per game, everyone's
+record and characters, team-ups, clips and odds and ends); your friends' password doesn't open
 the admin page.
 
 ### 5. Games found automatically

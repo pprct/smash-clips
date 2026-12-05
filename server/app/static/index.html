@@ -8,7 +8,7 @@
   <link rel="icon" href="/static/favicon.svg?v=2" type="image/svg+xml">
   <link rel="icon" href="/static/favicon-32.png?v=2" type="image/png" sizes="32x32">
   <link rel="apple-touch-icon" href="/static/apple-touch-icon.png?v=2">
-  <link rel="stylesheet" href="/static/style.css?v=30">
+  <link rel="stylesheet" href="/static/style.css?v=31">
 </head>
 <body>
   <header class="topbar">
@@ -46,6 +46,7 @@
         <a href="#/" class="back">&larr; All sessions</a>
         <h2 id="sessionTitle"></h2>
         <button id="qualityBtn" class="quality-btn small-btn" hidden></button>
+        <span id="viewSwitchBox" class="view-switch-box" hidden></span>
         <button id="keysBtn" class="small-btn keys-btn" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts">Keys</button>
       </div>
 
@@ -150,6 +151,9 @@
       </div>
     </aside>
 
+    <!-- Night recap (admin only): replaces the player and sidebar while it's on. recap.js -->
+    <section id="recapView" class="recap-view" hidden></section>
+
     <datalist id="charList"></datalist>
     <datalist id="rosterList"></datalist>        <!-- everyone who's ever played (Players tab) -->
     <datalist id="sessionPlayerList"></datalist> <!-- this session's players (name boxes in games) -->
@@ -157,6 +161,7 @@
 
   <script src="/static/games.js?v=17"></script>
   <script src="/static/library.js?v=16"></script>
-  <script src="/static/app.js?v=23"></script>
+  <script src="/static/recap.js?v=1"></script>
+  <script src="/static/app.js?v=24"></script>
 </body>
 </html>

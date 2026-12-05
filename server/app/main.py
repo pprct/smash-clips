@@ -239,7 +239,7 @@ def list_sessions(refresh: bool = False):
 
 
 @app.get("/api/sessions/{sid}")
-def get_session(sid: str):
+def get_session(sid: str, request: Request):
     s = _load_session(sid)
     clips = [storage.get_json(k) for k in storage.list_keys(f"sessions/{sid}/clips/") if k.endswith(".json")]
     clips = sorted((c for c in clips if c), key=lambda c: c["created_at"], reverse=True)
@@ -266,6 +266,7 @@ def get_session(sid: str):
         "max_clip_seconds": settings.max_clip_seconds,
         **games_view,
         "clips": [_clip_view(c, public_ids) for c in clips],
+        "admin": _is_admin(request),  # shows the Session / Recap switch
     }
 
 
