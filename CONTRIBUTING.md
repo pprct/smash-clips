@@ -21,7 +21,6 @@ come in as pull requests and get reviewed before they're merged.
 - **`server/`** is the website: Python (FastAPI) + ffmpeg in Docker.
   - `app/main.py`: all routes: login, sessions, clip jobs, share links, admin
   - `app/clipper.py`: builds the ffmpeg command that cuts a clip
-  - `app/framequiz.py`: Sweat mode's shield-safety quiz (weekly moves + hitbox GIFs from ultimateframedata.com, cached in `WORK_DIR/framequiz`)
   - `app/storage.py`: talks to storage (S3-compatible); also describes the bucket layout
   - `app/auth.py`: password logins (signed cookies)
   - `app/config.py`: every setting, read from environment variables

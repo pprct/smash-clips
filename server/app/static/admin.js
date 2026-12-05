@@ -39,6 +39,7 @@ function showError(msg) {
 function showLogin() {
   $("adminView").hidden = true;
   $("logoutBtn").hidden = true;
+  $("sweatLink").hidden = true;
   $("loginView").hidden = false;
   $("pw").focus();
 }
@@ -87,6 +88,7 @@ async function load() {
   $("loginView").hidden = true;
   $("adminView").hidden = false;
   $("logoutBtn").hidden = false;
+  $("sweatLink").hidden = false;
 
   const clipCount = data.sessions.reduce((n, s) => n + s.clips.length, 0);
   $("totals").textContent =

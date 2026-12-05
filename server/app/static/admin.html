@@ -9,12 +9,15 @@
   <link rel="icon" href="/static/favicon.svg?v=2" type="image/svg+xml">
   <link rel="icon" href="/static/favicon-32.png?v=2" type="image/png" sizes="32x32">
   <link rel="apple-touch-icon" href="/static/apple-touch-icon.png?v=2">
-  <link rel="stylesheet" href="/static/style.css?v=14">
+  <link rel="stylesheet" href="/static/style.css?v=30">
 </head>
 <body>
   <header class="topbar">
     <a href="/" class="brand">Smash Clips <span class="admin-tag">Admin</span></a>
-    <button id="logoutBtn" class="link" hidden>Log out of admin</button>
+    <span class="admin-links">
+      <a id="sweatLink" href="/#/stats?view=sweat" hidden>💪 Sweat mode stats</a>
+      <button id="logoutBtn" class="link" hidden>Log out of admin</button>
+    </span>
   </header>
 
   <!-- Admin login -->
@@ -40,6 +43,6 @@
     <p id="empty" class="muted" hidden>No sessions.</p>
   </main>
 
-  <script src="/static/admin.js?v=6"></script>
+  <script src="/static/admin.js?v=7"></script>
 </body>
 </html>
