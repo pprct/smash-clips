@@ -614,3 +614,16 @@ main.session.recap-on { display: block; }
 .recap-clip-text { display: flex; flex-direction: column; gap: 4px; }
 .recap-fact { display: flex; justify-content: space-between; gap: 16px; padding: 8px 0; border-top: 1px solid var(--line); font-size: 15px; }
 .recap-fact span:last-child { text-align: right; }
+
+/* Recap squares: character icon framed by the result (the legend keeps plain swatches) */
+.recap-grid .recap-cell.icon { background: var(--viz-track); display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.recap-grid .recap-cell.icon img { width: 82%; height: 82%; object-fit: contain; pointer-events: none; }
+.recap-grid .recap-cell.icon.W { border: 3px solid var(--viz); }
+.recap-grid .recap-cell.icon.S { border: 3px solid #ffb44a; }
+.recap-grid .recap-cell.icon.L { border: 2px solid #4a5163; }
+.recap-grid .recap-cell.icon.L img { opacity: .45; filter: grayscale(.6); }
+.recap-grid .recap-cell.icon.U { border: 2px dashed #6b7385; }
+.recap-legend .recap-cell.W, .recap-legend .recap-cell.S, .recap-legend .recap-cell.L { background: var(--viz-track); }
+.recap-legend .recap-cell.W { border: 3px solid var(--viz); }
+.recap-legend .recap-cell.S { border: 3px solid #ffb44a; }
+.recap-legend .recap-cell.L { border: 2px solid #4a5163; }

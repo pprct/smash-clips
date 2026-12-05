@@ -175,7 +175,7 @@ function renderRecap() {
 
   // Game by game: a row per player, a square per game.
   const n = d.wins.length;
-  const gridStyle = `grid-template-columns: 110px repeat(${n}, minmax(14px, 36px)); min-width: ${110 + n * 22}px`;
+  const gridStyle = `grid-template-columns: 110px repeat(${n}, minmax(26px, 40px)); min-width: ${110 + n * 31}px`;
   const jump = (w) => setRecap(false, w.g.start ?? w.lo);
   const cellTitle = (w, c, ch) => `${gameName(w.g)}: ${{ W: "won", L: "lost", "?": "no winner set", "-": "sat out" }[c]}${ch ? ` (${ch})` : ""}`;
   const grid = el("div", { className: "recap-grid", style: gridStyle },
@@ -186,13 +186,17 @@ function renderRecap() {
       ...d.wins.map((w, i) => {
         const c = p.cells[i];
         const cls = c === "-" ? "A" : c === "?" ? "U" : p.streak[i] ? "S" : c;
-        return el("button", { className: `recap-cell ${cls}`, title: cellTitle(w, c, p.charAt[i]),
-          "aria-label": cellTitle(w, c, p.charAt[i]), onclick: () => jump(w) });
+        // The character's icon, framed by the result: blue = won, gold = part of a 5+ win run,
+        // grey = lost (icon dimmed), dashed = no winner set. Empty dashed box = sat out.
+        const ch = p.charAt[i];
+        return el("button", { className: `recap-cell ${cls}${ch ? " icon" : ""}`, title: cellTitle(w, c, ch),
+          "aria-label": cellTitle(w, c, ch), onclick: () => jump(w) },
+          ...(ch && c !== "-" ? [el("img", { src: charIcon(ch), alt: "", loading: "lazy" })] : []));
       })]),
     el("span"),
     ...d.wins.map((w) => el("span", { className: "recap-mode num", textContent: String(w.number) })));
   const legend = el("span", { className: "recap-legend" },
-    ...[["W", "Won"], ["S", "Win streak of 5+"], ["L", "Lost"], ["U", "No winner set"], ["A", "Sat out"]]
+    ...[["W", "Won"], ["S", "Win streak of 5+"], ["L", "Lost"], ["U", "No winner set"], ["A", "Sat out"]]  // borders, as on the squares
       .map(([cls, label]) => el("span", {}, el("i", { className: `recap-cell ${cls}` }), document.createTextNode(label))));
   parts.push(card("", el("div", { className: "row-between recap-grid-head" }, el("h3", { textContent: "Game by game" }), legend),
     el("div", { className: "recap-scroll" }, grid),
