@@ -66,6 +66,7 @@ function showHome() {
   if (tab === "storage" && !isAdmin) tab = "sessions";
   if (main.getAttribute("src")) { main.removeAttribute("src"); main.load(); }
   clearCams();
+  exitAnalysis(true);
   $("sessionView").hidden = true;
   $("listView").hidden = false;
   document.body.classList.remove("in-session");
@@ -116,6 +117,8 @@ $("refreshBtn").onclick = () => showList(true);
 
 // ---------- one session ----------
 async function openSession(id, jumpTo = null) {
+  const notebookId = (location.hash.match(/[?&]a=(a[0-9a-f]{8})\b/) || [])[1];  // Pro: #/s/<id>?a=<notebook>
+  exitAnalysis(true);
   $("listView").hidden = true;
   $("sessionView").hidden = false;
   document.body.classList.add("in-session");
@@ -161,6 +164,7 @@ async function openSession(id, jumpTo = null) {
   showTab(savedTab());
   updateNowPlaying(true);
   setRecap(recapWanted());  // admin only; ?view=recap opens on the recap
+  if (notebookId && session.admin) openNotebookFromUrl(notebookId);
 }
 
 // ---------- sidebar tabs: Clips | Games ----------
@@ -433,6 +437,12 @@ const SHORTCUTS = [
     ["Shift+I / Shift+O", "Jump to In / Out"],
     ["P", "Play In \u2192 Out"],
   ]],
+  ["Analysis (Pro)", [
+    ["S / G / N", "Snap a still / a GIF / a note only"],
+    ["D / A / C / T", "Pen / arrow / circle / text"],
+    ["Ctrl+Z", "Undo the last mark"],
+    ["Enter / Esc", "Save / cancel the entry"],
+  ]],
   ["", [["B", "Hide / show the side panel"], ["?", "Show this list"]]],
 ];
 
@@ -463,7 +473,7 @@ function showShortcuts() {
   if (!d) {
     d = el("dialog", { id: "shortcutsDialog", className: "sweat-dialog keys-dialog", "aria-labelledby": "keysTitle" },
       el("h3", { id: "keysTitle", textContent: "Keyboard shortcuts" }),
-      ...SHORTCUTS.map(([title, rows]) => el("div", { className: "keys-group" },
+      ...SHORTCUTS.filter(([title]) => isAdmin || !title.includes("Pro")).map(([title, rows]) => el("div", { className: "keys-group" },
         ...(title ? [el("div", { className: "keys-title muted small", textContent: title })] : []),
         ...rows.map(([k, what]) => el("div", { className: "keys-row" },
           el("span", {}, ...k.split(" / ").flatMap((part, n) => [...(n ? [" / "] : []), el("kbd", { textContent: part })])),
@@ -572,7 +582,8 @@ function renderTimelineMarkers() {
   $("tlMarkers").replaceChildren(
     ...hotkeys.map((mk) => el("div", { className: "tl-marker kind-marker", title: `${mk.label} (${fmt(mk.time, false)})`,
                                        style: `left:${pct(mk.time)}%` })),
-    ...(session ? gameTimelineElements() : []));
+    ...(session ? gameTimelineElements() : []),
+    ...analysisTimelineElements());
 }
 
 let drag = null;   // "seek" | "in" | "out" | "pair" (handles overlap: first move decides)
@@ -785,7 +796,10 @@ function clipCard(c, isNew) {
         el("a", { href: c.share_url, target: "_blank", rel: "noopener", className: "small", textContent: "Watch" }),
         el("a", { href: c.download_url, className: "small", textContent: "Download" }),
         copyBtn,
-        publicBtn)));
+        publicBtn,
+        ...(isAdmin ? [el("button", { className: "link small an-open", textContent: "Analyze",
+          title: "Pro: snap and annotate moments from this clip, with notes",
+          onclick: () => { main.pause(); main.currentTime = c.start; analyzeTarget({ clip: c.id, clipObj: c }); } })] : []))));
 }
 
 $("logoutBtn").onclick = async () => {

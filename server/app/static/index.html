@@ -8,7 +8,7 @@
   <link rel="icon" href="/static/favicon.svg?v=2" type="image/svg+xml">
   <link rel="icon" href="/static/favicon-32.png?v=2" type="image/png" sizes="32x32">
   <link rel="apple-touch-icon" href="/static/apple-touch-icon.png?v=2">
-  <link rel="stylesheet" href="/static/style.css?v=34">
+  <link rel="stylesheet" href="/static/style.css?v=35">
 </head>
 <body>
   <header class="topbar">
@@ -144,6 +144,9 @@
       </section>
 
       <div id="markers" class="markers" hidden></div>
+
+      <!-- Analysis room (Pro): replaces the In/Out card while a notebook is open. analysis.js -->
+      <section id="anCard" class="card an-card" hidden></section>
     </div>
 
     <aside class="session-side">
@@ -165,6 +168,9 @@
       </div>
     </aside>
 
+    <!-- Analysis notebook (Pro): replaces the Clips | Games | Players panel. analysis.js -->
+    <aside id="anSide" class="session-side an-side" hidden></aside>
+
     <!-- Night recap (admin only): replaces the player and sidebar while it's on. recap.js -->
     <section id="recapView" class="recap-view" hidden></section>
 
@@ -173,10 +179,11 @@
     <datalist id="sessionPlayerList"></datalist> <!-- this session's players (name boxes in games) -->
   </main>
 
-  <script src="/static/games.js?v=17"></script>
+  <script src="/static/games.js?v=18"></script>
   <script src="/static/library.js?v=16"></script>
   <script src="/static/recap.js?v=3"></script>
   <script src="/static/storage.js?v=1"></script>
-  <script src="/static/app.js?v=25"></script>
+  <script src="/static/analysis.js?v=1"></script>
+  <script src="/static/app.js?v=26"></script>
 </body>
 </html>
