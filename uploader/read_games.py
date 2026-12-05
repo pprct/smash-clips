@@ -182,7 +182,11 @@ def read_text(img):
     text finder skips."""
     if img.size == 0:
         return ""
-    result = ocr().text_recognizer([np.ascontiguousarray(img)])
+    o = ocr()
+    # The recogniser's name depends on the RapidOCR version: text_recognizer up to 1.2,
+    # text_rec from 1.3 on (same input and output).
+    recognise = getattr(o, "text_recognizer", None) or getattr(o, "text_rec")
+    result = recognise([np.ascontiguousarray(img)])
     return result[0][0][0] if result and result[0] else ""
 
 
@@ -564,7 +568,11 @@ def read_all(path, games, on_progress=None):
     chars = Characters(site_games().CHARACTERS)
     out = []
     for i, g in enumerate(games):
-        out.append(read_game(path, g.get("start"), g.get("end"), chars))
+        try:
+            out.append(read_game(path, g.get("start"), g.get("end"), chars))
+        except Exception as e:  # one game that can't be read shouldn't lose all the others
+            print(f"\n  Game {i + 1} couldn't be read ({e}); left empty.")
+            out.append(None)
         if on_progress:
             on_progress(i + 1, len(games))
     return out
