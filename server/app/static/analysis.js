@@ -8,6 +8,7 @@
 const AN_TAGS = ["Neutral", "Advantage", "Disadvantage", "Edgeguard", "Ledge", "Habit"];
 const AN_COLORS = [["#ff3b30", "Red"], ["#111111", "Black"], ["#ffd60a", "Yellow"], ["#ffffff", "White"], ["#34c759", "Green"]];
 const AN_TOOLS = [["pen", "Pen", "D"], ["arrow", "Arrow", "A"], ["circle", "Circle", "C"], ["text", "Text", "T"]];
+const AN_GIF_DEFAULT = 5;  // seconds; 1 to 10 (analysis.py: GIF_DEFAULT, GIF_MAX)
 const AN_OVERLAY_WIDTH = 1280;  // the drawing is sent at this width (the server's still width)
 
 const an = {
@@ -25,6 +26,9 @@ const analyzing = () => !!an.nb;
 const anBase = () => `/api/admin/sessions/${session.id}/analyses`;
 
 // ---------- opening and closing ----------
+// The notebook made for a game or clip, if there is one (newest first: the server sorts them).
+const analysisFor = (key, id) => (session?.analyses || []).find((a) => a.of?.[key] === id);
+
 // From a game row or a clip: open its notebook (the newest, if there are several) or start one.
 async function analyzeTarget(target) {
   const key = target.game ? "game" : "clip";
@@ -86,7 +90,7 @@ function exitAnalysis(keepUrl = false) {
   if (an.canvas) an.canvas.hidden = true;
   if (!keepUrl && session) setRecap(false);  // puts the switch and the plain #/s/<id> address back
   renderTimelineMarkers();
-  if (session) renderGames();
+  if (session) { renderGames(); renderClips(); }
 }
 
 // app.js: a session page opened with ?a=<id> in its address
@@ -120,7 +124,7 @@ function anRenderCard() {
   const kindSeg = el("span", { className: "segmented" }, ...["still", "gif", "note"].map((k) => el("button", {
     className: `small-btn${d.kind === k ? " on" : ""}`, textContent: { still: "Still", gif: "GIF", note: "Note only" }[k],
     onclick: () => { d.kind = k; d.changed = true; anRenderCard(); } })));
-  const len = el("input", { type: "range", min: 1, max: 6, step: 0.5, value: d.len, "aria-label": "GIF length" });
+  const len = el("input", { type: "range", min: 1, max: 10, step: 0.5, value: d.len, "aria-label": "GIF length" });
   const lenText = el("strong", { textContent: `${Number(d.len).toFixed(1)} s` });
   len.oninput = () => { d.len = Number(len.value); d.changed = true; lenText.textContent = `${d.len.toFixed(1)} s`; anRenderWhen(); };
   const note = el("textarea", { id: "anNote", rows: 3, placeholder: "What happened here?", value: d.note });
@@ -166,14 +170,14 @@ function beginSnap(kind) {
   if (!analyzing()) return;
   main.pause();
   if (an.draft && !an.draft.id) { an.draft.kind = kind; anRenderCard(); return; }
-  an.draft = { kind, len: 3, shapes: [], note: "", tags: new Set(), changed: true };
+  an.draft = { kind, len: AN_GIF_DEFAULT, shapes: [], note: "", tags: new Set(), changed: true };
   anRenderCard();
 }
 
 function editEntry(e) {
   main.pause();
   main.currentTime = e.t;
-  an.draft = { id: e.id, kind: e.kind, len: e.len || 3, shapes: JSON.parse(JSON.stringify(e.shapes || [])),
+  an.draft = { id: e.id, kind: e.kind, len: e.len || AN_GIF_DEFAULT, shapes: JSON.parse(JSON.stringify(e.shapes || [])),
                note: e.note || "", tags: new Set(e.tags || []), t0: e.t, changed: false };
   anRenderCard();
   $("anCard").scrollIntoView({ block: "nearest", behavior: "smooth" });
@@ -333,7 +337,7 @@ function analysisTimelineElements() {
   if (!an.nb) return [];
   return an.nb.entries.map((e) => el("div", {
     className: `tl-marker an-tl${e.kind === "gif" ? " gif" : ""}`, title: `${fmt(e.t)} ${e.note || ""}`,
-    style: e.kind === "gif" ? `left:${pct(Math.max(0, e.t - (e.len || 3)))}%;width:${pct(e.t) - pct(Math.max(0, e.t - (e.len || 3)))}%`
+    style: e.kind === "gif" ? `left:${pct(Math.max(0, e.t - (e.len || AN_GIF_DEFAULT)))}%;width:${pct(e.t) - pct(Math.max(0, e.t - (e.len || AN_GIF_DEFAULT)))}%`
                             : `left:${pct(e.t)}%` }));
 }
 
