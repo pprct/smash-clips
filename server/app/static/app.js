@@ -62,20 +62,22 @@ window.addEventListener("hashchange", route);
 
 // ---------- home: Sessions | Stats | Find ----------
 function showHome() {
-  const tab = (location.hash.match(/^#\/(stats|find)\b/) || [])[1] || "sessions";
+  let tab = (location.hash.match(/^#\/(stats|find|storage)\b/) || [])[1] || "sessions";
+  if (tab === "storage" && !isAdmin) tab = "sessions";
   if (main.getAttribute("src")) { main.removeAttribute("src"); main.load(); }
   clearCams();
   $("sessionView").hidden = true;
   $("listView").hidden = false;
   document.body.classList.remove("in-session");
   document.title = "Smash Clips";
-  for (const t of ["sessions", "stats", "find"]) {
+  for (const t of ["sessions", "stats", "find", "storage"]) {
     $(`${t}Pane`).hidden = t !== tab;
     const link = $(`homeTab${t[0].toUpperCase()}${t.slice(1)}`);
     if (t === tab) link.setAttribute("aria-current", "page"); else link.removeAttribute("aria-current");
   }
   if (tab === "stats") showStats();
   else if (tab === "find") showFind();
+  else if (tab === "storage") adminStorage.load();
   else showList();
 }
 
@@ -158,6 +160,7 @@ async function openSession(id, jumpTo = null) {
   setSaveStatus("");
   showTab(savedTab());
   updateNowPlaying(true);
+  setRecap(recapWanted());  // admin only; ?view=recap opens on the recap
 }
 
 // ---------- sidebar tabs: Clips | Games ----------
@@ -481,7 +484,7 @@ function isTyping(t) {
 
 // Capture phase: runs before the video's own controls, so a focused player doesn't act twice.
 window.addEventListener("keydown", (e) => {
-  if ($("sessionView").hidden || !session || isTyping(e.target)) return;
+  if ($("sessionView").hidden || recapOn || !session || isTyping(e.target)) return;
   if (e.ctrlKey || e.metaKey || e.altKey) return;  // leave copy/paste and browser shortcuts alone
   if (document.querySelector("dialog[open]")) return;
   let k = e.key;
@@ -772,5 +775,14 @@ $("logoutBtn").onclick = async () => {
   location.href = "/";
 };
 
+// Admin login (from /admin): the red Admin tag stays at the top and the Storage tab shows.
+let isAdmin = false;
+async function loadMe() {
+  try { isAdmin = !!(await api("/api/me")).admin; } catch { isAdmin = false; }
+  document.body.classList.toggle("is-admin", isAdmin);
+  $("adminTag").hidden = !isAdmin;
+  $("homeTabStorage").hidden = !isAdmin;
+}
+
 loadGameMeta();
-route();
+loadMe().then(route);
