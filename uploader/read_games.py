@@ -296,7 +296,12 @@ def read_versus_frame(img, chars):
         if len(here) > 1:
             return None  # two fighters in one panel: not the versus screen (or a misread)
         char = here[0] if here else None
-        char_read = ""
+        char_read = fuzzy = ""
+        if char is not None:  # only close to a fighter's name? It may be a Mii's ("Sams")
+            idx = next(i for c, cx, i in found if lo <= cx < hi)
+            raw = "".join(toks[i]["text"] for i in sorted(idx, key=lambda i: toks[i]["y0"]))
+            if key(raw) not in chars.by_key and not all(key(toks[i]["text"]) in chars.by_key for i in idx):
+                fuzzy = raw.strip()[:40]
         if char is None:  # no fighter's name: take the big text up top (a Mii's own name)
             big = [i for i, t in enumerate(toks) if i not in used and lo <= t["cx"] < hi
                    and t["cy"] < NAME_ROWS and t["y1"] - t["y0"] >= 25 and len(key(t["text"])) >= 1]
@@ -311,7 +316,8 @@ def read_versus_frame(img, chars):
         name = max(names, key=lambda t: t["cy"])["text"].strip() if names else ""
         x0, x1 = BAR_X.get(n, BAR_X_DEFAULT)
         bar = img[BAR[0]:BAR[1], int(lo + width * x0):int(lo + width * x1)]
-        panels.append({"character": char, "char_read": char_read, "read": name, "colour": colour_of(bar)})
+        panels.append({"character": char, "char_read": char_read, "fuzzy": fuzzy, "read": name,
+                       "colour": colour_of(bar)})
     if not any(p["character"] for p in panels) and len(tags) != n:
         return None  # nothing but unknown names, and no tags to vouch for them
     if len(found) < 2 and len(tags) != n and n > 2:
@@ -430,10 +436,13 @@ def read_versus(path, start, chars):
         out.append({"character": None if c == UNREAD else c,
                     "char_read": (vote([p[k]["char_read"] for p in seen]) or "") if c == UNREAD else "",
                     "mii": None,
+                    "fuzzy": (vote([p[k]["fuzzy"] for p in seen]) or "") if c != UNREAD else "",
                     "read": vote([p[k]["read"] for p in seen]) or "",
                     "colour": vote([p[k]["colour"] for p in seen])})
-    unknown = [k for k, p in enumerate(out) if p["character"] is None]
-    if unknown:  # a Mii's own name: look at its picture, on a few of the frames read
+    # A Mii's own name (or one only close to a fighter's): look at its picture, on a few of
+    # the frames read.
+    unknown = [k for k, p in enumerate(out) if p["character"] is None or p["fuzzy"]]
+    if unknown:
         guesses = {k: [] for k in unknown}
         for t in times[len(times) // 2:][:3]:
             img = next(frames(path, t, 0.5, 2), (None, None))[1]
@@ -443,7 +452,13 @@ def read_versus(path, start, chars):
                 lo, hi = panel_bounds(len(out), k)
                 guesses[k].append(which_mii(img[:, lo:hi]))
         for k in unknown:
-            out[k]["mii"] = vote(guesses[k], at_least=2)
+            mii = vote(guesses[k], at_least=2)
+            if out[k]["character"] is None:
+                out[k]["mii"] = mii
+            elif mii and mii != out[k]["character"]:  # "Sams" was a Mii, not Samus
+                out[k].update(character=None, char_read=out[k]["fuzzy"], mii=mii)
+    for p in out:
+        p.pop("fuzzy")
     return out
 
 
