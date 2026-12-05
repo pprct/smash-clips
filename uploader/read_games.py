@@ -12,6 +12,12 @@ the game shows around it, with RapidOCR (offline text reading, installed by requ
     NEXT BATTLE".
 
 Nothing has to be set up for new characters or costumes: the character's name is printed.
+Mii fighters are the exception: in local games the screen shows the Mii's own name ("1332"),
+not "MII BRAWLER". Players are counted by their P1/P2/CPU tags, so such a fighter still gets
+its row; its picture on the versus screen (always the same plain look, whatever the costume)
+is then compared with the samples in mii_samples/ to tell Brawler, Swordfighter and Gunner
+apart. If that isn't clear either, the character is left empty, with what was read kept as
+"char_read" so the Games tab can show it, and the rest of the game is still filled in.
 A nickname is matched to the site's roster (everyone who has played, plus the spellings
 people confirmed before); one that matches nobody is left empty, with what was read kept as
 "read" so the Games tab can ask "Who's this?".
@@ -81,6 +87,16 @@ class Characters:
         for k, c in CHARACTER_ALIASES.items():
             if c in names:
                 self.by_key.setdefault(k, c)
+
+    def with_fighters(self, reads):
+        """A copy that also knows on-screen names read on the versus screen that aren't
+        fighters (Mii names): they snap to UNREAD + the text read. Real names come first."""
+        out = Characters.__new__(Characters)
+        out.by_key = dict(self.by_key)
+        for r in reads:
+            if len(key(r)) >= 2:
+                out.by_key.setdefault(key(r), UNREAD + r)
+        return out
 
     def snap(self, text):
         """The fighter whose name this is, allowing for a misread letter or two; else None."""
@@ -235,7 +251,19 @@ def vote(values, at_least=1):
 # ---------------------------------------------------------------------------
 # The three screens
 # ---------------------------------------------------------------------------
-JUNK = re.compile(r"^(p\d|cpu|\d+|[\d:.%\-]+|ok|vs\.?)$", re.I)
+JUNK = re.compile(r"^(p\d|\dp|cpu|\d+|[\d:.%\-]+|ok|vs\.?)$", re.I)
+# The player tag at the top left of each versus panel ("P1", or "1P" in some versions; OCR
+# reads "PI" now and then).
+TAG = re.compile(r"^(p[1-4il]|[1-4il]p|cpu)$", re.I)
+TAG_ROWS = 80      # tags and fighter names are in the top ~100 rows (720p); nicknames lower
+NAME_ROWS = 105
+UNREAD = "?"       # marks an on-screen fighter name that isn't a fighter (a Mii's name)
+
+
+def ident(panel):
+    """What identifies a panel's fighter on later screens: the character, else UNREAD + the
+    name read on screen."""
+    return panel["character"] or UNREAD + (panel.get("char_read") or "")
 VERSUS_ROWS = 200  # the versus screen's names and colour bars are all in the top 200 rows
 BAR = (112, 133)   # rows of the coloured strip behind each nickname (720p)
 # Which part of a panel's width that strip covers: with 2 players it's only under the
@@ -248,46 +276,190 @@ def read_versus_frame(img, chars):
     """One versus-screen frame: [{character, read, colour}] left to right, or None."""
     toks = tokens(img)
     found = find_characters(toks, chars)
-    n = len(found)
+    # How many players: one P1/P2/CPU tag each. Counting fighter names instead would miss a
+    # Mii (its own name is shown) and squeeze the others into the wrong panels.
+    tags = [i for i, t in enumerate(toks) if TAG.match(t["text"].strip()) and t["cy"] < TAG_ROWS]
+    if 2 <= len(tags) <= 4 and len(tags) >= len(found):
+        n = len(tags)
+    else:  # tags misread: count the big names up top instead (a two-line name counts once)
+        xs = sorted(t["cx"] for i, t in enumerate(toks) if i not in tags and t["cy"] < NAME_ROWS
+                    and t["y1"] - t["y0"] >= 30 and len(key(t["text"])) >= 1)
+        n = max(len(found), sum(1 for k, x in enumerate(xs) if k == 0 or x - xs[k - 1] > 0.08 * W))
     if not 2 <= n <= 4:
         return None
-    used = set().union(*(idx for _, _, idx in found))
+    used = set().union(set(tags), *(idx for _, _, idx in found))
     panels = []
-    left, width = 24, (W - 48) / n
     for k in range(n):
-        lo, hi = left + k * width, left + (k + 1) * width
-        char = next((c for c, cx, _ in found if lo <= cx < hi), None)
+        lo, hi = panel_bounds(n, k)
+        width = hi - lo
+        here = [c for c, cx, _ in found if lo <= cx < hi]
+        if len(here) > 1:
+            return None  # two fighters in one panel: not the versus screen (or a misread)
+        char = here[0] if here else None
+        char_read = fuzzy = ""
+        if char is not None:  # only close to a fighter's name? It may be a Mii's ("Sams")
+            idx = next(i for c, cx, i in found if lo <= cx < hi)
+            raw = "".join(toks[i]["text"] for i in sorted(idx, key=lambda i: toks[i]["y0"]))
+            if key(raw) not in chars.by_key and not all(key(toks[i]["text"]) in chars.by_key for i in idx):
+                fuzzy = raw.strip()[:40]
+        if char is None:  # no fighter's name: take the big text up top (a Mii's own name)
+            big = [i for i, t in enumerate(toks) if i not in used and lo <= t["cx"] < hi
+                   and t["cy"] < NAME_ROWS and t["y1"] - t["y0"] >= 25 and len(key(t["text"])) >= 1]
+            if not big:
+                return None  # a panel without a name: not the versus screen
+            top = max(big, key=lambda i: toks[i]["y1"] - toks[i]["y0"])
+            used.add(top)
+            char_read = toks[top]["text"].strip()[:40]
         names = [t for i, t in enumerate(toks) if i not in used and lo <= t["cx"] < hi
                  and not JUNK.match(t["text"].strip()) and len(key(t["text"])) >= 1]
         # The nickname sits below the character's name; take the lowest such text.
         name = max(names, key=lambda t: t["cy"])["text"].strip() if names else ""
         x0, x1 = BAR_X.get(n, BAR_X_DEFAULT)
         bar = img[BAR[0]:BAR[1], int(lo + width * x0):int(lo + width * x1)]
-        panels.append({"character": char, "read": name, "colour": colour_of(bar)})
-    if sum(p["character"] is not None for p in panels) != n:
-        return None  # two names in one panel, or a panel without one: not the versus screen
+        panels.append({"character": char, "char_read": char_read, "fuzzy": fuzzy, "read": name,
+                       "colour": colour_of(bar)})
+    if not any(p["character"] for p in panels) and len(tags) != n:
+        return None  # nothing but unknown names, and no tags to vouch for them
+    if len(found) < 2 and len(tags) != n and n > 2:
+        return None  # 3-4 players counted from names alone needs at least two real fighters
     return panels
 
 
+# ---------------------------------------------------------------------------
+# Mii fighters by their picture
+# ---------------------------------------------------------------------------
+# On the versus screen every Mii Brawler looks the same (a black head and the plain default
+# outfit, whatever costume is picked), and so does every Swordfighter and Gunner. Samples of
+# each are in mii_samples/<fighter>/*.png (make more with dev/add_mii_sample.py); a panel
+# is compared with them by outline (edges), so the panel's colour doesn't matter.
+MII_SAMPLES = HERE / "mii_samples"
+MII_SCALES = [0.8 * 1.04 ** i for i in range(13)]  # 3-4 players show fighters ~13% smaller
+MII_SURE = 0.45    # best match needed (other fighters score ~0.2, a real match 0.55-0.75)
+MII_MARGIN = 0.15  # and how far ahead of the next-best fighter
+_mii = None
+
+
+def _edges(img):
+    import cv2
+    g = cv2.GaussianBlur(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY).astype(np.float32), (5, 5), 0)
+    return cv2.magnitude(cv2.Sobel(g, cv2.CV_32F, 1, 0), cv2.Sobel(g, cv2.CV_32F, 0, 1))
+
+
+def mii_samples():
+    """{fighter: [edge images]} from mii_samples/."""
+    global _mii
+    if _mii is None:
+        import cv2
+        _mii = {}
+        for folder in sorted(MII_SAMPLES.glob("*")):
+            imgs = [cv2.imread(str(f)) for f in sorted(folder.glob("*.png"))]
+            imgs = [i for i in imgs if i is not None]
+            if folder.is_dir() and imgs:
+                _mii[folder.name] = [[_edges(cv2.resize(i, None, fx=s, fy=s, interpolation=cv2.INTER_AREA))
+                                      for s in MII_SCALES] for i in imgs]
+    return _mii
+
+
+def mii_head(panel):
+    """The Mii's black head on a versus panel: (x, y, w, h), or None."""
+    import cv2
+    dark = (panel.max(axis=2) < 35).astype(np.uint8)
+    dark[:100], dark[450:] = 0, 0
+    n, _, stats, _ = cv2.connectedComponentsWithStats(dark)
+    if n < 2:
+        return None
+    x, y, w, h, area = stats[1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))]
+    return (int(x), int(y), int(w), int(h)) if area > 15000 and w > 120 and h > 180 else None
+
+
+def mii_sample(panel, w=260, h=430):
+    """The part of a versus panel kept as a sample: around and below the Mii's head."""
+    import cv2
+    head = mii_head(panel)
+    if not head:
+        return None
+    x, y, hw, _ = head
+    cx = x + hw // 2
+    pad = cv2.copyMakeBorder(panel, 0, h, w, w, cv2.BORDER_CONSTANT, value=0)
+    return pad[max(0, y - 10):max(0, y - 10) + h, cx - w // 2 + w:cx + w // 2 + w]
+
+
+def which_mii(panel):
+    """Which Mii fighter a versus panel (full height) shows, by its picture; else None."""
+    import cv2
+    samples = mii_samples()
+    if not samples or panel.shape[1] < 100:
+        return None
+    pad = _edges(cv2.copyMakeBorder(panel[60:], 0, 0, 150, 150, cv2.BORDER_CONSTANT, value=0))
+    best = {}
+    for fighter, scaled in samples.items():
+        for one in scaled:
+            for t in one:
+                if t.shape[0] <= pad.shape[0] and t.shape[1] <= pad.shape[1]:
+                    v = float(cv2.matchTemplate(pad, t, cv2.TM_CCOEFF_NORMED).max())
+                    best[fighter] = max(best.get(fighter, -1), v)
+    ranked = sorted(best.items(), key=lambda kv: -kv[1])
+    if not ranked or ranked[0][1] < MII_SURE:
+        return None
+    if len(ranked) > 1 and ranked[0][1] - ranked[1][1] < MII_MARGIN:
+        return None
+    return ranked[0][0]
+
+
+def panel_bounds(n, k):
+    left, width = 24, (W - 48) / n
+    return int(left + k * width), int(left + (k + 1) * width)
+
+
 def read_versus(path, start, chars):
-    """The versus screen just before `start`: [{character, read, colour}] or None."""
-    seen = []
-    for _, img in frames(path, start - 14, 14.5, 2, 0, VERSUS_ROWS):
+    """The versus screen just before `start`: [{character, char_read, mii, read, colour}] or
+    None. mii: for a panel whose name wasn't a fighter, the Mii fighter its picture shows."""
+    seen, times = [], []
+    for t, img in frames(path, start - 14, 14.5, 2, 0, VERSUS_ROWS):
         panels = read_versus_frame(img, chars)
         if panels:
             seen.append(panels)
+            times.append(t)
             same = [p for p in seen if [q["character"] for q in p] == [q["character"] for q in panels]]
             if len(same) >= 4:  # enough agreeing frames
                 break
     if not seen:
         return None
-    layout = vote([tuple(q["character"] for q in p) for p in seen], at_least=2)
+    # None (a Mii's own name) is part of the layout; its spelling is voted on separately.
+    layout = vote([tuple(q["character"] or UNREAD for q in p) for p in seen], at_least=2)
     if not layout:
         return None
-    seen = [p for p in seen if tuple(q["character"] for q in p) == layout]
-    return [{"character": layout[k],
-             "read": vote([p[k]["read"] for p in seen]) or "",
-             "colour": vote([p[k]["colour"] for p in seen])} for k in range(len(layout))]
+    times = [t for t, p in zip(times, seen) if tuple(q["character"] or UNREAD for q in p) == layout]
+    seen = [p for p in seen if tuple(q["character"] or UNREAD for q in p) == layout]
+    out = []
+    for k, c in enumerate(layout):
+        out.append({"character": None if c == UNREAD else c,
+                    "char_read": (vote([p[k]["char_read"] for p in seen]) or "") if c == UNREAD else "",
+                    "mii": None,
+                    "fuzzy": (vote([p[k]["fuzzy"] for p in seen]) or "") if c != UNREAD else "",
+                    "read": vote([p[k]["read"] for p in seen]) or "",
+                    "colour": vote([p[k]["colour"] for p in seen])})
+    # A Mii's own name (or one only close to a fighter's): look at its picture, on a few of
+    # the frames read.
+    unknown = [k for k, p in enumerate(out) if p["character"] is None or p["fuzzy"]]
+    if unknown:
+        guesses = {k: [] for k in unknown}
+        for t in times[len(times) // 2:][:3]:
+            img = next(frames(path, t, 0.5, 2), (None, None))[1]
+            if img is None:
+                continue
+            for k in unknown:
+                lo, hi = panel_bounds(len(out), k)
+                guesses[k].append(which_mii(img[:, lo:hi]))
+        for k in unknown:
+            mii = vote(guesses[k], at_least=2)
+            if out[k]["character"] is None:
+                out[k]["mii"] = mii
+            elif mii and mii != out[k]["character"]:  # "Sams" was a Mii, not Samus
+                out[k].update(character=None, char_read=out[k]["fuzzy"], mii=mii)
+    for p in out:
+        p.pop("fuzzy")
+    return out
 
 
 BANNER_HEIGHT = 120  # the banner's letters are ~200 px tall (720p); results-screen names ~60
@@ -369,7 +541,7 @@ def banner_settles(banner, panels):
     colours = [p["colour"] for p in panels]
     if banner[0] == "team":
         return banner[1] in colours and (None not in colours)
-    return [p["character"] for p in panels].count(banner[1]) == 1
+    return [ident(p) for p in panels].count(banner[1]) == 1
 
 
 def read_game(path, start, end, chars):
@@ -377,6 +549,8 @@ def read_game(path, start, end, chars):
     out = {"players": None, "banner": None, "places": None}
     if start is not None:
         out["players"] = read_versus(path, start, chars)
+    # A Mii's own name can be on the victory banner and the results screen too.
+    chars = chars.with_fighters(p["char_read"] for p in out["players"] or [] if p.get("char_read"))
     if end is not None:
         out["banner"] = read_banner(path, end, chars)
         if out["players"] and not banner_settles(out["banner"], out["players"]):
@@ -419,7 +593,10 @@ def interpret(reading, roster):
     players = []
     for p in panels:
         name = match_name(p["read"], roster) if p["read"] else None
-        row = {"name": name or "", "character": p["character"] or ""}
+        char_read = p.get("char_read") or ""
+        row = {"name": name or "", "character": p["character"] or p.get("mii") or ""}
+        if char_read:  # the name on screen wasn't a fighter (a Mii's own name)
+            row["char_read"] = char_read[:40]
         if not name and p["read"]:
             row["read"] = p["read"][:40]
         players.append(row)
@@ -462,7 +639,7 @@ def interpret(reading, roster):
         elif mode != "teams" and colours.count(banner[1]) == 1:  # "teams of one"
             winner = {"player": colours.index(banner[1])}
     elif banner and banner[0] == "character":
-        idx = [k for k, p in enumerate(panels) if p["character"] == banner[1]]
+        idx = [k for k, p in enumerate(panels) if ident(p) == banner[1]]
         if len(idx) == 1:
             winner = {"team": players[idx[0]]["team"]} if mode == "teams" else {"player": idx[0]}
     if winner is None and places and len(places) == n:
@@ -490,6 +667,9 @@ def fill_game(game, reading, roster):
     by_name = {p["name"].lower(): p for p in got["players"] if p["name"]}
     for p in game["players"]:
         match = by_name.get((p.get("name") or "").lower())
+        if match and not p.get("character") and match.get("char_read") and not p.get("char_read"):
+            p["char_read"] = match["char_read"]
+            changed = True
         if match and not p.get("character") and match["character"]:
             p["character"] = match["character"]
             changed = True
@@ -532,7 +712,8 @@ def describe(game):
     """'Sam (Kirby), ? read as "Mark" (Pikachu); winner Sam' for the log."""
     def who(p):
         name = p.get("name") or (f'? read as "{p["read"]}"' if p.get("read") else "?")
-        return f"{name} ({p.get('character') or '?'})" + (f" [{p['team']}]" if p.get("team") else "")
+        char = p.get("character") or (f'? read as "{p["char_read"]}"' if p.get("char_read") else "?")
+        return f"{name} ({char})" + (f" [{p['team']}]" if p.get("team") else "")
     players = ", ".join(who(p) for p in game.get("players") or [])
     if not players:
         return "nothing read"

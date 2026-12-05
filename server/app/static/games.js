@@ -411,7 +411,11 @@ function editor(g) {
     const name = el("input", { type: "text", value: p.name || "", maxLength: 40, "aria-label": `Player ${k + 1} name`,
       placeholder: unknown ? "Who's this?" : "Pick a player", className: unknown ? "who" : "" });
     name.setAttribute("list", "sessionPlayerList");
-    const ch = el("input", { type: "text", value: p.character || "", placeholder: "Character", maxLength: 40, "aria-label": `Player ${k + 1} character` });
+    // The fighter's name on screen wasn't a fighter (a Mii's own name) and its picture
+    // didn't settle which Mii it is: ask.
+    const unknownChar = !p.character && p.char_read;
+    const ch = el("input", { type: "text", value: p.character || "", maxLength: 40, "aria-label": `Player ${k + 1} character`,
+      placeholder: unknownChar ? "Which Mii?" : "Character", className: unknownChar ? "who" : "" });
     ch.setAttribute("list", "charList");
     // Only this session's players: anything else is put back, with a note.
     // A "Who's this?" row also takes someone new (they're added to the session's players).
@@ -473,6 +477,7 @@ function editor(g) {
       p.character = known;
       ch.value = known;
       refreshWinnerLabels();
+      if (known && unknownChar) { charHint?.remove(); ch.classList.remove("who"); }
       changed();
     };
     const teams = g.mode === "teams";
@@ -486,12 +491,15 @@ function editor(g) {
     const remove = el("button", { className: "link", textContent: "✕", title: "Remove player", "aria-label": `Remove player ${k + 1}`,
       onclick: () => { g.players.splice(k, 1); g.winner = null; changed(true); } });
     const row = el("div", { className: `player-row${teams ? ` team-edge team-${p.team}` : ""}` }, win, team, name, ch, remove);
-    if (!unknown) return row;
+    const charHint = unknownChar ? el("p", { className: "muted small who-hint",
+      textContent: `Fighter on screen: "${p.char_read}". A Mii shows its own name there; pick which Mii fighter it is.` }) : null;
+    if (!unknown) return charHint ? el("div", {}, row, charHint) : row;
     const asRead = gameMeta.roster.find((r) => r.name.toLowerCase() === p.read.toLowerCase())?.name || p.read;
     return el("div", {}, row, el("p", { className: "muted small who-hint" },
       `On screen: "${p.read}". Pick who it is (they'll be recognised next time), or `,
       el("button", { className: "link small", textContent: `add "${asRead}"`,
-        onclick: () => { if (setName(asRead)) { p.name = asRead; if (!nameNowEverywhere(asRead)) changed(true); } } })));
+        onclick: () => { if (setName(asRead)) { p.name = asRead; if (!nameNowEverywhere(asRead)) changed(true); } } })),
+      ...(charHint ? [charHint] : []));
   });
 
   const modeToggle = g.players.length === MAX_PLAYERS ? el("div", { className: "edit-row" },
