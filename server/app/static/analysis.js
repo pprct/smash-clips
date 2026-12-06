@@ -20,6 +20,7 @@ const an = {
   canvas: null,
   stroke: null,      // shape being drawn right now
   summaryTimer: null,
+  loop: null,        // GIF preview playing on a loop: {start, end} in session time
 };
 
 const analyzing = () => !!an.nb;
@@ -82,6 +83,7 @@ function exitAnalysis(keepUrl = false) {
   const left = an.nb;
   const row = (session?.analyses || []).find((a) => a.id === left.id);
   if (row) { row.entries = left.entries.length; row.title = left.title; }
+  stopGifLoop();
   an.nb = null;
   an.draft = null;
   $("sessionView").classList.remove("analyzing");
@@ -123,10 +125,16 @@ function anRenderCard() {
     onclick: () => { an.color = c; anRenderCard(); } }));
   const kindSeg = el("span", { className: "segmented" }, ...["still", "gif", "note"].map((k) => el("button", {
     className: `small-btn${d.kind === k ? " on" : ""}`, textContent: { still: "Still", gif: "GIF", note: "Note only" }[k],
-    onclick: () => { d.kind = k; d.changed = true; anRenderCard(); } })));
+    onclick: () => { if (k !== "gif") stopGifLoop(); d.kind = k; d.changed = true; anRenderCard(); } })));
   const len = el("input", { type: "range", min: 1, max: 10, step: 0.5, value: d.len, "aria-label": "GIF length" });
   const lenText = el("strong", { textContent: `${Number(d.len).toFixed(1)} s` });
-  len.oninput = () => { d.len = Number(len.value); d.changed = true; lenText.textContent = `${d.len.toFixed(1)} s`; anRenderWhen(); };
+  len.oninput = () => {
+    d.len = Number(len.value); d.changed = true; lenText.textContent = `${d.len.toFixed(1)} s`;
+    if (an.loop) startGifLoop(an.loop.end); else anRenderWhen();  // a running preview follows the new length
+  };
+  const loopBtn = el("button", { id: "anLoopBtn", className: `small-btn${an.loop ? " on" : ""}`,
+    textContent: an.loop ? "■ Stop preview" : "▶ Preview loop", title: "Plays just the GIF's stretch, over and over (shortcut: R)",
+    onclick: toggleGifLoop });
   const note = el("textarea", { id: "anNote", rows: 3, placeholder: "What happened here?", value: d.note });
   note.oninput = () => { d.note = note.value; };
   note.onkeydown = (e) => {
@@ -146,6 +154,7 @@ function anRenderCard() {
       el("button", { className: "small-btn", textContent: "Clear", onclick: () => { d.shapes = []; d.changed = true; anPaint(); } }),
       el("span", { className: "muted small an-hint", textContent: "Draw on the video." }))] : []),
     ...(d.kind === "gif" ? [el("div", { className: "an-len" }, el("span", { className: "muted small", textContent: "GIF length" }), len, lenText,
+      loopBtn,
       el("span", { className: "muted small", textContent: "ending at the frame you're on; the drawing stays the whole time" }))] : []),
     note, tags,
     el("div", { className: "an-actions" },
@@ -157,13 +166,68 @@ function anRenderCard() {
   if (!d.id && d.kind === "note") note.focus({ preventScroll: true });
 }
 
+// The moment the snap is of: where the video is, or, while a GIF preview loops, where the GIF ends.
+const anSnapTime = () => (an.loop ? an.loop.end : main.currentTime);
+
 function anRenderWhen() {
+  anRenderGifRange();
   const box = $("anWhen");
   if (!box || !an.draft) return;
-  const t = main.currentTime;
+  const t = anSnapTime();
   const d = an.draft;
   box.textContent = d.kind === "gif" ? `${fmt(Math.max(0, t - d.len))} → ${fmt(t)}` : `at ${fmt(t)}`;
   box.classList.toggle("moved", d.t0 != null && Math.abs(t - d.t0) > 0.01);
+}
+
+// ---------- GIF preview: play the GIF's stretch on a loop in the player ----------
+function startGifLoop(end = anSnapTime()) {
+  const d = an.draft;
+  if (!d || d.kind !== "gif") return;
+  const start = Math.max(0, end - d.len);
+  an.loop = { start, end };
+  stopAt = end + 0.5;  // keeps app.js's stop-at-the-end-of-a-game from pausing the loop
+  main.currentTime = start;
+  main.play()?.catch?.(() => {});
+  anSyncLoopBtn();
+  anRenderWhen();
+}
+// Back on the GIF's last frame, paused (where it was snapped from).
+function stopGifLoop() {
+  if (!an.loop) return;
+  const end = an.loop.end;
+  an.loop = null;
+  stopAt = null;
+  main.pause();
+  main.currentTime = end;
+  anSyncLoopBtn();
+  anRenderWhen();
+}
+function toggleGifLoop() { if (an.loop) stopGifLoop(); else startGifLoop(); }
+function anSyncLoopBtn() {
+  const b = $("anLoopBtn");
+  if (!b) return;
+  b.textContent = an.loop ? "■ Stop preview" : "▶ Preview loop";
+  b.classList.toggle("on", !!an.loop);
+}
+(function anLoopTick() {  // every frame, so the jump back is on time (timeupdate is only ~4 a second)
+  const l = an.loop;
+  if (l && !main.paused && main.currentTime >= l.end - 0.03) main.currentTime = l.start;
+  requestAnimationFrame(anLoopTick);
+})();
+
+// The GIF's stretch, highlighted on the timeline while one is being made.
+function anRenderGifRange() {
+  const box = $("anGifRange");
+  const d = an.draft;
+  if (!box) return;
+  const on = !!(analyzing() && d && d.kind === "gif");
+  box.hidden = !on;
+  if (!on) return;
+  const end = anSnapTime();
+  const lo = pct(Math.max(0, end - d.len));
+  box.style.left = `${lo}%`;
+  box.style.width = `${Math.max(0.3, pct(end) - lo)}%`;
+  box.classList.toggle("looping", !!an.loop);
 }
 
 function beginSnap(kind) {
@@ -184,6 +248,7 @@ function editEntry(e) {
 }
 
 function cancelSnap() {
+  stopGifLoop();
   an.draft = null;
   an.stroke = null;
   anRenderCard();
@@ -193,6 +258,7 @@ function cancelSnap() {
 function saveSnap() {
   const d = an.draft;
   if (!d) return;
+  stopGifLoop();  // back on the GIF's last frame: that's the moment it's of
   const t = Math.round(main.currentTime * 1000) / 1000;
   const moved = d.t0 == null || Math.abs(t - d.t0) > 0.01;
   const body = { kind: d.kind, t, len: d.len, note: d.note.trim(), tags: [...d.tags],
@@ -335,10 +401,12 @@ async function anDeleteNotebook() {
 // Snaps on the session timeline
 function analysisTimelineElements() {
   if (!an.nb) return [];
-  return an.nb.entries.map((e) => el("div", {
+  const range = el("div", { id: "anGifRange", className: "an-gif-range", hidden: true, title: "The GIF being made" });
+  queueMicrotask(anRenderGifRange);
+  return [range, ...an.nb.entries.filter((e) => e.t > view.lo && e.t - (e.kind === "gif" ? (e.len || AN_GIF_DEFAULT) : 0) <= view.hi).map((e) => el("div", {
     className: `tl-marker an-tl${e.kind === "gif" ? " gif" : ""}`, title: `${fmt(e.t)} ${e.note || ""}`,
     style: e.kind === "gif" ? `left:${pct(Math.max(0, e.t - (e.len || AN_GIF_DEFAULT)))}%;width:${pct(e.t) - pct(Math.max(0, e.t - (e.len || AN_GIF_DEFAULT)))}%`
-                            : `left:${pct(e.t)}%` }));
+                            : `left:${pct(e.t)}%` }))];
 }
 
 // ---------- drawing on the video ----------
@@ -354,6 +422,8 @@ function anCanvasSetup() {
     new ResizeObserver(anSizeCanvas).observe(frame);
     main.addEventListener("timeupdate", anRenderWhen);  // app.js's player: ready by now
     main.addEventListener("seeked", anRenderWhen);
+    // Pausing during the GIF preview ends it (a piece of video reaching its end also says "pause": not that).
+    main.addEventListener("pause", () => { if (an.loop && !main.el?.ended) stopGifLoop(); });
   }
   if (an.canvas.parentNode !== frame) frame.append(an.canvas);
   an.canvas.hidden = false;
@@ -441,6 +511,7 @@ function anDown(e) {
   const d = an.draft;
   if (!d || d.kind === "note") return;
   e.preventDefault();
+  stopGifLoop();
   main.pause();
   const p = anPoint(e);
   if (an.tool === "text") {
@@ -484,7 +555,8 @@ window.addEventListener("keydown", (e) => {
   const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
   const tool = { d: "pen", a: "arrow", c: "circle", t: "text" }[k];
   let handled = true;
-  if (k === "s") beginSnap("still");
+  if (k === "r" && an.draft?.kind === "gif") toggleGifLoop();
+  else if (k === "s") beginSnap("still");
   else if (k === "g") beginSnap("gif");
   else if (k === "n") { beginSnap("note"); }
   else if (k === "Escape" && an.draft) cancelSnap();

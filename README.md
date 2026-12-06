@@ -17,13 +17,22 @@ browser, pick In/Out, choose which video and audio to include, and get a share l
 
 ## How it works, in plain language
 
-- **Two copies of every session.** The *originals* are your untouched recordings: big, with
-  3 separate audio tracks and the webcam as its own file. The *preview* is a small 720p copy
-  with all audio mixed together, which a browser can play and scrub smoothly. You browse the
-  preview, and clips are cut from the originals so they keep full quality.
-- **Previews are made on your PC, not the server.** Your PC already has the files and a
-  much stronger CPU/GPU than a cheap droplet. Making them there also means the server never
-  has to download a whole session.
+- **One full-quality video per game.** The uploader cuts each recording into back-to-back
+  pieces: one per game (from a few seconds before the countdown to after the win screen) and one
+  per stretch between games (menus, character select). The cuts are lossless copies at
+  keyframes, so together the pieces are exactly the recording, with nothing stored twice. The
+  player shows one game at a time and keeps the next and previous games loaded, so switching
+  games is instant. Times everywhere (games, clips, notes) stay on the session's own timeline.
+  See `server/app/pieces.py`.
+- **Between-game footage is deleted after 30 days** by a storage rule on the `between/` folder
+  (`python upload.py --expire-between 30`). If a game is added or stretched into that footage on
+  the site first, the server copies that piece into the session's own folder, so it's kept.
+- **No light preview any more** (Dec 2026). The uploader still makes a 720p copy on your PC to read
+  players and characters from, but doesn't upload it. Sessions uploaded before then keep their one
+  big original and preview, and the player and clipper still handle them; recordings browsers
+  can't play as they are (not H.264 + AAC) still go up that way, and `--single-file` forces it.
+- **Cutting happens on your PC, not the server.** Your PC already has the files and a
+  much stronger CPU/GPU than a cheap droplet.
 - **The server never streams the big videos itself.** The site hands your browser a temporary,
   private link straight into storage (a "presigned URL"). The droplet's bandwidth and CPU are
   only used for making clips.
@@ -215,6 +224,21 @@ without uploading it again:
 python upload.py --game "path\to\recording.mkv" --tracks game,skip,skip --redetect <session id>
 ```
 The session id is in the site's address (`#/s/<id>`). OBS hotkey markers are kept.
+
+A game's end is placed on the "GAME!" text (the sound matches about 1.5 s earlier, so the end is
+moved by `END_LATER` in `detect_games.py`; sessions uploaded before Dec 6 2026 have ends ~1.5 s
+early until they're re-cut, see below).
+
+### 5c. Cutting older sessions into a video per game
+Sessions uploaded before Dec 2026 are one big file. With their recordings still on your PC:
+```bash
+python upload.py --recut-folder "C:\path\to\recordings" --tracks game,skip,skip
+```
+It finds each session's recording by file name, checks it's the same length, cuts it into pieces
+and uploads them. Games edited on the site stay as they are; game ends nobody moved go 1.5 s later.
+Add `--dry-run` to see the pieces first, or use `--recut <session id> --game <file>` for one.
+The old big file and preview are kept until you check the session and run
+`python upload.py --delete-replaced <session id>` (it asks before deleting).
 
 The reference sounds are in `uploader/game_sounds.npz`, built from 32 real games with
 `dev/make_game_sounds.py` (its help explains how to rebuild them with more). Not tested yet:

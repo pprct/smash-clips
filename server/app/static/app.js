@@ -2,7 +2,7 @@
 "use strict";
 
 const $ = (id) => document.getElementById(id);
-const main = $("mainVideo");
+const main = new PiecePlayer($("mainVideo"));  // player.js: looks like one <video>, in session time
 const frame = $("frame");
 
 let session = null;   // current session (from /api/sessions/<id>)
@@ -64,7 +64,7 @@ window.addEventListener("hashchange", route);
 function showHome() {
   let tab = (location.hash.match(/^#\/(stats|find|storage)\b/) || [])[1] || "sessions";
   if (tab === "storage" && !isAdmin) tab = "sessions";
-  if (main.getAttribute("src")) { main.removeAttribute("src"); main.load(); }
+  main.clear();
   clearCams();
   exitAnalysis(true);
   $("sessionView").hidden = true;
@@ -129,6 +129,8 @@ async function openSession(id, jumpTo = null) {
   document.title = `${session.title} · Smash Clips`;
 
   // From Stats / Find: start at that game or clip (kept if HD fails and it falls back to Light).
+  // Otherwise start at the first game, not on the menus before it.
+  if (jumpTo == null) jumpTo = [...(session.games || [])].map((g) => g.start).filter((t) => t != null).sort((a, b) => a - b)[0] ?? null;
   if (jumpTo != null) resume = { t: jumpTo, play: false };
   setMainSource(wantHD(), jumpTo != null);
   const g = session.game || { width: 16, height: 9 };
@@ -322,6 +324,7 @@ main.addEventListener("pause", () => { cams.forEach((c) => c.video.pause()); syn
 main.addEventListener("seeked", () => syncCams(true));
 main.addEventListener("ratechange", () => { cams.forEach((c) => { c.video.playbackRate = main.playbackRate; }); });
 main.addEventListener("timeupdate", () => {
+  stopAtGameEnd();
   syncCams();
   updateNowPlaying();
   if (stopAt != null && main.currentTime >= stopAt) { main.pause(); stopAt = null; }
@@ -364,6 +367,15 @@ let usingHD = false;
 let resume = null; // {t, play} while a switch is loading, so a failed switch still keeps the spot
 function wantHD() { return localStorage.getItem(QUALITY_KEY) !== "light"; }
 function setMainSource(hd, keepTime) {
+  if (session.pieces) {  // one full-quality video per game (and per stretch between games)
+    usingHD = true;
+    const r = keepTime ? (resume || { t: main.currentTime, play: !main.paused }) : null;
+    resume = null;
+    main.setPieces(session.pieces);
+    if (r) { main.currentTime = r.t; if (r.play) main.play(); }
+    $("qualityBtn").hidden = true;
+    return;
+  }
   usingHD = hd && !!session.original_url;
   if (keepTime) resume = resume || { t: main.currentTime, play: !main.paused };
   else resume = null;
@@ -430,7 +442,8 @@ const SHORTCUTS = [
   ]],
   ["Games", [
     ["\u2191 / \u2193", "Previous / next game"],
-    ["Home / End", "Start / end of the session"],
+    ["Home / End", "Start / end of what the timeline shows"],
+    ["W", "Timeline: one game / whole session"],
   ]],
   ["Clips", [
     ["I / O", "Set In / Out"],
@@ -442,6 +455,7 @@ const SHORTCUTS = [
     ["D / A / C / T", "Pen / arrow / circle / text"],
     ["Ctrl+Z", "Undo the last mark"],
     ["Enter / Esc", "Save / cancel the entry"],
+    ["R", "Preview the GIF on a loop"],
   ]],
   ["", [["B", "Hide / show the side panel"], ["?", "Show this list"]]],
 ];
@@ -514,8 +528,9 @@ window.addEventListener("keydown", (e) => {
     case "ArrowRight": seekBy(1); break;
     case "ArrowUp": jumpGame(-1); break;
     case "ArrowDown": jumpGame(1); break;
-    case "Home": main.currentTime = 0; break;
-    case "End": main.currentTime = Math.max(0, totalTime() - 0.05); break;
+    case "Home": main.currentTime = view.lo; break;
+    case "End": main.currentTime = Math.max(view.lo, view.hi - 0.05); break;
+    case "w": toggleWhole(); break;
     case ",": frameStep(-1); break;
     case ".": frameStep(1); break;
     case "<": changeSpeed(-1); break;
@@ -556,10 +571,76 @@ const track = $("tlTrack");
 const minGap = 0.05; // In and Out never cross
 
 function totalTime() { return main.duration || session?.duration || 0; }
-function pct(t) { const d = totalTime(); return d ? Math.min(100, Math.max(0, (t / d) * 100)) : 0; }
+// The timeline shows one stretch of the session (the "view"): by default the game under the
+// playhead, from just before its countdown to after its win screen, or the stretch between two
+// games; with "Whole session" on, everything. pct/timeAt convert within the view.
+function pct(t) { const d = view.hi - view.lo; return d > 0 ? Math.min(100, Math.max(0, ((t - view.lo) / d) * 100)) : 0; }
+function inView(t) { return t != null && t >= view.lo - 0.01 && t <= view.hi + 0.01; }
 function timeAt(clientX) {
   const r = track.getBoundingClientRect();
-  return Math.min(1, Math.max(0, (clientX - r.left) / r.width)) * totalTime();
+  return view.lo + Math.min(1, Math.max(0, (clientX - r.left) / r.width)) * (view.hi - view.lo);
+}
+
+// ---------- one game at a time, or the whole session ----------
+const WHOLE_KEY = "smashclips.wholeSession";  // remembered per browser
+let wholeSession = false;
+try { wholeSession = localStorage.getItem(WHOLE_KEY) === "1"; } catch { /* default: one game */ }
+let view = { lo: 0, hi: 0, kind: "session", key: "" };
+const EDIT_ROOM = 30;  // while a game's times are unlocked, its view gets this much room to drag
+
+function computeView(t) {
+  const len = totalTime();
+  if (wholeSession || !session || !gameList().length || !len) return { lo: 0, hi: len, kind: "session", key: `s${len}` };
+  const segs = viewSegments(len);
+  const seg = segs.find((s) => s.lo <= t && t < s.hi) || segs[segs.length - 1];
+  let { lo, hi } = seg;
+  if (seg.kind === "game" && editing && editing.id === seg.g.id && (editing.unlocked.start || editing.unlocked.end)) {
+    lo = Math.max(0, lo - EDIT_ROOM);
+    hi = Math.min(len, hi + EDIT_ROOM);
+  }
+  return { ...seg, lo, hi, key: `${seg.kind}:${lo.toFixed(2)}-${hi.toFixed(2)}` };
+}
+function renderViewBar() {
+  const label = $("tlLabel");
+  if (view.kind === "game") {
+    const g = view.g;
+    label.replaceChildren(el("strong", { textContent: gameName(g) }),
+      el("span", { className: "muted", textContent: g.start != null && g.end != null ? ` · ${fmt(g.end - g.start, false)}` : "" }));
+  } else {
+    label.replaceChildren(el("strong", { textContent: view.kind === "between" ? "Between games" : "Whole session" }),
+      el("span", { className: "muted", textContent: ` · ${fmt(view.hi - view.lo, false)}` }));
+  }
+  const b = $("wholeBtn");
+  b.hidden = !session || !gameList().length;
+  b.textContent = wholeSession ? "One game" : "Whole session";
+  b.setAttribute("aria-pressed", String(wholeSession));
+  b.title = `${wholeSession ? "Show just the game that's playing" : "Show the whole session on the timeline"} (W)`;
+}
+// Re-scales the timeline when the playhead moves into another game (never mid-drag).
+function refreshView(force = false) {
+  if (drag || !session) return;
+  const v = computeView(main.currentTime);
+  if (!force && v.key === view.key) return;
+  renderTimelineMarkers();
+  renderTimeline();
+}
+function toggleWhole() {
+  wholeSession = !wholeSession;
+  try { localStorage.setItem(WHOLE_KEY, wholeSession ? "1" : ""); } catch { /* not remembered */ }
+  flashKey(wholeSession ? "Whole session" : "One game");
+  refreshView(true);
+}
+$("wholeBtn").onclick = toggleWhole;
+
+// Playback stops at the end of a game (after its win screen). Press play again to carry on.
+let playFrom = 0;
+main.addEventListener("play", () => { playFrom = main.currentTime; });
+function stopAtGameEnd() {
+  if (view.kind !== "game" || main.paused || stopAt != null) return;
+  if (playFrom < view.hi - 0.3 && main.currentTime >= view.hi - 0.05) {
+    main.pause();
+    main.currentTime = Math.max(view.lo, view.hi - 0.05);
+  }
 }
 
 function renderTimeline() {
@@ -578,7 +659,8 @@ function renderTimeline() {
 }
 
 function renderTimelineMarkers() {
-  const hotkeys = (session?.markers || []).filter((m) => m.kind !== "game_start" && m.kind !== "game_end");
+  if (!drag) { view = computeView(main.currentTime); renderViewBar(); }
+  const hotkeys = (session?.markers || []).filter((m) => m.kind !== "game_start" && m.kind !== "game_end" && inView(m.time));
   $("tlMarkers").replaceChildren(
     ...hotkeys.map((mk) => el("div", { className: "tl-marker kind-marker", title: `${mk.label} (${fmt(mk.time, false)})`,
                                        style: `left:${pct(mk.time)}%` })),
@@ -636,6 +718,7 @@ $("timeline").addEventListener("pointermove", (e) => {
 function endDrag() {
   if (drag === "gstart" || drag === "gend") gameDragEnded();  // save the game's new time
   drag = null;
+  refreshView();
   $("timeline").classList.remove("dragging");
 }
 $("timeline").addEventListener("pointerup", endDrag);
@@ -643,8 +726,8 @@ $("timeline").addEventListener("pointercancel", endDrag);
 $("timeline").addEventListener("pointerleave", () => { if (!drag) $("tlHover").hidden = true; });
 
 main.addEventListener("loadedmetadata", () => { renderTimelineMarkers(); renderTimeline(); });
-main.addEventListener("timeupdate", renderTimeline);
-main.addEventListener("seeking", renderTimeline);
+main.addEventListener("timeupdate", () => { refreshView(); renderTimeline(); });
+main.addEventListener("seeking", () => { refreshView(); renderTimeline(); });
 main.addEventListener("seeked", () => updateNowPlaying());
 (function smoothPlayhead() { // keep the playhead smooth while playing
   if (!main.paused && !$("sessionView").hidden) $("tlPlayhead").style.left = `${pct(main.currentTime)}%`;

@@ -131,10 +131,11 @@ async def _run(cmd, timeout=90):
         raise RuntimeError("ffmpeg failed: " + (tail[-1] if tail else f"exit code {proc.returncode}"))
 
 
-async def make_still(session, video_url, t, overlay_png, out_path):
-    """The exact frame at t, STILL_WIDTH wide, with the drawing on top, as a JPEG."""
+async def make_still(session, video_url, t, overlay_png, out_path, input_args=()):
+    """The exact frame at t (seconds into video_url), STILL_WIDTH wide, with the drawing on
+    top, as a JPEG. input_args: options before the input (a concat list of pieces)."""
     w, h = _size(session, STILL_WIDTH)
-    cmd = ["ffmpeg", "-v", "error", "-nostdin", "-y", "-ss", f"{t:.3f}", "-i", video_url]
+    cmd = ["ffmpeg", "-v", "error", "-nostdin", "-y", "-ss", f"{max(0.0, t):.3f}", *input_args, "-i", video_url]
     if overlay_png:
         cmd += ["-i", str(overlay_png), "-filter_complex",
                 f"[0:v]scale={w}:{h}[v];[1:v]scale={w}:{h}[o];[v][o]overlay=format=auto[out]", "-map", "[out]"]
@@ -144,11 +145,13 @@ async def make_still(session, video_url, t, overlay_png, out_path):
     await _run(cmd)
 
 
-async def make_gif(session, video_url, t, length, overlay_png, out_path):
-    """`length` seconds ending at t, GIF_WIDTH wide at GIF_FPS, drawing on top the whole time."""
+async def make_gif(session, video_url, t, length, overlay_png, out_path, input_args=()):
+    """`length` seconds ending at t, GIF_WIDTH wide at GIF_FPS, drawing on top the whole time.
+    Made from the full-quality video and scaled down here."""
     w, h = _size(session, GIF_WIDTH)
     start = max(0.0, t - length)
-    cmd = ["ffmpeg", "-v", "error", "-nostdin", "-y", "-ss", f"{start:.3f}", "-t", f"{t - start:.3f}", "-i", video_url]
+    cmd = ["ffmpeg", "-v", "error", "-nostdin", "-y", "-ss", f"{start:.3f}", "-t", f"{t - start:.3f}",
+           *input_args, "-i", video_url]
     pre = f"[0:v]fps={GIF_FPS},scale={w}:{h}:flags=lanczos[v]"
     if overlay_png:
         cmd += ["-i", str(overlay_png)]

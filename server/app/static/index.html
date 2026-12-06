@@ -8,7 +8,7 @@
   <link rel="icon" href="/static/favicon.svg?v=2" type="image/svg+xml">
   <link rel="icon" href="/static/favicon-32.png?v=2" type="image/png" sizes="32x32">
   <link rel="apple-touch-icon" href="/static/apple-touch-icon.png?v=2">
-  <link rel="stylesheet" href="/static/style.css?v=36">
+  <link rel="stylesheet" href="/static/style.css?v=38">
 </head>
 <body>
   <header class="topbar">
@@ -84,6 +84,10 @@
         </div>
 
         <!-- Timeline: games as bands, clips as dots, In/Out range with draggable handles -->
+        <div class="tl-bar">
+          <span id="tlLabel" class="tl-label"></span>
+          <button id="wholeBtn" class="small-btn" type="button" hidden aria-pressed="false">Whole session</button>
+        </div>
         <div id="timeline" class="timeline">
           <div id="tlTrack" class="tl-track">
             <div id="tlRange" class="tl-range" hidden></div>
@@ -179,11 +183,12 @@
     <datalist id="sessionPlayerList"></datalist> <!-- this session's players (name boxes in games) -->
   </main>
 
-  <script src="/static/games.js?v=20"></script>
+  <script src="/static/player.js?v=2"></script>
+  <script src="/static/games.js?v=21"></script>
   <script src="/static/library.js?v=16"></script>
   <script src="/static/recap.js?v=3"></script>
   <script src="/static/storage.js?v=1"></script>
-  <script src="/static/analysis.js?v=2"></script>
-  <script src="/static/app.js?v=27"></script>
+  <script src="/static/analysis.js?v=3"></script>
+  <script src="/static/app.js?v=28"></script>
 </body>
 </html>

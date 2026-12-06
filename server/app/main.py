@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field
 from . import analysis as an
 from . import auth, clipper
 from . import games as gm
+from . import pieces as pc
 from .config import settings
 from .storage import Storage
 
@@ -258,12 +259,21 @@ def get_session(sid: str, request: Request):
     games_view = _games_view(sid, s)
     for c in clips:  # each clip shows the game it starts in, as that game is now
         c["game"] = gm.clip_game(gm.game_for(games_view["games"], c.get("start", 0)))
+    preview_key = (s.get("preview") or {}).get("game")
+    original_key = (s.get("original") or {}).get("game")
+    if pc.has_pieces(s):  # one video per game (and per stretch between games): the player switches between them
+        between_keys = storage.list_keys(f"{pc.BETWEEN_PREFIX}{sid}/")
+        pieces_view = [{"start": p["start"], "end": p["end"], "kind": p["kind"], "url": storage.presign(p["key"], ttl)}
+                       for p in pc.available(s, between_keys)]
+    else:
+        pieces_view = None
     return {
         **s,
-        "preview_url": storage.presign(s["preview"]["game"], ttl),
+        "pieces": pieces_view,
+        "preview_url": storage.presign(preview_key, ttl) if preview_key else None,
         # Full-quality original, when browsers can play it: the player shows exactly what
-        # clips will contain. The light preview stays as the fallback / data-saver.
-        "original_url": storage.presign(s["original"]["game"], ttl) if clipper.browser_playable(s) else None,
+        # clips will contain. The light preview (older sessions) is the fallback / data-saver.
+        "original_url": storage.presign(original_key, ttl) if original_key and clipper.browser_playable(s) else None,
         "webcams": [
             {"id": c["id"], "label": c.get("label") or c["id"], "width": c.get("width"), "height": c.get("height"),
              "offset": float(c.get("offset", 0)),
@@ -385,16 +395,19 @@ async def _run_job(job, session, req):
     cams = clipper.session_webcams(session)
     settings.work_dir.mkdir(parents=True, exist_ok=True)
     out = settings.work_dir / f"{clip_id}{ext}"
+    list_file = None
     try:
         async with _slots:
             job["status"] = "encoding"
             ttl = 3 * 3600
-            game_url = storage.presign(session["original"]["game"], ttl)
+            in_args, game_url, offset, list_file = pc.video_input(
+                session, req.start, req.end, lambda k: storage.presign(k, ttl), settings.work_dir)
             cam_urls = {c["id"]: storage.presign(c["original"], ttl) for c in cams if c.get("original")}
             placements = [c.model_dump() for c in req.cams]
-            source = await _source_info(session, game_url)
+            source = await _source_info(session, storage.presign(pc.covering(session, req.start, req.start)[0]["key"], ttl))
             cmd = clipper.build_command(session, req.start, req.end, req.game_video, placements, req.audio,
-                                        game_url, cam_urls, out, settings, source=source)
+                                        game_url, cam_urls, out, settings, source=source,
+                                        game_input_args=in_args, game_offset=offset)
             job["mode"] = "copy" if clipper.is_copy(cmd) else "encode"
             log.info("clip %s: %s", clip_id, " ".join(a if "://" not in a else "<url>" for a in cmd))
 
@@ -443,6 +456,8 @@ async def _run_job(job, session, req):
         job.update(status="error", error=str(e))
     finally:
         out.unlink(missing_ok=True)
+        if list_file:
+            list_file.unlink(missing_ok=True)
 
 
 # ---------------------------------------------------------------------------
@@ -535,6 +550,7 @@ def _clip_ids_by_session(session_sizes):
 @app.get("/api/admin/overview")
 def admin_overview():
     session_sizes = storage.list_sizes("sessions/")
+    between_sizes = storage.list_sizes(pc.BETWEEN_PREFIX)  # between-game pieces (deleted after a while)
     clip_sizes = storage.list_sizes("clips/")
     clip_bytes = {}
     for key, size in clip_sizes.items():
@@ -548,6 +564,7 @@ def admin_overview():
     for s in _all_sessions(force=True):
         sid = s["id"]
         own = sum(v for k, v in session_sizes.items() if k.startswith(f"sessions/{sid}/"))
+        own += sum(v for k, v in between_sizes.items() if k.startswith(f"{pc.BETWEEN_PREFIX}{sid}/"))
         clips = []
         for cid in clips_of.get(sid, []):
             known_clips.add(cid)
@@ -563,7 +580,7 @@ def admin_overview():
     orphan_bytes = sum(v for cid, v in clip_bytes.items() if cid not in known_clips)
     return {
         "sessions": sessions,
-        "total_bytes": sum(session_sizes.values()) + sum(clip_sizes.values()),
+        "total_bytes": sum(session_sizes.values()) + sum(between_sizes.values()) + sum(clip_sizes.values()),
         "orphan_clip_bytes": orphan_bytes,
     }
 
@@ -580,7 +597,8 @@ def admin_delete_session(sid: str):
     clip_keys += [f"public/{cid}" for cid in clip_ids]  # deleting a missing key is fine
     # Delete session.json first so the session disappears from the site right away.
     storage.delete_keys([f"sessions/{sid}/session.json"])
-    storage.delete_keys([k for k in session_keys if not k.endswith("/session.json")] + clip_keys)
+    between_keys = storage.list_keys(f"{pc.BETWEEN_PREFIX}{sid}/")
+    storage.delete_keys([k for k in session_keys if not k.endswith("/session.json")] + between_keys + clip_keys)
     _cache["at"] = 0
     _forget_library()
     log.info("admin deleted session %s (%d files)", sid, len(session_keys) + len(clip_keys))
@@ -695,10 +713,35 @@ def save_games(sid: str, body: GamesBody):
                 "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
         storage.put_json(f"sessions/{sid}/games.json", data)
         storage.put_json(f"sessions/{sid}/games-history/{data['version']}.json", data)
+    _keep_game_footage(session, cleaned)
     _summaries.pop(sid, None)  # the session list's counts
     _remember_players(cleaned, players)
     _forget_library()
     return {"games": data["games"], "games_version": data["version"], "players": data["players"]}
+
+
+def _keep_game_footage(session, games):
+    """A game added or stretched into a between-games stretch: copy that piece out of
+    between/ (deleted after a while) into the session's own pieces, so it's kept."""
+    if not pc.has_pieces(session):
+        return
+    try:
+        sid = session["id"]
+        moves = pc.keep_needed(session, games, storage.list_keys(f"{pc.BETWEEN_PREFIX}{sid}/"))
+        if not moves:
+            return
+        for i, new_key in moves:
+            storage.copy(session["pieces"][i]["key"], new_key, "video/mp4")
+        with _games_lock:  # re-read: only the moved keys change
+            fresh = _load_session(sid)
+            for i, new_key in moves:
+                if i < len(fresh.get("pieces") or []):
+                    fresh["pieces"][i]["key"] = new_key
+            storage.put_json(f"sessions/{sid}/session.json", fresh)
+        _cache["at"] = 0
+        log.info("kept %d between-games piece(s) of %s: games now cover them", len(moves), sid)
+    except Exception:  # never fails the games save; the next save tries again
+        log.exception("couldn't keep between-games footage for %s", session.get("id"))
 
 
 def _remember_players(games, names=()):
@@ -954,28 +997,38 @@ async def _render_entry(session, sid, aid, entry, overlay):
     png = an.tmp_path(settings.work_dir, "overlay.png") if overlay else None
     jpg = an.tmp_path(settings.work_dir, "snap.jpg")
     gif = an.tmp_path(settings.work_dir, "snap.gif")
+    list_file = None
     ttl = 3600
     try:
         if png:
             png.write_bytes(overlay)
         # Stills: the exact frame, full quality. The preview is the fallback (older sessions).
-        orig = (session.get("original") or {}).get("game")
-        still_src = storage.presign(orig or session["preview"]["game"], ttl)
+        presign = lambda k: storage.presign(k, ttl)  # noqa: E731
+        t = entry["t"]
+        _, still_src, offset, _ = pc.video_input(session, t, t, presign, settings.work_dir)
+        preview_key = (session.get("preview") or {}).get("game")
         try:
-            await an.make_still(session, still_src, entry["t"], png, jpg)
+            await an.make_still(session, still_src, t - offset, png, jpg)
         except RuntimeError:
-            if not orig:
+            if not preview_key or pc.has_pieces(session):
                 raise
-            await an.make_still(session, storage.presign(session["preview"]["game"], ttl), entry["t"], png, jpg)
+            await an.make_still(session, presign(preview_key), t, png, jpg)
         await asyncio.to_thread(storage.upload_file, jpg, an.file_key(sid, aid, entry["id"], "jpg"), "image/jpeg")
         flags = {"image": True, "gif": False}
         if entry["kind"] == "gif":
-            await an.make_gif(session, storage.presign(session["preview"]["game"], ttl), entry["t"], entry["len"], png, gif)
+            # From the full-quality video (scaled down while converting); older sessions
+            # without a playable original use the preview.
+            if pc.has_pieces(session) or not preview_key:
+                gif_args, gif_src, gif_off, list_file = pc.video_input(session, max(0.0, t - entry["len"]), t,
+                                                                         presign, settings.work_dir)
+            else:
+                gif_args, gif_src, gif_off = [], presign(preview_key), 0.0
+            await an.make_gif(session, gif_src, t - gif_off, entry["len"], png, gif, input_args=gif_args)
             await asyncio.to_thread(storage.upload_file, gif, an.file_key(sid, aid, entry["id"], "gif"), "image/gif")
             flags["gif"] = True
         return flags
     finally:
-        for f in (png, jpg, gif):
+        for f in (png, jpg, gif, list_file):
             if f:
                 f.unlink(missing_ok=True)
 
