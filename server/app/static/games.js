@@ -1,6 +1,7 @@
 // Games and Players tabs in the sidebar, the "Now playing" bar and the games on the timeline.
 // Anyone logged in can edit games (times, name, players, characters, winner) and the
-// session's player list; every change saves by itself a moment later.
+// session's player list; every change saves by itself a moment later. The Games tab is
+// read-only until "Edit games" unlocks the editing controls (filters, + Add game, the editor).
 // Loaded before app.js; uses its helpers ($, el, fmt, api, main, session, ...) at run time.
 "use strict";
 
@@ -11,7 +12,8 @@ const MAX_PLAYERS = 4;
 
 let gameMeta = { characters: [], roster: [] };  // all fighters + remembered player names
 let editing = null;      // the game opened in the Games tab: { id, unlocked: {start, end} }
-let gameFilter = "all";  // "all" | "needs" (games with no players yet)
+let gameFilter = "all";  // "all" | "needs" (games with no players yet); edit mode only
+let gamesEdit = false;   // "Edit games" on: the open game shows its editor, plus filters and + Add game
 let nowGameId = null;    // the game on screen right now
 let lastPaneScroll = 0;  // when the person last scrolled the Games list themselves
 
@@ -272,17 +274,23 @@ function renderGames() {
   refreshPlayerLists();
 
   const rows = wins
-    .filter((w) => gameFilter === "all" || !w.g.players.some((p) => p.name || p.character) || (editing && editing.id === w.g.id))
+    .filter((w) => !gamesEdit || gameFilter === "all" || !w.g.players.some((p) => p.name || p.character) || (editing && editing.id === w.g.id))
     .map((w) => gameRow(w, counts[w.g.id] || 0));
   const chip = (key, label) => el("button", { className: `chip${gameFilter === key ? " on" : ""}`, textContent: label,
     onclick: () => { gameFilter = key; renderGames(); } });
+  const editBtn = el("button", { className: `small-btn edit-games${gamesEdit ? " on" : ""}`, "aria-pressed": String(gamesEdit),
+    textContent: gamesEdit ? "Done editing" : "✎ Edit games",
+    title: gamesEdit ? "Lock the games again" : "Fix players, characters, winners, names and times; add, reset or delete games",
+    onclick: () => setGamesEdit(!gamesEdit) });
   box.replaceChildren(
-    el("div", { className: "chips" },
+    el("div", { className: "games-top" }, editBtn,
+      ...(!gamesEdit && needs ? [el("span", { className: "muted small", textContent: `${needs} need${needs > 1 ? "" : "s"} players` })] : [])),
+    ...(gamesEdit ? [el("div", { className: "chips games-edit-bar" },
       chip("all", "All"),
       chip("needs", `Needs players${needs ? ` (${needs})` : ""}`),
       el("span", { className: "np-spacer" }),
       el("button", { className: "small-btn", textContent: "+ Add game", title: "Add a game starting at the current time", onclick: addGame })),
-    paintStatus(el("p", { className: "save-status muted small" })),
+    paintStatus(el("p", { className: "save-status muted small" }))] : []),
     ...(rows.length ? [el("ul", { className: "game-list" }, ...rows)]
       : [el("p", { className: "muted small", textContent: wins.length ? "Every game has players." :
           "No games yet. Games the uploader finds appear here; + Add game adds one at the current time." })]));
@@ -308,14 +316,13 @@ function refreshGameHeader(g) {
 function gameRow(w, clipCount) {
   const g = w.g;
   const isOpen = editing && editing.id === g.id;
-  // Tapping a game takes the video to its start and opens its details.
-  const head = el("button", { className: "row-open", title: "Go to this game's start and show its details", onclick: () => openGame(g) },
+  // Tapping a game takes the video to its start and opens it; tapping the open game closes it.
+  const head = el("button", { className: "row-open", "aria-expanded": String(!!isOpen),
+    title: isOpen ? "Close" : "Go to this game's start and show its details",
+    onclick: () => (isOpen ? closeGame() : openGame(g)) },
     el("span", { className: "game-num", textContent: w.number }), rowHeaderText(g));
   const clipsBtn = clipCount ? el("button", { className: "link small", textContent: `${clipCount} clip${clipCount > 1 ? "s" : ""}`,
     title: "Show this game's clips", onclick: () => showClipsOf(g) }) : null;
-  const toggle = el("button", { className: "go-btn", textContent: isOpen ? "▴" : "▾",
-    title: isOpen ? "Close" : "Show details", "aria-label": isOpen ? "Close details" : "Show details", "aria-expanded": String(!!isOpen),
-    onclick: () => (isOpen ? closeGame() : openGame(g, false)) });
   const done = isAdmin ? analysisFor("game", g.id) : null;
   // Pro: the button shows only on the game that's open or playing (CSS: .game-row .an-open);
   // a game with a notebook always shows the Analyzed badge.
@@ -325,8 +332,8 @@ function gameRow(w, clipCount) {
     textContent: done ? "Open analysis" : "Analyze",
     title: done ? `Pro: open "${done.title}"` : "Pro: go through this game, snap and annotate moments, take notes", onclick: () => analyzeTarget({ game: g.id, gameObj: g }) }) : null;
   return withData(el("li", { className: `game-row${g.id === nowGameId ? " now" : ""}${isOpen ? " open" : ""}` },
-    el("div", { className: "game-head" }, head, ...(badge ? [badge] : []), ...(clipsBtn ? [clipsBtn] : []), ...(analyzeBtn ? [analyzeBtn] : []), toggle),
-    ...(isOpen ? [editor(g)] : [])), { id: g.id });
+    el("div", { className: "game-head" }, head, ...(badge ? [badge] : []), ...(clipsBtn ? [clipsBtn] : []), ...(analyzeBtn ? [analyzeBtn] : [])),
+    ...(isOpen ? [gamesEdit ? editor(g) : details(g)] : [])), { id: g.id });
 }
 
 function openGame(g, seek = true) {
@@ -334,10 +341,19 @@ function openGame(g, seek = true) {
   if (!editing || editing.id !== g.id) {
     if (g.fourMode == null) g.fourMode = g.players.length === MAX_PLAYERS && g.mode === "ffa" ? "ffa" : "teams";
     // Times are locked until someone taps Edit next to them (detection is usually right);
-    // a time that isn't set yet starts unlocked, since it needs setting.
-    editing = { id: g.id, unlocked: { start: g.start == null, end: g.end == null } };
+    // in edit mode a time that isn't set yet starts unlocked, since it needs setting.
+    editing = { id: g.id, unlocked: { start: gamesEdit && g.start == null, end: gamesEdit && g.end == null } };
     renderGames();
   }
+}
+
+function setGamesEdit(on) {
+  gamesEdit = on;
+  if (!on) gameFilter = "all";
+  const g = openGameObj();
+  if (g) editing.unlocked = { start: on && g.start == null, end: on && g.end == null };
+  renderGames();
+  refreshView(true);  // Whole session (edit mode only) and any drag flags on the timeline
 }
 
 function closeGame() {
@@ -349,6 +365,7 @@ function addGame() {
   const g = { id: newGameId(), name: "", start: Math.round(main.currentTime * 100) / 100, end: null,
               mode: "1v1", fourMode: "teams", players: [], winner: null };
   session.games = [...gameList(), g];
+  gamesEdit = true;
   editing = { id: g.id, unlocked: { start: true, end: true } };
   showTab("games");
   renderGames();
@@ -377,6 +394,7 @@ function clipGame(g) {
   outPoint = g.end != null ? Math.min(totalTime(), g.end + GAME_TAIL) : totalTime();
   main.pause();
   main.currentTime = inPoint;
+  setClipControls(true);
   updateInOut();
 }
 
@@ -399,6 +417,36 @@ function gameDragEnded() { if (openGameObj()) scheduleSave(); }  // app.js calls
 function modeFor(g) {
   const n = g.players.length;
   return n <= 2 ? "1v1" : n === 3 ? "ffa" : (g.fourMode === "ffa" || (g.fourMode == null && g.mode === "ffa") ? "ffa" : "teams");
+}
+
+function clipGameButton(g) {
+  const done = wholeGameClip(g);
+  return done
+    ? el("button", { className: "small-btn clipped", textContent: "✓ Game already clipped", title: `Show "${done.title}"`,
+                     onclick: () => { clipGameId = g.id; clipView = "newest"; showTab("clips"); renderClips(done.id); } })
+    : el("button", { className: "small-btn", textContent: "✂ Clip game", title: "Set In/Out to this whole game", onclick: () => clipGame(g) });
+}
+
+// The open game while the Games tab is locked: who played what, who won, and Clip game.
+function details(g) {
+  const teams = modeFor(g) === "teams";
+  const named = g.players.map((p, k) => ({ p, k })).filter(({ p }) => p.name || p.character || p.read);
+  const line = ({ p, k }) => {
+    const won = teams ? g.winner?.team === p.team : g.winner?.player === k;
+    return el("div", { className: "detail-player" },
+      teams ? el("span", { className: `team-dot team-${p.team}`, "aria-label": `${p.team} team` }) : "",
+      el("span", { className: "detail-name", textContent: p.name || (p.read ? `Who's this? ("${p.read}")` : "?") }),
+      el("span", { className: "muted", textContent: p.character || (p.char_read ? "Which Mii?" : "") }),
+      won ? el("span", { className: "detail-win", textContent: "🏆", title: "Won" }) : "");
+  };
+  const unsure = g.players.some((p) => (!p.name && p.read) || (!p.character && p.char_read));
+  return el("div", { className: "game-details" },
+    ...(named.length ? named.map(line) : [el("p", { className: "muted small", textContent: "No players yet." })]),
+    el("div", { className: "detail-foot" },
+      el("span", { className: "muted small", textContent: `${modeFor(g) === "ffa" ? "Free-for-all · " : teams ? "Teams · " : ""}${timesRange(g)}` }),
+      el("span", { className: "np-spacer" }),
+      ...(unsure || !named.length ? [el("button", { className: "link small", textContent: "Fill in…", onclick: () => setGamesEdit(true) })] : []),
+      clipGameButton(g)));
 }
 
 function editor(g) {
@@ -573,13 +621,7 @@ function editor(g) {
     ...(modeToggle ? [modeToggle] : []),
     ...(teamWinner ? [teamWinner] : []),
     el("div", { className: "edit-buttons" },
-      (() => {
-        const done = wholeGameClip(g);
-        return done
-          ? el("button", { className: "small-btn clipped", textContent: "✓ Game already clipped", title: `Show "${done.title}"`,
-                           onclick: () => { clipGameId = g.id; clipView = "newest"; showTab("clips"); renderClips(done.id); } })
-          : el("button", { className: "small-btn", textContent: "✂ Clip game", title: "Set In/Out to this whole game", onclick: () => clipGame(g) });
-      })(),
+      clipGameButton(g),
       el("span", { className: "np-spacer" }),
       el("button", { className: "small-btn", textContent: "Reset",
         title: "Remove its name, players, characters and winner, and put its times back to what was detected",
