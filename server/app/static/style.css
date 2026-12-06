@@ -115,6 +115,8 @@ button.link.small { font-size: 14px; padding: 0 4px; min-height: 0; color: #7fb4
   position: relative; margin-top: 10px; padding: 18px 0 10px;
   cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none;
 }
+.tl-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; font-size: 13px; }
+.tl-bar + .timeline { margin-top: 0; }
 .tl-track { position: relative; height: 10px; background: var(--line); border-radius: 5px; }
 .tl-range {
   position: absolute; top: 0; bottom: 0;

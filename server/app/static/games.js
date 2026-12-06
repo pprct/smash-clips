@@ -73,6 +73,24 @@ function gameWindows(lead = 0, tail = 0) {
   });
   return wins;
 }
+// The session cut into back-to-back stretches for the player: each game from just before its
+// countdown to after its win screen, and the stretches between games. Covers 0..len.
+function viewSegments(len) {
+  const segs = [];
+  let at = 0;
+  for (const w of gameWindows(GAME_LEAD_IN, GAME_TAIL)) {
+    let lo = Math.max(at, w.lo);
+    const hi = Math.min(len, w.hi);
+    if (hi <= lo) continue;
+    if (lo - at < 1) lo = at;  // no sliver of "between games"
+    else segs.push({ kind: "between", lo: at, hi: lo });
+    segs.push({ kind: "game", lo, hi, g: w.g, number: w.number });
+    at = hi;
+  }
+  if (len - at >= 1 || !segs.length) segs.push({ kind: "between", lo: at, hi: Math.max(len, at) });
+  else segs[segs.length - 1].hi = len;
+  return segs;
+}
 const gameNumber = (g) => gameWindows().find((w) => w.g.id === g.id)?.number ?? 0;
 const gameName = (g) => g.name || `Game ${gameNumber(g)}`;
 
@@ -658,13 +676,16 @@ function gameTimelineElements() {
     if (editing && editing.id === g.id && (editing.unlocked.start || editing.unlocked.end)) return;  // drawn as flags below
     const title = `${gameName(g)}${matchupText(g) ? ` · ${matchupText(g)}` : ""}`;
     if (g.start != null && g.end != null) {
-      out.push(el("div", { className: "tl-band", title, style: `left:${pct(g.start)}%;width:${pct(g.end) - pct(g.start)}%` }));
+      if (g.end > view.lo && g.start < view.hi) {
+        out.push(el("div", { className: "tl-band", title, style: `left:${pct(g.start)}%;width:${pct(g.end) - pct(g.start)}%` }));
+      }
     } else {
-      if (g.start != null) out.push(el("div", { className: "tl-marker kind-game_start", title, style: `left:${pct(g.start)}%` }));
-      if (g.end != null) out.push(el("div", { className: "tl-marker kind-game_end", title, style: `left:${pct(g.end)}%` }));
+      if (inView(g.start)) out.push(el("div", { className: "tl-marker kind-game_start", title, style: `left:${pct(g.start)}%` }));
+      if (inView(g.end)) out.push(el("div", { className: "tl-marker kind-game_end", title, style: `left:${pct(g.end)}%` }));
     }
   });
-  (session?.clips || []).forEach((c) => out.push(el("div", { className: "tl-clip", title: c.title, style: `left:${pct(c.start)}%` })));
+  (session?.clips || []).filter((c) => inView(c.start))
+    .forEach((c) => out.push(el("div", { className: "tl-clip", title: c.title, style: `left:${pct(c.start)}%` })));
   const g = openGameObj();
   if (g && (editing.unlocked.start || editing.unlocked.end)) {  // the open game: draggable flags for unlocked times
     for (const which of ["start", "end"]) {

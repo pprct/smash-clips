@@ -331,7 +331,7 @@ async function anDeleteNotebook() {
 // Snaps on the session timeline
 function analysisTimelineElements() {
   if (!an.nb) return [];
-  return an.nb.entries.map((e) => el("div", {
+  return an.nb.entries.filter((e) => e.t > view.lo && e.t - (e.kind === "gif" ? (e.len || 3) : 0) <= view.hi).map((e) => el("div", {
     className: `tl-marker an-tl${e.kind === "gif" ? " gif" : ""}`, title: `${fmt(e.t)} ${e.note || ""}`,
     style: e.kind === "gif" ? `left:${pct(Math.max(0, e.t - (e.len || 3)))}%;width:${pct(e.t) - pct(Math.max(0, e.t - (e.len || 3)))}%`
                             : `left:${pct(e.t)}%` }));
