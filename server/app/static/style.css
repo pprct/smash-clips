@@ -404,7 +404,6 @@ main.session { max-width: none; }
   border-radius: 8px; padding: 8px 10px; min-height: 40px; width: 100%; min-width: 0;
 }
 .lib input[type=date] { color-scheme: dark; }
-.lib-range { display: flex; flex-direction: column; gap: 8px; }
 .lib-dates { display: flex; gap: 10px; }
 .lib-dates .lib-field { flex: 1; }
 .lib-section { margin: 12px 0; }

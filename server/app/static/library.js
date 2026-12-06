@@ -84,27 +84,6 @@ function inDates(iso, bounds) {
   return (!bounds.from || d >= bounds.from) && (!bounds.to || d <= bounds.to);
 }
 
-function rangeControls(f, change) {
-  const chips = RANGES.map(([key, label]) => el("button", {
-    className: `chip${f.range === key ? " on" : ""}`, textContent: label, onclick: () => change({ range: key }),
-  }));
-  const wrap = el("div", { className: "lib-range" }, el("div", { className: "chips" }, ...chips));
-  if (f.range === "custom") {
-    const input = (key, label) => el("label", { className: "lib-field" }, el("span", { textContent: label }),
-      el("input", { type: "date", value: f[key] || "", onchange: (e) => change({ [key]: e.target.value }) }));
-    wrap.append(el("div", { className: "lib-dates" }, input("from", "From"), input("to", "To")));
-  }
-  return wrap;
-}
-
-function select(label, value, options, change, anyLabel) {
-  const sel = el("select", { onchange: (e) => change(e.target.value) },
-    el("option", { value: "", textContent: anyLabel }),
-    ...options.map((o) => el("option", { value: o, textContent: o })));
-  sel.value = options.some((o) => norm(o) === norm(value)) ? options.find((o) => norm(o) === norm(value)) : "";
-  return el("label", { className: "lib-field" }, el("span", { textContent: label }), sel);
-}
-
 function libLoading(pane) {
   if (!library) pane.replaceChildren(el("p", { className: "muted", textContent: "Loading every game and clip…" }));
 }
@@ -1057,7 +1036,8 @@ function libGameRow(g, result, name) {
 // Find: games and clips by character, player, date or words
 // =====================================================================
 // c = character, p = player (with c: that player as that character), vs / vc come from Stats links
-const FIND_DEFAULTS = { show: "clips", q: "", c: "", p: "", vs: "", vc: "", range: "all", from: "", to: "" };
+// c / p are checkbox lists like Stats' (c, xc / p, xp). vs / vc come from Stats links.
+const FIND_DEFAULTS = { show: "clips", q: "", c: "", xc: "", p: "", xp: "", vs: "", vc: "", range: "all", from: "", to: "" };
 let findLimit = 30;
 
 async function showFind() {
@@ -1068,16 +1048,33 @@ async function showFind() {
   renderFind(true);
 }
 
-function findGameMatches(g, f, bounds) {
+// skip: "p" / "c" to ignore that filter (for counting its own options).
+function findGameMatches(g, f, bounds, skip = "") {
   if (!inDates(g.played_at, bounds)) return false;
-  const ps = filled(g);
-  if (f.p) {
-    const x = perspective(g, f.p);
-    if (!x) return false;
-    if (f.c && norm(x.me.character) !== norm(f.c)) return false;
-    if (f.vs || f.vc) return statsMatches(x, { ...STATS_DEFAULTS, mode: "all", vs: f.vs, vc: f.vc }, {});
-  } else if (f.c && !ps.some((p) => norm(p.character) === norm(f.c))) return false;
-  return true;
+  const pAll = f.P.all || skip === "p", cAll = f.C.all || skip === "c";
+  if (pAll && cAll && !f.vs && !f.vc) return true;
+  const ps = filled(g).filter((p) => (pAll || f.P.has(p.name || "")) && (cAll || f.C.has(p.character || "")));
+  if (!f.vs && !f.vc) return ps.length > 0;
+  return ps.some((p) => {
+    const x = p.name && perspective(g, p.name);
+    return x && statsMatches(x, { ...STATS_DEFAULTS, vs: f.vs, vc: f.vc }, NO_DATES);
+  });
+}
+
+// Each Find filter's options (with game counts) under the other filters, and every game's date
+// under all but the dates.
+function findFacets(f, bounds) {
+  const players = counter(), chars = counter(), dated = new Map();
+  for (const g of library.allGames) {
+    if (findGameMatches(g, f, NO_DATES)) dated.set(gameKey(g), g.played_at);
+    if (!inDates(g.played_at, bounds)) continue;
+    const pOk = findGameMatches(g, f, bounds, "p"), cOk = findGameMatches(g, f, bounds, "c");
+    for (const p of filled(g)) {
+      if (pOk && (f.C.all || f.C.has(p.character || ""))) players.add(p.name, g);
+      if (cOk && (f.P.all || f.P.has(p.name || ""))) chars.add(p.character, g);
+    }
+  }
+  return { players: players.list(), chars: chars.list(), dated };
 }
 
 function textMatches(words, ...fields) {
@@ -1088,11 +1085,13 @@ function textMatches(words, ...fields) {
 function renderFind(focus = false) {
   const pane = $("findPane");
   const f = readParams(FIND_DEFAULTS);
+  f.P = pickOf(f, "p"); f.C = pickOf(f, "c");
   const bounds = dateBounds(f);
   const change = (patch, keepFocus = false) => {
     Object.assign(f, patch);
     findLimit = 30;
-    writeParams("find", f, FIND_DEFAULTS);
+    const { P, C, ...write } = f;
+    writeParams("find", write, FIND_DEFAULTS);
     if (keepFocus) renderResults(); else renderFind();
   };
 
@@ -1104,19 +1103,22 @@ function renderFind(focus = false) {
     ? [el("button", { className: "chip on", title: "Clear", textContent: `vs ${[f.vs, f.vc].filter(Boolean).join(" as ")} ✕`,
       onclick: () => change({ vs: "", vc: "" }) })]
     : [];
+  const facets = findFacets(f, bounds);
+  const pickChange = (patch) => change(patch);  // the dropdowns re-draw the whole filter bar
   const filters = el("div", { className: "lib-filters card" },
     search,
     el("div", { className: "lib-selects" },
-      select("Character", f.c, knownCharacters(), (v) => change({ c: v }), "Any character"),
-      select(f.c ? `Played by` : "Player", f.p, knownPlayers(library.allGames), (v) => change({ p: v }), "Anyone")),
-    ...(extra.length ? [el("div", { className: "chips" }, ...extra)] : []),
-    rangeControls(f, change));
+      multiPick("Character", f.C, facets.chars, pickChange, "Any character"),
+      multiPick(f.C.all ? "Player" : "Played by", f.P, facets.players, pickChange, "Anyone"),
+      rangePick(f, pickChange, facets.dated)),
+    ...(extra.length ? [el("div", { className: "chips" }, ...extra)] : []));
 
   const showChips = el("div", { className: "chips" });
   const results = el("div", { className: "lib-results" });
   pane.replaceChildren(el("div", { className: "row-between" }, el("h2", { textContent: "Find" }), refreshButton(() => renderFind())),
     filters, showChips, results);
   if (focus && f.q) search.focus();
+  if (pickFocus) pane.querySelector(`[data-pick="${CSS.escape(pickFocus)}"]`)?.focus();
 
   function renderResults() {
     const words = norm(f.q).split(/\s+/).filter(Boolean);
@@ -1124,7 +1126,7 @@ function renderFind(focus = false) {
     const games = library.allGames.filter((g) => findGameMatches(g, f, bounds) && textMatches(words, ...gameText(g)));
     const clips = library.clips.filter((c) => {
       const g = libClipGame(c);
-      const needsGame = f.c || f.p || f.vs || f.vc;
+      const needsGame = !f.C.all || !f.P.all || f.vs || f.vc;
       if (needsGame ? !(g && findGameMatches(g, f, bounds)) : !inDates(c.played_at, bounds)) return false;
       return textMatches(words, c.title, c.session_title, ...(g ? gameText(g) : []));
     });
@@ -1133,14 +1135,14 @@ function renderFind(focus = false) {
 
     const list = f.show === "games" ? games : clips;
     if (!list.length) {
-      const why = f.show === "clips" && (f.c || f.p) && !clips.length && games.length
+      const why = f.show === "clips" && (!f.C.all || !f.P.all) && !clips.length && games.length
         ? "No clips from these games yet." : `No ${f.show} match.`;
       results.replaceChildren(el("p", { className: "muted lib-empty", textContent: why }));
       return;
     }
     const shown = list.slice(0, findLimit);
     results.replaceChildren(f.show === "games"
-      ? el("ul", { className: "lib-games" }, ...shown.map((g) => libGameRow(g, f.p ? perspective(g, f.p).result : null, f.p)))
+      ? el("ul", { className: "lib-games" }, ...shown.map((g) => libGameRow(g, f.P.single ? perspective(g, f.P.single)?.result ?? null : null, f.P.single)))
       : el("ul", { className: "clip-list lib-clips" }, ...shown.map(libClipCard)));
     if (list.length > shown.length) {
       results.append(el("button", { className: "wr-more", textContent: `Show more (${list.length - shown.length} left)`,
