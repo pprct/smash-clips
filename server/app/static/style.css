@@ -702,3 +702,7 @@ button.link.an-open { color: #f2c744; }
 }
 button.link.danger-link { color: #ff7b72; }
 @media (max-width: 600px) { .an-snapbar-lbl { flex-basis: 100%; } .an-snapbar button { flex: 1 1 auto; } }
+
+/* Games tab: a game's Start/End, tucked away until needed */
+.adjust-times { margin: 4px 0 10px; }
+.adjust-times > summary { cursor: pointer; display: inline-block; margin-bottom: 6px; }

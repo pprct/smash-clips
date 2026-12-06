@@ -50,8 +50,11 @@ function winnerText(g) {
   if (g.winner?.player != null) return `${(g.players[g.winner.player] || {}).name || "?"} won`;
   return "";
 }
-function timesText(g) {
+function timesRange(g) {
   return `${g.start != null ? fmt(g.start, false) : "?"} – ${g.end != null ? fmt(g.end, false) : "?"}`;
+}
+function timesText(g) {  // the game's length; "?" until both ends are known
+  return g.start != null && g.end != null ? fmt(g.end - g.start, false) : "length ?";
 }
 
 // ---------- which game is where ----------
@@ -538,9 +541,14 @@ function editor(g) {
   const noPlayers = !sessionPlayers().length;
   return el("div", { className: "game-editor" },
     el("div", { className: "edit-row" }, el("span", { className: "edit-label", textContent: "Name" }), nameInput),
-    timeRow("start"), timeRow("end"),
-    ...(unlocked.start || unlocked.end ? [el("p", { className: "muted small",
-      textContent: "Tip: you can also drag the unlocked S / E flag on the timeline." })] : []),
+    // Start/End: only needed when detection got one wrong, so tucked away (open while adjusting).
+    el("details", { className: "adjust-times",
+      open: !!(editing.timesOpen || unlocked.start || unlocked.end || g.start == null || g.end == null),
+      ontoggle: (e) => { editing.timesOpen = e.target.open; } },
+      el("summary", { className: "link small", textContent: `Adjust start/end (${timesRange(g)})` }),
+      timeRow("start"), timeRow("end"),
+      ...(unlocked.start || unlocked.end ? [el("p", { className: "muted small",
+        textContent: "Tip: you can also drag the unlocked S / E flag on the timeline." })] : [])),
     el("div", { className: "edit-label", textContent: g.mode === "ffa" && g.players.length > 2 ? "Players (free-for-all)" : "Players" }),
     // Where the names come from: this session's Players tab.
     el("p", { className: "muted small players-source" },
@@ -671,6 +679,9 @@ function otherToggle(name) {
 // ---------- the timeline: games as bands, clips as dots ----------
 function gameTimelineElements() {
   const out = [];
+  // One game on the timeline: it IS the game, so its band and start/end marks add nothing.
+  // They show in Whole session (and as draggable flags while a time is being adjusted).
+  if (view.kind !== "session") return [...clipDots(), ...editFlags()];
   gameWindows().forEach((w) => {
     const g = w.g;
     if (editing && editing.id === g.id && (editing.unlocked.start || editing.unlocked.end)) return;  // drawn as flags below
@@ -684,8 +695,14 @@ function gameTimelineElements() {
       if (inView(g.end)) out.push(el("div", { className: "tl-marker kind-game_end", title, style: `left:${pct(g.end)}%` }));
     }
   });
-  (session?.clips || []).filter((c) => inView(c.start))
-    .forEach((c) => out.push(el("div", { className: "tl-clip", title: c.title, style: `left:${pct(c.start)}%` })));
+  return [...out, ...clipDots(), ...editFlags()];
+}
+function clipDots() {
+  return (session?.clips || []).filter((c) => inView(c.start))
+    .map((c) => el("div", { className: "tl-clip", title: c.title, style: `left:${pct(c.start)}%` }));
+}
+function editFlags() {
+  const out = [];
   const g = openGameObj();
   if (g && (editing.unlocked.start || editing.unlocked.end)) {  // the open game: draggable flags for unlocked times
     for (const which of ["start", "end"]) {
