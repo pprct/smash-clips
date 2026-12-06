@@ -169,6 +169,307 @@ def recode(src, dst, track_indexes, info, args):
                f"Re-encoding {src.name} at {args.recode} kbps (this takes a while)")
 
 
+# ---------------------------------------------------------------------------
+# Pieces: the recording cut into one video per game (and one per stretch between games),
+# losslessly, at keyframes. Together they are exactly the recording; the site plays them as
+# separate videos and switches between them instantly. See server/app/pieces.py.
+PIECE_LEAD = 4.0     # a game's piece starts this long before the game (the countdown is ~2 s before)
+PIECE_TAIL = 12.0    # ...and ends this long after "GAME!" (through the win screen)
+MIN_BETWEEN = 5.0    # a shorter stretch between games stays part of the game before it
+KEYFRAME_SLACK = 2.0  # pieces are cut at keyframes (OBS: every 1-2 s); a game's piece starts at one before it
+BETWEEN_PREFIX = "between/"  # between-game pieces: a storage rule deletes them after a while
+
+
+def piece_ready(info):
+    """Can the recording be cut into pieces that browsers play as they are? (H.264 8-bit, AAC)"""
+    return (info.get("vcodec") == "h264" and info.get("pix_fmt") in ("yuv420p", "yuvj420p")
+            and all(a == "aac" for a in info.get("acodecs") or []))
+
+
+def game_spans(games, duration):
+    """Each game's stretch for its piece: [start - PIECE_LEAD, end + PIECE_TAIL], merged where
+    they touch. games = dicts with "start"/"end" (either may be None)."""
+    spans = []
+    ordered = sorted(games, key=lambda g: g["start"] if g.get("start") is not None else (g.get("end") or 0))
+    for i, g in enumerate(ordered):
+        lo = g["start"] - PIECE_LEAD if g.get("start") is not None else (spans[-1][1] if spans else 0.0)
+        if g.get("end") is not None:
+            hi = g["end"] + PIECE_TAIL
+        else:  # no end found: until the next game (or the end of the recording)
+            nxt = next((x for x in ordered[i + 1:] if x.get("start") is not None), None)
+            hi = nxt["start"] - PIECE_LEAD if nxt else duration
+        lo, hi = max(0.0, lo), min(duration, hi)
+        if hi - lo < 1:
+            continue
+        if spans and lo <= spans[-1][1] + MIN_BETWEEN:
+            spans[-1][1] = max(spans[-1][1], hi)
+        else:
+            spans.append([lo, hi])
+    if spans and spans[0][0] < MIN_BETWEEN:
+        spans[0][0] = 0.0
+    if spans and duration - spans[-1][1] < MIN_BETWEEN:
+        spans[-1][1] = duration
+    return spans
+
+
+def split_times(spans, duration):
+    """Times to hand ffmpeg's segment muxer, which cuts at the first keyframe at or after each.
+    A game's piece starts KEYFRAME_SLACK early so its first keyframe is before the target."""
+    times = []
+    for lo, hi in spans:
+        if lo > 0:
+            times.append(max(0.001, lo - KEYFRAME_SLACK))
+        if hi < duration:
+            times.append(hi)
+    return sorted(set(round(t, 3) for t in times))
+
+
+def first_pts(src):
+    """Time of the recording's first packet (0 for OBS recordings; below 0 when the file starts
+    with frames hidden by an edit list, e.g. after a lossless trim, or with audio priming).
+    ffmpeg's segment muxer counts from that packet; the site counts from what's shown."""
+    out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "packet=pts_time", "-read_intervals", "%+#60",
+                          "-of", "csv=p=0", str(src)], capture_output=True, text=True).stdout
+    times = [float(x) for x in out.replace(",", " ").split() if x not in ("N/A",)]
+    return min(0.0, min(times, default=0.0))
+
+
+def cut_pieces(src, out_dir, times):
+    """Lossless cut at `times` (snapped to the next keyframe). Returns [(path, start, end)],
+    the actual cut times read back from ffmpeg, on the recording's timeline (the first piece
+    can start just below 0: frames before the recording's official start)."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    listing = out_dir / "pieces.csv"
+    shift = first_pts(src)
+    times = [t - shift for t in times]
+    split = ["-segment_times", ",".join(f"{t:.3f}" for t in times)] if times else ["-segment_time", "1000000"]
+    run_ffmpeg(["-i", str(src), "-map", "0:v:0", "-map", "0:a?", "-map_chapters", "-1", "-c", "copy",
+                "-f", "segment", *split, "-reset_timestamps", "1",
+                "-segment_format", "mp4", "-segment_format_options", "movflags=+faststart",
+                "-segment_list", str(listing), "-segment_list_type", "csv", str(out_dir / "%03d.mp4")],
+               f"Cutting the recording into {len(times) + 1} piece(s) (lossless)")
+    pieces = []
+    for line in listing.read_text().splitlines():
+        name, start, end = line.rsplit(",", 2)
+        pieces.append((out_dir / name, round(float(start) + shift, 3), round(float(end) + shift, 3)))
+    return pieces
+
+
+def plan_pieces(cut, spans, session_id, base):
+    """session.json's "pieces" for the cut files: game pieces under the session, the rest
+    under between/ (deleted after a while unless a game is moved there on the site)."""
+    out = []
+    for n, (path, start, end) in enumerate(cut):
+        mid = (start + end) / 2
+        if not spans:  # no games found: the whole recording is kept, as one piece
+            kind = "session"
+        else:
+            kind = "game" if any(lo - KEYFRAME_SLACK <= mid <= hi + KEYFRAME_SLACK for lo, hi in spans) else "between"
+        key = f"{base}/pieces/{n:03d}.mp4" if kind != "between" else f"{BETWEEN_PREFIX}{session_id}/{n:03d}.mp4"
+        out.append({"start": start, "end": end, "kind": kind, "key": key, "file": path})
+    return out
+
+
+def games_from_markers(markers):
+    """[{"start", "end"}] from the game_start/game_end markers (same pairing as the site)."""
+    games, open_game = [], None
+    for m in sorted(markers or [], key=lambda m: m["time"]):
+        if m.get("kind") == "game_start":
+            open_game = {"start": m["time"], "end": None}
+            games.append(open_game)
+        elif m.get("kind") == "game_end":
+            if open_game is not None:
+                open_game["end"], open_game = m["time"], None
+            else:
+                games.append({"start": None, "end": m["time"]})
+    return games
+
+
+def s3_client():
+    import boto3
+    return boto3.client("s3", endpoint_url=need("S3_ENDPOINT"), region_name=os.environ.get("S3_REGION", "auto"),
+                        aws_access_key_id=need("S3_ACCESS_KEY"), aws_secret_access_key=need("S3_SECRET_KEY"))
+
+
+def upload_pieces(s3, bucket, pieces):
+    """Uploads each piece and checks storage has the whole file."""
+    from boto3.s3.transfer import TransferConfig
+    transfer = TransferConfig(multipart_chunksize=64 * 1024 * 1024, max_concurrency=8)
+    print(f"\nUploading {len(pieces)} piece(s)…")
+    for p in pieces:
+        s3.upload_file(str(p["file"]), bucket, p["key"], ExtraArgs={"ContentType": "video/mp4"},
+                       Config=transfer, Callback=Progress(p["file"], p["key"].split("/", 1)[-1]))
+        size = s3.head_object(Bucket=bucket, Key=p["key"])["ContentLength"]
+        if size != p["file"].stat().st_size:
+            sys.exit(f"Upload check failed for {p['key']}: {size} bytes stored, {p['file'].stat().st_size} sent.")
+
+
+def recut(args, s3, bucket, sid, game_path):
+    """--recut: cut an uploaded session (one big original) into pieces from the recording still
+    on this PC. Games people edited on the site are kept as they are; game ends nobody moved go
+    END_LATER seconds later (the old detector put them before "GAME!"). The old original and
+    preview are NOT deleted: they're listed under "replaced" until --delete-replaced."""
+    import detect_games
+    key = f"sessions/{sid}/session.json"
+    try:
+        session = json.loads(s3.get_object(Bucket=bucket, Key=key)["Body"].read())
+    except s3.exceptions.NoSuchKey:
+        sys.exit(f"No session {sid!r} on the site.")
+    title = session.get("title")
+    if session.get("pieces"):
+        print(f"'{title}' is already in pieces. Skipped.")
+        return False
+    info = probe(game_path)
+    if abs(info["duration"] - float(session.get("duration") or 0)) > 2:
+        sys.exit(f"{game_path.name} is {info['duration']:.0f} s long but '{title}' is "
+                 f"{float(session.get('duration') or 0):.0f} s: not the same recording.")
+    names = [t.strip() for t in args.tracks.split(",") if t.strip()]
+    wanted = session.get("audio_tracks") or {}
+    local = {n: i for i, n in enumerate(names[:info["audio_streams"]]) if n != "skip"}
+    kept = sorted(local[n] for n in wanted if n in local)
+    if len(kept) != len(wanted):
+        sys.exit(f"'{title}' has audio tracks {', '.join(wanted)}, but --tracks names {args.tracks}. "
+                 "Use the same --tracks as when it was uploaded.")
+    if not piece_ready({**info, "acodecs": [info["acodecs"][i] for i in kept]}):
+        sys.exit(f"'{title}': the recording isn't H.264 + AAC, so it can't be cut losslessly into pieces.")
+
+    # Game ends nobody moved on the site: later, onto "GAME!" (sessions found by the old detector).
+    shift = 0.0 if session.get("end_detector", 1) >= 2 else detect_games.END_LATER
+    games_key = f"sessions/{sid}/games.json"
+    try:
+        current = json.loads(s3.get_object(Bucket=bucket, Key=games_key)["Body"].read())
+    except s3.exceptions.NoSuchKey:
+        current = None
+    moved = 0
+    if current:
+        for g in current["games"]:
+            det = g.get("detected") or {}
+            if g.get("end") is not None and det.get("end") is not None and abs(g["end"] - det["end"]) < 0.01:
+                g["end"] = det["end"] = round(g["end"] + shift, 2)
+                moved += 1
+    for m in session.get("markers") or []:
+        if m.get("kind") == "game_end":
+            m["time"] = round(m["time"] + shift, 3)
+    games = current["games"] if current else games_from_markers(session.get("markers"))
+
+    temp_root = args.temp_dir or game_path.parent
+    with tempfile.TemporaryDirectory(prefix="smashclips-", dir=temp_root) as tmp:
+        tmp = Path(tmp)
+        src = game_path
+        if len(kept) < info["audio_streams"] or kept != list(range(len(kept))):
+            src = tmp / f"game-tracks{game_path.suffix}"
+            keep_tracks_only(game_path, src, kept)
+        spans = game_spans(games, info["duration"])
+        cut = cut_pieces(src, tmp / "pieces", split_times(spans, info["duration"]))
+        pieces = plan_pieces(cut, spans, sid, f"sessions/{sid}")
+        if args.dry_run:
+            for p in pieces:
+                print(f"  {p['kind']:7} {p['start']:9.2f} - {p['end']:9.2f}  {p['key']}")
+            print(f"  {moved} game end(s) would move {shift} s later. Dry run: nothing uploaded.")
+            return False
+        upload_pieces(s3, bucket, pieces)
+        if current and moved:  # saved like a site edit, unless someone saved meanwhile
+            try:
+                latest = json.loads(s3.get_object(Bucket=bucket, Key=games_key)["Body"].read())
+            except s3.exceptions.NoSuchKey:
+                latest = None
+            if (latest or {}).get("version") == current["version"]:
+                current["version"] += 1
+                current["updated_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+                put_games_file(s3, bucket, sid, current)
+            else:
+                print("  Someone changed the games on the site meanwhile, so game ends were left as they are.")
+        session["pieces"] = [{k: p[k] for k in ("start", "end", "kind", "key")} for p in pieces]
+        session["end_detector"] = 2
+        session["replaced"] = {"files": [k for k in ((session.get("original") or {}).get("game"),
+                                                     (session.get("preview") or {}).get("game")) if k],
+                               "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+        session["original"] = {k: v for k, v in (session.get("original") or {}).items() if k != "game"}
+        session["preview"] = {k: v for k, v in (session.get("preview") or {}).items() if k != "game"}
+        s3.put_object(Bucket=bucket, Key=key, Body=json.dumps(session, indent=2).encode(), ContentType="application/json")
+    games_n = sum(p["kind"] == "game" for p in pieces)
+    print(f"\nDone! '{title}' is now {len(pieces)} pieces ({games_n} with games); {moved} game end(s) moved.")
+    print(f"  The old files are still there: {', '.join(session['replaced']['files'])}")
+    print(f"  Once the session plays fine on the site, delete them with: --delete-replaced {sid}")
+    return True
+
+
+def recut_main(args):
+    load_env_file(args.env)
+    s3, bucket = s3_client(), need("S3_BUCKET")
+    if args.recut:
+        return recut(args, s3, bucket, args.recut, args.game)
+    # --recut-folder: every session not in pieces yet, matched to its recording by file name.
+    folder = args.recut_folder
+    files = {}
+    for f in folder.rglob("*"):
+        if f.is_file():
+            files.setdefault(f.name.lower(), f)
+    sids = [p["Prefix"].split("/")[1] for page in s3.get_paginator("list_objects_v2").paginate(
+        Bucket=bucket, Prefix="sessions/", Delimiter="/") for p in page.get("CommonPrefixes", [])]
+    done = missing = 0
+    for sid in sids:
+        try:
+            session = json.loads(s3.get_object(Bucket=bucket, Key=f"sessions/{sid}/session.json")["Body"].read())
+        except s3.exceptions.NoSuchKey:
+            continue
+        if session.get("pieces"):
+            continue
+        name = ((session.get("source_files") or {}).get("game") or "").lower()
+        if name not in files:
+            print(f"\n- '{session.get('title')}' ({sid}): its recording {name or '(name unknown)'} isn't in {folder}.")
+            missing += 1
+            continue
+        print(f"\n== '{session.get('title')}' ({sid}) from {files[name].name} ==")
+        done += recut(args, s3, bucket, sid, files[name])
+    print(f"\nRe-cut {done} session(s); {missing} without a recording here.")
+
+
+def expire_between(args):
+    """--expire-between DAYS: a storage rule that deletes between-game pieces (menus, character
+    select: everything under between/) DAYS days after upload. Pieces a game was moved onto on
+    the site were copied out of between/ by then, so they stay. 0 removes the rule."""
+    load_env_file(args.env)
+    s3, bucket = s3_client(), need("S3_BUCKET")
+    days = args.expire_between
+    try:
+        rules = s3.get_bucket_lifecycle_configuration(Bucket=bucket).get("Rules", [])
+    except Exception:  # no rules yet
+        rules = []
+    rules = [r for r in rules if r.get("ID") != "delete-between-games"]
+    if days > 0:
+        rules.append({"ID": "delete-between-games", "Status": "Enabled",
+                      "Filter": {"Prefix": BETWEEN_PREFIX}, "Expiration": {"Days": days}})
+    if rules:
+        s3.put_bucket_lifecycle_configuration(Bucket=bucket, LifecycleConfiguration={"Rules": rules})
+    else:
+        s3.delete_bucket_lifecycle(Bucket=bucket)
+    print(f"Between-game footage is now deleted {days} days after upload." if days > 0
+          else "Between-game footage is kept (rule removed).")
+
+
+def delete_replaced(args):
+    """--delete-replaced: after a --recut session plays fine, delete its old original + preview."""
+    load_env_file(args.env)
+    s3, bucket = s3_client(), need("S3_BUCKET")
+    sid = args.delete_replaced
+    key = f"sessions/{sid}/session.json"
+    session = json.loads(s3.get_object(Bucket=bucket, Key=key)["Body"].read())
+    files = (session.get("replaced") or {}).get("files") or []
+    if not session.get("pieces") or not files:
+        sys.exit(f"'{session.get('title')}' has no replaced files to delete.")
+    for p in session["pieces"]:  # every piece must be there before the old files go
+        s3.head_object(Bucket=bucket, Key=p["key"])
+    print(f"'{session.get('title')}': delete {', '.join(files)}?")
+    if input("Type yes to delete: ").strip().lower() != "yes":
+        sys.exit("Nothing deleted.")
+    for f in files:
+        s3.delete_object(Bucket=bucket, Key=f)
+    session.pop("replaced", None)
+    s3.put_object(Bucket=bucket, Key=key, Body=json.dumps(session, indent=2).encode(), ContentType="application/json")
+    print(f"Deleted {len(files)} file(s).")
+
+
 def replace_original(args):
     """--replace-original: re-upload an uploaded session's original recording with only the
     audio tracks the site uses, for sessions uploaded before the uploader left the others out."""
@@ -465,7 +766,7 @@ def slugify(text):
 def main():
     here = Path(__file__).resolve().parent
     p = argparse.ArgumentParser(description="Upload a Smash session to the clip site.")
-    p.add_argument("--game", required=True, type=Path, help="Main recording (game feed + 3 audio tracks)")
+    p.add_argument("--game", type=Path, help="Main recording (game feed + 3 audio tracks)")
     p.add_argument("--webcam", type=Path, action="append", default=[],
                    help="A webcam recording (Source Record plugin). Repeat for up to 5 webcams.")
     p.add_argument("--webcam-label", action="append", default=[],
@@ -503,6 +804,17 @@ def main():
     p.add_argument("--recode", type=int, metavar="KBPS",
                    help="With --replace-original: also re-encode the video at this bitrate (e.g. 10000), "
                         "to make a big recording smaller; uses --encoder")
+    p.add_argument("--recut", metavar="SESSION_ID",
+                   help="Cut an uploaded session (one big file) into a video per game, from --game (the same "
+                        "recording, still on this PC). Use the same --tracks as for its upload.")
+    p.add_argument("--recut-folder", type=Path, metavar="FOLDER",
+                   help="--recut every session not cut yet whose recording (same file name) is in FOLDER")
+    p.add_argument("--delete-replaced", metavar="SESSION_ID",
+                   help="After --recut: delete the session's old big file and preview (asks first)")
+    p.add_argument("--expire-between", type=int, metavar="DAYS",
+                   help="Set the storage rule: delete between-game footage DAYS days after upload (0 = keep it)")
+    p.add_argument("--single-file", action="store_true",
+                   help="Upload the old way: one big original + a light preview, not a video per game")
     p.add_argument("--dry-run", action="store_true", help="Make previews and show what would be uploaded, but upload nothing")
     p.add_argument("--keep-previews", type=Path, help="Also save the previews to this folder")
     p.add_argument("--temp-dir", type=Path,
@@ -519,6 +831,14 @@ def main():
     for tool in ("ffmpeg", "ffprobe"):
         if not shutil.which(tool):
             sys.exit(f"{tool} not found. Install ffmpeg and make sure it's on your PATH.")
+    if args.delete_replaced:
+        return delete_replaced(args)
+    if args.expire_between is not None:
+        return expire_between(args)
+    if args.recut_folder:
+        return recut_main(args)
+    if not args.game:
+        sys.exit("--game is required: the recording to upload.")
     if not args.game.exists():
         sys.exit(f"Not found: {args.game}")
     if len(args.webcam) > MAX_WEBCAMS:
@@ -529,6 +849,8 @@ def main():
 
     if args.redetect:
         return redetect(args)
+    if args.recut:
+        return recut_main(args)
     if args.replace_original:
         return replace_original(args)
 
@@ -637,6 +959,17 @@ def main():
             if not read_players(game_prev, games, site_roster(args), game["duration"]):
                 games = None  # nothing to add: the site makes the games from the markers, as before
 
+        # One video per game (and per stretch between games), cut losslessly; replaces the big
+        # original and the light preview. Recordings browsers can't play as they are (not H.264
+        # + AAC) are uploaded the old way.
+        pieces = None
+        if not args.single_file and piece_ready(game):
+            spans = game_spans(games or games_from_markers(markers), game["duration"])
+            cut = cut_pieces(args.game, tmp / "pieces", split_times(spans, game["duration"]))
+            pieces = plan_pieces(cut, spans, session_id, base)
+        elif not args.single_file:
+            print("\n  Note: this recording isn't H.264 + AAC, so it's uploaded as one file with a light preview.")
+
         session = {
             "id": session_id,
             "title": title,
@@ -648,17 +981,24 @@ def main():
                         for cam in cams],
             "audio_tracks": audio_tracks,
             "markers": markers,
+            "end_detector": 2,  # game ends are on "GAME!" (detect_games.END_LATER); older sessions: ~1.5 s early
             "original": {"game": game_key},
             "preview": {"game": f"{base}/preview/game.mp4"},
             "source_files": source_files,
         }
+        if pieces:
+            session["original"], session["preview"] = {}, {}
+            session["pieces"] = [{k: p[k] for k in ("start", "end", "kind", "key")} for p in pieces]
 
-        uploads = [(args.game, game_key), (game_prev, session["preview"]["game"])]
+        uploads = [] if pieces else [(args.game, game_key), (game_prev, session["preview"]["game"])]
         for cam in cams:
             uploads += [(cam["path"], cam["original"]), (cam["preview_file"], cam["preview"])]
 
         if args.dry_run:
             print("\nDry run. Would upload:")
+            for p in pieces or []:
+                print(f"  {p['kind']:7} {p['start']:9.2f} - {p['end']:9.2f}  {p['file'].name} -> {p['key']} "
+                      f"({os.path.getsize(p['file']) / 1e9:.2f} GB)")
             for path, key in uploads:
                 print(f"  {path} -> {key} ({os.path.getsize(path) / 1e9:.2f} GB)")
             if games:
@@ -677,6 +1017,8 @@ def main():
         # Big files go up in 64 MB pieces, several at once; a failed piece is retried alone.
         transfer = TransferConfig(multipart_chunksize=64 * 1024 * 1024, max_concurrency=8)
 
+        if pieces:
+            upload_pieces(s3, bucket, pieces)
         print("\nUploading…")
         for path, key in uploads:
             ctype = CONTENT_TYPES.get(path.suffix.lower(), "application/octet-stream")

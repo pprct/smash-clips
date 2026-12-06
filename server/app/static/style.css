@@ -76,8 +76,10 @@ button.link { background: none; border: none; color: var(--muted); }
   aspect-ratio: var(--ratio, 16 / 9);
   width: min(100%, calc(70vh * var(--r, 1.7778)));  /* phone; desktop: see .session below */
 }
-.frame #mainVideo { display: block; width: 100%; height: 100%; }
-.frame.no-game #mainVideo { opacity: 0; } /* "Game video" off: black, like the clip */
+.frame video.piece-video { display: block; width: 100%; height: 100%; }
+/* Games loading in the background (player.js): stacked under the one on screen. */
+.frame video.piece-video.standby { position: absolute; inset: 0; visibility: hidden; pointer-events: none; }
+.frame.no-game video.piece-video { opacity: 0; } /* "Game video" off: black, like the clip */
 .cam {
   position: absolute; overflow: hidden; border-radius: 4px;
   box-shadow: 0 0 0 1px rgba(255,255,255,.35), 0 2px 8px rgba(0,0,0,.5);
