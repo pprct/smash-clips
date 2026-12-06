@@ -30,6 +30,9 @@ from pathlib import Path
 import numpy as np
 
 DATA = Path(__file__).resolve().parent / "game_sounds.npz"
+# The "GAME!" fingerprint matches about 1.5 s before the GAME! text is on screen (checked on
+# Dec 4 2026 recordings), so a game's end is placed this much later than the match.
+END_LATER = 1.5
 MIN_GAME_SECONDS = 30     # a "game" shorter than this is treated as a false match
 MERGE_SECONDS = 20        # detections closer than this are the same event
 
@@ -161,7 +164,8 @@ def detect(path, track=0, on_progress=None):
                 if scores["end"][k] >= floors["end"]:
                     found["end"].append(k)
 
-    events = sorted((i / fps + float(ref[f"{kind}_offset"]), kind, float(scores[kind][i]))
+    shift = {"start": 0.0, "end": END_LATER}
+    events = sorted((i / fps + float(ref[f"{kind}_offset"]) + shift[kind], kind, float(scores[kind][i]))
                     for kind in ("start", "end") for i in found[kind])
 
     # Pair them into games: start -> end. A start without an end (recording stopped mid-game)

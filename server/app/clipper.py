@@ -90,6 +90,8 @@ def browser_playable(session):
     source = session.get("game") or {}
     acodecs = source.get("acodecs") or []
     tracks = session.get("audio_tracks") or {}
+    if session.get("pieces"):  # cut by the uploader into MP4 pieces from an H.264/AAC recording
+        return can_copy_video(source) and (not acodecs or acodecs[0] in COPYABLE_AUDIO)
     # An original holding audio tracks the site doesn't use (mic, Discord: uploaded before the
     # uploader left them out) isn't handed to browsers; it plays the preview until it's
     # replaced (upload.py --replace-original).
@@ -104,7 +106,8 @@ def is_copy(cmd):
     return "-c:v" in cmd and cmd[cmd.index("-c:v") + 1] == "copy"
 
 
-def build_command(session, start, end, game_video, cams, audio, game_url, cam_urls, out_path, settings, source=None):
+def build_command(session, start, end, game_video, cams, audio, game_url, cam_urls, out_path, settings, source=None,
+                  game_input_args=(), game_offset=0.0):
     """Returns the ffmpeg argument list. Pure function (no I/O) so it's easy to test.
 
     session  : the session.json dict
@@ -114,6 +117,9 @@ def build_command(session, start, end, game_video, cams, audio, game_url, cam_ur
     audio    : list of names from AUDIO_NAMES to mix
     cam_urls : {cam id: link to that webcam's original}
     source   : the game recording's formats {"vcodec", "pix_fmt", "acodecs": [...]}, if known.
+    game_input_args / game_offset: for sessions stored as pieces (pieces.video_input): options
+               that go before the game input (a concat list), and the session time at which
+               game_url starts. Webcams keep using session times.
 
     Fast path: with no webcams placed on it, the game video is COPIED, not re-encoded:
     instant, and identical in quality to the recording. ffmpeg starts the copy at the
@@ -135,7 +141,7 @@ def build_command(session, start, end, game_video, cams, audio, game_url, cam_ur
     g = None
     if use_game:
         # -ss before -i = jump close to the In point first, then decode precisely from there.
-        cmd += ["-ss", f"{start:.3f}", "-i", game_url]
+        cmd += ["-ss", f"{max(0.0, start - game_offset):.3f}", *game_input_args, "-i", game_url]
         g, n = n, n + 1
     cam_inputs = []  # (input index, placement, delay)
     for place in cams:

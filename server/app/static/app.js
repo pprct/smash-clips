@@ -2,7 +2,7 @@
 "use strict";
 
 const $ = (id) => document.getElementById(id);
-const main = $("mainVideo");
+const main = new PiecePlayer($("mainVideo"));  // player.js: looks like one <video>, in session time
 const frame = $("frame");
 
 let session = null;   // current session (from /api/sessions/<id>)
@@ -64,7 +64,7 @@ window.addEventListener("hashchange", route);
 function showHome() {
   let tab = (location.hash.match(/^#\/(stats|find|storage)\b/) || [])[1] || "sessions";
   if (tab === "storage" && !isAdmin) tab = "sessions";
-  if (main.getAttribute("src")) { main.removeAttribute("src"); main.load(); }
+  main.clear();
   clearCams();
   exitAnalysis(true);
   $("sessionView").hidden = true;
@@ -367,6 +367,15 @@ let usingHD = false;
 let resume = null; // {t, play} while a switch is loading, so a failed switch still keeps the spot
 function wantHD() { return localStorage.getItem(QUALITY_KEY) !== "light"; }
 function setMainSource(hd, keepTime) {
+  if (session.pieces) {  // one full-quality video per game (and per stretch between games)
+    usingHD = true;
+    const r = keepTime ? (resume || { t: main.currentTime, play: !main.paused }) : null;
+    resume = null;
+    main.setPieces(session.pieces);
+    if (r) { main.currentTime = r.t; if (r.play) main.play(); }
+    $("qualityBtn").hidden = true;
+    return;
+  }
   usingHD = hd && !!session.original_url;
   if (keepTime) resume = resume || { t: main.currentTime, play: !main.paused };
   else resume = null;

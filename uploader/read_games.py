@@ -485,7 +485,7 @@ def read_banner(path, end, chars):
     huge text counts, which keeps the results panels' names out; every frame showing the
     banner has to agree."""
     hits = []
-    for _, img in frames(path, end + 3, 20, 1):
+    for _, img in frames(path, end + 1.5, 20, 1):  # end = "GAME!" on screen
         before = len(hits)
         for t in tokens(img):
             if t["y1"] - t["y0"] < BANNER_HEIGHT:
@@ -516,7 +516,7 @@ def read_places(path, end, n, chars):
     if not panels:
         return None
     first = None
-    for t, img in frames(path, end + 4, 32, 4, 0, 216):  # find the screen: names or "READY FOR"
+    for t, img in frames(path, end + 2.5, 32, 4, 0, 216):  # find the screen: names or "READY FOR"
         toks = tokens(img)
         text = " ".join(key(x["text"]) for x in toks)
         if "readyfor" in text or "nextbattle" in text or len(find_characters(toks, chars)) >= 2:
