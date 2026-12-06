@@ -397,14 +397,13 @@ main.session { max-width: none; }
 .lib h3 { margin: 0 0 4px; font-size: 17px; }
 .lib-filters { display: flex; flex-direction: column; gap: 10px; margin-top: 8px; }
 .lib-filters .chips { padding: 0; }
-.lib-selects { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
+.lib-selects { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
 .lib-field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); min-width: 0; }
 .lib select, .lib input[type=date], .lib-search {
   font: inherit; font-size: 16px; color: var(--text); background: var(--bg); border: 1px solid var(--line);
   border-radius: 8px; padding: 8px 10px; min-height: 40px; width: 100%; min-width: 0;
 }
 .lib input[type=date] { color-scheme: dark; }
-.lib-range { display: flex; flex-direction: column; gap: 8px; }
 .lib-dates { display: flex; gap: 10px; }
 .lib-dates .lib-field { flex: 1; }
 .lib-section { margin: 12px 0; }
@@ -546,7 +545,7 @@ kbd { display: inline-block; min-width: 1.6em; padding: 1px 6px; border: 1px sol
 @media (hover: none) { .mp-only { visibility: visible; } }
 .mp > summary:focus-visible { outline: none; }
 .mp > summary:focus-visible .mp-value { outline: 2px solid var(--accent); outline-offset: 1px; }
-.lib-selects > .mp:last-child:not(:first-child) .mp-menu { left: auto; right: 0; }
+.mp-menu.flip { left: auto; right: 0; }  /* set when it would run off the right edge */
 .mp-note { margin: 6px 6px 2px; padding-top: 6px; border-top: 1px solid var(--line); }
 
 /* Sweat mode: characters chart (win rate or wins vs games played) */
@@ -715,6 +714,7 @@ button.link.an-open.done { font-weight: 700; }
 .an-gif-range.looping { background: color-mix(in srgb, #f2c744 65%, transparent); }
 .game-row:not(.now):not(.open) .an-open { display: none; }  /* Analyze: only on the game that's open or playing */
 .badge-analyzed.game-badge { margin-left: 0; flex: none; white-space: nowrap; }
+.mp-dates { padding: 6px; border-top: 1px solid var(--line); margin-top: 4px; }
 /* Recap filter (game type) and its cards */
 .recap-filter { display: flex; margin: 0 0 16px; }
 .recap-filter .mp { position: relative; min-width: 240px; }

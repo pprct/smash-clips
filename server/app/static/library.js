@@ -84,27 +84,6 @@ function inDates(iso, bounds) {
   return (!bounds.from || d >= bounds.from) && (!bounds.to || d <= bounds.to);
 }
 
-function rangeControls(f, change) {
-  const chips = RANGES.map(([key, label]) => el("button", {
-    className: `chip${f.range === key ? " on" : ""}`, textContent: label, onclick: () => change({ range: key }),
-  }));
-  const wrap = el("div", { className: "lib-range" }, el("div", { className: "chips" }, ...chips));
-  if (f.range === "custom") {
-    const input = (key, label) => el("label", { className: "lib-field" }, el("span", { textContent: label }),
-      el("input", { type: "date", value: f[key] || "", onchange: (e) => change({ [key]: e.target.value }) }));
-    wrap.append(el("div", { className: "lib-dates" }, input("from", "From"), input("to", "To")));
-  }
-  return wrap;
-}
-
-function select(label, value, options, change, anyLabel) {
-  const sel = el("select", { onchange: (e) => change(e.target.value) },
-    el("option", { value: "", textContent: anyLabel }),
-    ...options.map((o) => el("option", { value: o, textContent: o })));
-  sel.value = options.some((o) => norm(o) === norm(value)) ? options.find((o) => norm(o) === norm(value)) : "";
-  return el("label", { className: "lib-field" }, el("span", { textContent: label }), sel);
-}
-
 function libLoading(pane) {
   if (!library) pane.replaceChildren(el("p", { className: "muted", textContent: "Loading every game and clip…" }));
 }
@@ -126,9 +105,11 @@ function refreshButton(rerender) {
 // Fun control: count = games|kos.
 // p / mc / vs / vc are checkbox lists: "a,b" keeps only those, and xp / xmc / xvs / xvc ("a,b")
 // leave those out. Neither set = everyone / every character.
-const STATS_DEFAULTS = { view: "fun", p: "", xp: "", mc: "", xmc: "", vs: "", xvs: "", vc: "", xvc: "", mode: "",
+const STATS_DEFAULTS = { view: "fun", p: "", xp: "", mc: "", xmc: "", vs: "", xvs: "", vc: "", xvc: "", mode: "", xmode: "",
   range: "all", from: "", to: "", show: "rate", sort: "rate", min: "0", count: "games" };
-const MODES = [["1v1", "1v1"], ["ffa", "FFA"], ["teams", "Teams"], ["all", "All modes"]];
+// Mode is a checkbox list too (mode / xmode). "" with no xmode = the view's default (Sweat: 1v1,
+// Fun: every mode); "all" = every mode, written when Sweat's default is cleared.
+const MODE_NAMES = { "1v1": "1v1", ffa: "FFA", teams: "Teams" };
 const VIEW_KEY = "smashclips.statsView";
 let statsShowAllGames = false;
 
@@ -140,7 +121,8 @@ function readStatsParams() {
   return f;
 }
 // The filters actually applied (each view has its own default mode).
-const effective = (f) => withPicks({ ...f, mode: f.mode || (f.view === "sweat" ? "1v1" : "all"), min: parseInt(f.min, 10) || 0 });
+const effective = (f) => withPicks({ ...f, min: parseInt(f.min, 10) || 0,
+  mode: f.mode === "all" ? "" : f.mode || (f.view === "sweat" && !f.xmode ? "1v1" : "") });
 
 // ---------- checkbox filters ----------
 const splitList = (s) => String(s || "").split(",").map((x) => x.trim()).filter(Boolean);
@@ -151,7 +133,8 @@ function pickOf(f, key) {
   return { key, only, except, all: !only.length && !except.length,
     has: (v) => (on.size ? on.has(norm(v)) : !off.has(norm(v))), single: only.length === 1 ? only[0] : "" };
 }
-const withPicks = (f) => ({ ...f, P: pickOf(f, "p"), MC: pickOf(f, "mc"), VS: pickOf(f, "vs"), VC: pickOf(f, "vc") });
+const withPicks = (f) => ({ ...f, P: pickOf(f, "p"), MC: pickOf(f, "mc"), VS: pickOf(f, "vs"), VC: pickOf(f, "vc"), MO: pickOf(f, "mode") });
+const modeOk = (q, g) => q.MO.all || q.MO.has(g.mode || "");
 const onlyThis = (key, v) => ({ [key]: v, [`x${key}`]: "" });  // tapping a bar: just that one
 
 // One game seen from one player's side, or null if they weren't in it.
@@ -174,7 +157,7 @@ const againstOk = (pick, values) => pick.all || (pick.only.length ? values.some(
 const targets = (x, f) => (f.VS.only.length ? x.opps.filter((p) => f.VS.has(p.name)) : x.opps);
 function statsMatches(x, f, bounds, skip = "") {
   if (!f.P) f = withPicks(f);
-  if (!skip.includes("mode") && f.mode !== "all" && x.g.mode !== f.mode) return false;
+  if (!skip.includes("mode") && !modeOk(f, x.g)) return false;
   if (!inDates(x.g.played_at, bounds)) return false;
   if (!skip.includes("mc") && !f.MC.all && !f.MC.has(x.me.character || "")) return false;
   if (!skip.includes("vs") && !againstOk(f.VS, x.opps.map((p) => p.name || ""))) return false;
@@ -232,24 +215,17 @@ function renderStats() {
   const bounds = dateBounds(q);
   const facets = fun ? funFacets(q, bounds) : sweatFacets(q, bounds);
 
-  const modeChips = el("div", { className: "chips lib-modes" },
-    ...MODES.map(([key, label]) => {
-      const n = facets.modes[key] || 0;
-      return el("button", { className: `chip${q.mode === key ? " on" : ""}`, disabled: !n && q.mode !== key,
-        title: `${plural(n, "game")} with the other filters`, onclick: () => change({ mode: key }) },
-        label, el("span", { className: "chip-n", textContent: String(n) }));
-    }));
   const filters = el("div", { className: "lib-filters card" },
     el("div", { className: "lib-selects" },
       multiPick("Player", q.P, facets.players, change, "Everyone"),
       multiPick(fun ? "Character" : "Playing as", q.MC, facets.chars, change, "Any character"),
       ...(fun ? [] : [
         multiPick("Against", q.VS, facets.vs, change, "Anyone"),
-        multiPick(q.VS.single ? `${q.VS.single} playing` : "Their character", q.VC, facets.vc, change, "Any character")])),
-    modeChips,
-    rangeControls(f, change));
+        multiPick(q.VS.single ? `${q.VS.single} playing` : "Their character", q.VC, facets.vc, change, "Any character")]),
+      multiPick("Mode", q.MO, facets.modes, change, "All modes", (v) => MODE_NAMES[v] || v),
+      rangePick(f, change, facets.dated)));
 
-  const filtered = ["p", "xp", "mc", "xmc", "vs", "xvs", "vc", "xvc", "mode", "from", "to"].some((k) => f[k]) || f.range !== "all";
+  const filtered = ["p", "xp", "mc", "xmc", "vs", "xvs", "vc", "xvc", "mode", "xmode", "from", "to"].some((k) => f[k]) || f.range !== "all";
   const head = el("div", { className: "row-between" },
     el("span", { className: "stats-title" },
       ...(history.state?.statsDepth > 0 ? [el("button", { className: "back-btn", textContent: "← Back",
@@ -257,7 +233,7 @@ function renderStats() {
       el("h2", { textContent: q.P.single ? `${q.P.single}'s stats` : "Stats" })),
     el("span", { className: "stats-actions" },
       ...(filtered ? [el("button", { textContent: "Reset", title: "Clear every filter",
-        onclick: () => change(Object.fromEntries(["p", "xp", "mc", "xmc", "vs", "xvs", "vc", "xvc", "mode", "from", "to"]
+        onclick: () => change(Object.fromEntries(["p", "xp", "mc", "xmc", "vs", "xvs", "vc", "xvc", "mode", "xmode", "from", "to"]
           .map((k) => [k, ""]).concat([["range", "all"]]))) })] : []),
       refreshButton(renderStats)));
   const foot = !library.admin ? null : el("div", { className: "mode-foot" },
@@ -291,48 +267,47 @@ function counter() {
     list() { return [...m.values()].map((e) => ({ v: e.v, n: e.games.size })).sort((a, b) => b.n - a.n || a.v.localeCompare(b.v)); },
   };
 }
-function modeCounts(pairs) {  // [mode, game] -> {1v1: n, ..., all: n}
-  const sets = { all: new Set() };
-  for (const [m, g] of pairs) { (sets[m] ||= new Set()).add(gameKey(g)); sets.all.add(gameKey(g)); }
-  return Object.fromEntries(Object.entries(sets).map(([k, v]) => [k, v.size]));
-}
+const NO_DATES = { from: null, to: null };
 
 // Sweat: every game from every player's side.
 function sweatFacets(q, bounds) {
   const xs = [];
   for (const name of knownPlayers()) for (const g of library.games) {
     const x = perspective(g, name);
-    if (x && inDates(g.played_at, bounds)) xs.push(x);
+    if (x) xs.push(x);
   }
-  const players = counter(), chars = counter(), vs = counter(), vc = counter();
-  const modes = [];
+  const players = counter(), chars = counter(), vs = counter(), vc = counter(), modes = counter();
+  const dated = new Map();  // game -> played_at, for games that match everything but the dates
   for (const x of xs) {
+    if (!q.P.has(x.me.name)) { if (statsMatches(x, q, bounds)) players.add(x.me.name, x.g); continue; }
+    if (statsMatches(x, q, NO_DATES)) dated.set(gameKey(x.g), x.g.played_at);
+    if (!inDates(x.g.played_at, bounds)) continue;
     if (statsMatches(x, q, bounds)) players.add(x.me.name, x.g);
-    if (!q.P.has(x.me.name)) continue;
     if (statsMatches(x, q, bounds, "mc")) chars.add(x.me.character, x.g);
     if (statsMatches(x, q, bounds, "vs vc")) for (const o of x.opps) if (q.VC.all || q.VC.has(o.character || "")) vs.add(o.name, x.g);
     if (statsMatches(x, q, bounds, "vc")) for (const o of targets(x, q)) vc.add(o.character, x.g);
-    if (statsMatches(x, q, bounds, "mode")) modes.push([x.g.mode, x.g]);
+    if (statsMatches(x, q, bounds, "mode")) modes.add(x.g.mode, x.g);
   }
-  return { players: players.list(), chars: chars.list(), vs: vs.list(), vc: vc.list(), modes: modeCounts(modes) };
+  return { players: players.list(), chars: chars.list(), vs: vs.list(), vc: vc.list(), modes: modes.list(), dated };
 }
 
 // Fun: every (game, player) in the date range.
 function funFacets(q, bounds) {
-  const players = counter(), chars = counter();
-  const modes = [];
+  const players = counter(), chars = counter(), modes = counter();
+  const dated = new Map();
   for (const g of library.games) {
-    if (!inDates(g.played_at, bounds)) continue;
-    const modeOk = q.mode === "all" || g.mode === q.mode;
+    const dOk = inDates(g.played_at, bounds), mOk = modeOk(q, g);
     for (const p of g.players || []) {
       if (!p.name && !p.character) continue;
       const pOk = q.P.all || q.P.has(p.name || ""), cOk = q.MC.all || q.MC.has(p.character || "");
-      if (modeOk && cOk) players.add(p.name, g);
-      if (modeOk && pOk) chars.add(p.character, g);
-      if (pOk && cOk) modes.push([g.mode, g]);
+      if (mOk && pOk && cOk) dated.set(gameKey(g), g.played_at);
+      if (!dOk) continue;
+      if (mOk && cOk) players.add(p.name, g);
+      if (mOk && pOk) chars.add(p.character, g);
+      if (pOk && cOk) modes.add(g.mode, g);
     }
   }
-  return { players: players.list(), chars: chars.list(), modes: modeCounts(modes) };
+  return { players: players.list(), chars: chars.list(), modes: modes.list(), dated };
 }
 
 // ---------- a checkbox list ----------
@@ -340,7 +315,7 @@ function funFacets(q, bounds) {
 // leaves out every listed option), or "only" to keep just one (stored as <key>; ticking more adds to it).
 let openPick = null;   // which list is open (kept open while its boxes re-render the page)
 let pickFocus = null;  // the box that had the keyboard
-function multiPick(label, pick, options, change, anyText) {
+function multiPick(label, pick, options, change, anyText, fmt = (v) => v) {
   const rows = [...options];
   const listed = new Set(rows.map((o) => norm(o.v)));
   for (const v of [...pick.only, ...pick.except]) if (!listed.has(norm(v))) rows.push({ v, n: 0 });
@@ -351,6 +326,8 @@ function multiPick(label, pick, options, change, anyText) {
       const left = rows.filter((o) => !off.has(norm(o.v)));
       if (left.length === 1) [only, except] = [[left[0].v], []];
     }
+    // Mode: "all" so Sweat's 1v1 default doesn't come back.
+    if (pick.key === "mode" && !only.length && !except.length) only = ["all"];
     change({ [pick.key]: only.join(","), [`x${pick.key}`]: except.join(",") }, pick.key);
   };
   const without = (list, v) => list.filter((x) => norm(x) !== norm(v));
@@ -359,8 +336,9 @@ function multiPick(label, pick, options, change, anyText) {
     else set([], on ? without(pick.except, v) : [...pick.except, v]);
   };
   const ticked = rows.filter((o) => pick.has(o.v)).map((o) => o.v);
-  const summary = pick.all ? anyText : pick.only.length ? pick.only.join(", ")
-    : !ticked.length ? "None" : ticked.length <= pick.except.length ? ticked.join(", ") : `All but ${pick.except.join(", ")}`;
+  const names = (vs) => vs.map(fmt).join(", ");
+  const summary = pick.all ? anyText : pick.only.length ? names(pick.only)
+    : !ticked.length ? "None" : ticked.length <= pick.except.length ? names(ticked) : `All but ${names(pick.except)}`;
   const menu = el("div", { className: "mp-menu" },
     el("div", { className: "mp-top" },
       el("button", { className: "link small", textContent: "Select all", disabled: pick.all, onclick: () => set([], []) }),
@@ -373,23 +351,64 @@ function multiPick(label, pick, options, change, anyText) {
       box.dataset.pick = id;
       box.onchange = () => { pickFocus = id; toggle(o.v, box.checked); };
       return el("div", { className: `mp-row${o.n ? "" : " empty"}` },
-        el("label", {}, box, el("span", { className: "mp-name", textContent: o.v }),
+        el("label", {}, box, el("span", { className: "mp-name", textContent: fmt(o.v) }),
           el("span", { className: "muted small mp-n", textContent: String(o.n) })),
-        el("button", { className: "link small mp-only", textContent: "only", title: `Only ${o.v}`,
+        el("button", { className: "link small mp-only", textContent: "only", title: `Only ${fmt(o.v)}`,
           onclick: () => { pickFocus = null; set([o.v], []); } }));
     }),
     ...(rows.length ? [el("p", { className: "muted small mp-note", textContent: "Counts update to reflect all filters" })] : []));
+  return dropdown(pick.key, label, summary, !pick.all, menu);
+}
+
+// The dropdown shell every stats filter shares: a labelled box showing the current choice, and a
+// menu that stays open while its changes re-draw the page (key: which one; set: not the default).
+function dropdown(key, label, summary, set, menu) {
   const d = el("details", { className: "mp" },
     el("summary", { className: "lib-field" },
       el("span", { textContent: label }),
-      el("span", { className: `mp-value${pick.all ? "" : " set"}`, textContent: summary })),
+      el("span", { className: `mp-value${set ? " set" : ""}`, textContent: summary })),
     menu);
-  d.open = openPick === pick.key;
+  d.open = openPick === key;
   d.addEventListener("toggle", () => {
-    if (d.open) { openPick = pick.key; document.querySelectorAll("details.mp[open]").forEach((o) => o !== d && (o.open = false)); }
-    else if (openPick === pick.key && d.isConnected) { openPick = null; pickFocus = null; statsGroup = null; }
+    if (d.open) {
+      openPick = key; document.querySelectorAll("details.mp[open]").forEach((o) => o !== d && (o.open = false));
+      menu.classList.toggle("flip", d.getBoundingClientRect().left + menu.offsetWidth > document.documentElement.clientWidth - 8);
+    }
+    else if (openPick === key && d.isConnected) { openPick = null; pickFocus = null; statsGroup = null; }
   });
   return d;
+}
+
+// Time: one choice, so radio rows in the same dropdown. "Dates…" shows From/To inside it.
+// dated: game -> played_at for games matching every other filter, to count each range.
+function rangePick(f, change, dated) {
+  const count = (b) => [...dated.values()].filter((iso) => inDates(iso, b)).length;
+  const fmtDay = (s) => {
+    if (!s) return "";
+    const d = new Date(`${s}T00:00:00`);
+    return d.toLocaleDateString(undefined, { month: "short", day: "numeric", ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }) });
+  };
+  const rows = RANGES.map(([key, label]) => {
+    const id = `range|${key}`, n = count(dateBounds({ ...f, range: key }));
+    const radio = el("input", { type: "radio", name: "stats-range", checked: f.range === key });
+    radio.dataset.pick = id;
+    radio.onchange = () => { pickFocus = id; change({ range: key }, "range"); };
+    return el("div", { className: `mp-row${n ? "" : " empty"}` },
+      el("label", {}, radio, el("span", { className: "mp-name", textContent: label }),
+        el("span", { className: "muted small mp-n", textContent: String(n) })));
+  });
+  const input = (key, label) => {
+    const box = el("input", { type: "date", value: f[key] || "", onchange: (e) => { pickFocus = `range|${key}`; change({ [key]: e.target.value }, "range"); } });
+    box.dataset.pick = `range|${key}`;
+    return el("label", { className: "lib-field" }, el("span", { textContent: label }), box);
+  };
+  const custom = f.range === "custom";
+  const summary = !custom ? RANGES.find(([k]) => k === f.range)?.[1] || "All time"
+    : f.from || f.to ? `${fmtDay(f.from) || "Start"} – ${fmtDay(f.to) || "today"}` : "Dates…";
+  const menu = el("div", { className: "mp-menu" }, ...rows,
+    ...(custom ? [el("div", { className: "lib-dates mp-dates" }, input("from", "From"), input("to", "To"))] : []),
+    el("p", { className: "muted small mp-note", textContent: "Counts update to reflect all filters" }));
+  return dropdown("range", "Time", summary, f.range !== "all", menu);
 }
 // A click outside an open list (or Esc) closes it.
 document.addEventListener("click", (e) => {
@@ -785,7 +804,7 @@ const colorKey = (name) => (playerColor(name) === OTHERS_COLOR ? "Others" : name
 function funEntries(q, bounds) {
   const out = [];
   for (const g of library.games) {
-    if (q.mode !== "all" && g.mode !== q.mode) continue;
+    if (!modeOk(q, g)) continue;
     if (!inDates(g.played_at, bounds)) continue;
     for (const p of g.players || []) {
       if (!p.name && !p.character) continue;
@@ -1017,7 +1036,8 @@ function libGameRow(g, result, name) {
 // Find: games and clips by character, player, date or words
 // =====================================================================
 // c = character, p = player (with c: that player as that character), vs / vc come from Stats links
-const FIND_DEFAULTS = { show: "clips", q: "", c: "", p: "", vs: "", vc: "", range: "all", from: "", to: "" };
+// c / p are checkbox lists like Stats' (c, xc / p, xp). vs / vc come from Stats links.
+const FIND_DEFAULTS = { show: "clips", q: "", c: "", xc: "", p: "", xp: "", vs: "", vc: "", range: "all", from: "", to: "" };
 let findLimit = 30;
 
 async function showFind() {
@@ -1028,16 +1048,33 @@ async function showFind() {
   renderFind(true);
 }
 
-function findGameMatches(g, f, bounds) {
+// skip: "p" / "c" to ignore that filter (for counting its own options).
+function findGameMatches(g, f, bounds, skip = "") {
   if (!inDates(g.played_at, bounds)) return false;
-  const ps = filled(g);
-  if (f.p) {
-    const x = perspective(g, f.p);
-    if (!x) return false;
-    if (f.c && norm(x.me.character) !== norm(f.c)) return false;
-    if (f.vs || f.vc) return statsMatches(x, { ...STATS_DEFAULTS, mode: "all", vs: f.vs, vc: f.vc }, {});
-  } else if (f.c && !ps.some((p) => norm(p.character) === norm(f.c))) return false;
-  return true;
+  const pAll = f.P.all || skip === "p", cAll = f.C.all || skip === "c";
+  if (pAll && cAll && !f.vs && !f.vc) return true;
+  const ps = filled(g).filter((p) => (pAll || f.P.has(p.name || "")) && (cAll || f.C.has(p.character || "")));
+  if (!f.vs && !f.vc) return ps.length > 0;
+  return ps.some((p) => {
+    const x = p.name && perspective(g, p.name);
+    return x && statsMatches(x, { ...STATS_DEFAULTS, vs: f.vs, vc: f.vc }, NO_DATES);
+  });
+}
+
+// Each Find filter's options (with game counts) under the other filters, and every game's date
+// under all but the dates.
+function findFacets(f, bounds) {
+  const players = counter(), chars = counter(), dated = new Map();
+  for (const g of library.allGames) {
+    if (findGameMatches(g, f, NO_DATES)) dated.set(gameKey(g), g.played_at);
+    if (!inDates(g.played_at, bounds)) continue;
+    const pOk = findGameMatches(g, f, bounds, "p"), cOk = findGameMatches(g, f, bounds, "c");
+    for (const p of filled(g)) {
+      if (pOk && (f.C.all || f.C.has(p.character || ""))) players.add(p.name, g);
+      if (cOk && (f.P.all || f.P.has(p.name || ""))) chars.add(p.character, g);
+    }
+  }
+  return { players: players.list(), chars: chars.list(), dated };
 }
 
 function textMatches(words, ...fields) {
@@ -1048,11 +1085,13 @@ function textMatches(words, ...fields) {
 function renderFind(focus = false) {
   const pane = $("findPane");
   const f = readParams(FIND_DEFAULTS);
+  f.P = pickOf(f, "p"); f.C = pickOf(f, "c");
   const bounds = dateBounds(f);
   const change = (patch, keepFocus = false) => {
     Object.assign(f, patch);
     findLimit = 30;
-    writeParams("find", f, FIND_DEFAULTS);
+    const { P, C, ...write } = f;
+    writeParams("find", write, FIND_DEFAULTS);
     if (keepFocus) renderResults(); else renderFind();
   };
 
@@ -1064,19 +1103,22 @@ function renderFind(focus = false) {
     ? [el("button", { className: "chip on", title: "Clear", textContent: `vs ${[f.vs, f.vc].filter(Boolean).join(" as ")} ✕`,
       onclick: () => change({ vs: "", vc: "" }) })]
     : [];
+  const facets = findFacets(f, bounds);
+  const pickChange = (patch) => change(patch);  // the dropdowns re-draw the whole filter bar
   const filters = el("div", { className: "lib-filters card" },
     search,
     el("div", { className: "lib-selects" },
-      select("Character", f.c, knownCharacters(), (v) => change({ c: v }), "Any character"),
-      select(f.c ? `Played by` : "Player", f.p, knownPlayers(library.allGames), (v) => change({ p: v }), "Anyone")),
-    ...(extra.length ? [el("div", { className: "chips" }, ...extra)] : []),
-    rangeControls(f, change));
+      multiPick("Character", f.C, facets.chars, pickChange, "Any character"),
+      multiPick(f.C.all ? "Player" : "Played by", f.P, facets.players, pickChange, "Anyone"),
+      rangePick(f, pickChange, facets.dated)),
+    ...(extra.length ? [el("div", { className: "chips" }, ...extra)] : []));
 
   const showChips = el("div", { className: "chips" });
   const results = el("div", { className: "lib-results" });
   pane.replaceChildren(el("div", { className: "row-between" }, el("h2", { textContent: "Find" }), refreshButton(() => renderFind())),
     filters, showChips, results);
   if (focus && f.q) search.focus();
+  if (pickFocus) pane.querySelector(`[data-pick="${CSS.escape(pickFocus)}"]`)?.focus();
 
   function renderResults() {
     const words = norm(f.q).split(/\s+/).filter(Boolean);
@@ -1084,7 +1126,7 @@ function renderFind(focus = false) {
     const games = library.allGames.filter((g) => findGameMatches(g, f, bounds) && textMatches(words, ...gameText(g)));
     const clips = library.clips.filter((c) => {
       const g = libClipGame(c);
-      const needsGame = f.c || f.p || f.vs || f.vc;
+      const needsGame = !f.C.all || !f.P.all || f.vs || f.vc;
       if (needsGame ? !(g && findGameMatches(g, f, bounds)) : !inDates(c.played_at, bounds)) return false;
       return textMatches(words, c.title, c.session_title, ...(g ? gameText(g) : []));
     });
@@ -1093,14 +1135,14 @@ function renderFind(focus = false) {
 
     const list = f.show === "games" ? games : clips;
     if (!list.length) {
-      const why = f.show === "clips" && (f.c || f.p) && !clips.length && games.length
+      const why = f.show === "clips" && (!f.C.all || !f.P.all) && !clips.length && games.length
         ? "No clips from these games yet." : `No ${f.show} match.`;
       results.replaceChildren(el("p", { className: "muted lib-empty", textContent: why }));
       return;
     }
     const shown = list.slice(0, findLimit);
     results.replaceChildren(f.show === "games"
-      ? el("ul", { className: "lib-games" }, ...shown.map((g) => libGameRow(g, f.p ? perspective(g, f.p).result : null, f.p)))
+      ? el("ul", { className: "lib-games" }, ...shown.map((g) => libGameRow(g, f.P.single ? perspective(g, f.P.single)?.result ?? null : null, f.P.single)))
       : el("ul", { className: "clip-list lib-clips" }, ...shown.map(libClipCard)));
     if (list.length > shown.length) {
       results.append(el("button", { className: "wr-more", textContent: `Show more (${list.length - shown.length} left)`,
