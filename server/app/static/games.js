@@ -317,11 +317,15 @@ function gameRow(w, clipCount) {
     title: isOpen ? "Close" : "Show details", "aria-label": isOpen ? "Close details" : "Show details", "aria-expanded": String(!!isOpen),
     onclick: () => (isOpen ? closeGame() : openGame(g, false)) });
   const done = isAdmin ? analysisFor("game", g.id) : null;
-  const analyzeBtn = isAdmin ? el("button", { className: `link small an-open${done ? " done" : ""}`,
-    textContent: done ? `Analyzed${done.entries ? ` · ${done.entries}` : ""}` : "Analyze",
+  // Pro: the button shows only on the game that's open or playing (CSS: .game-row .an-open);
+  // a game with a notebook always shows the Analyzed badge.
+  const badge = done ? el("span", { className: "badge-analyzed game-badge", textContent: `Analyzed${done.entries ? ` · ${done.entries}` : ""}`,
+    title: `${done.title}: ${done.entries} entr${done.entries === 1 ? "y" : "ies"}` }) : null;
+  const analyzeBtn = isAdmin ? el("button", { className: "link small an-open",
+    textContent: done ? "Open analysis" : "Analyze",
     title: done ? `Pro: open "${done.title}"` : "Pro: go through this game, snap and annotate moments, take notes", onclick: () => analyzeTarget({ game: g.id, gameObj: g }) }) : null;
   return withData(el("li", { className: `game-row${g.id === nowGameId ? " now" : ""}${isOpen ? " open" : ""}` },
-    el("div", { className: "game-head" }, head, ...(clipsBtn ? [clipsBtn] : []), ...(analyzeBtn ? [analyzeBtn] : []), toggle),
+    el("div", { className: "game-head" }, head, ...(badge ? [badge] : []), ...(clipsBtn ? [clipsBtn] : []), ...(analyzeBtn ? [analyzeBtn] : []), toggle),
     ...(isOpen ? [editor(g)] : [])), { id: g.id });
 }
 
