@@ -1,4 +1,4 @@
-// Session recap: the night's games at a glance, with wins and losses. Admin only: the
+// Session recap: the night's games at a glance, with wins and losses, filtered by game type. Admin only: the
 // Session / Recap switch shows only with the admin login (the server says so in `admin`).
 // Built from the session's own games and clips. Loaded after games.js and library.js (uses plural
 // from there) and before app.js; uses their helpers at run time.
@@ -42,19 +42,12 @@ const resultOf = (g, i) => {
   const me = g.players[i];
   return (g.mode === "teams" ? g.winner.team === me.team : g.winner.player === i) ? "W" : "L";
 };
-const countText = (m, max = 3) => {
-  const list = [...m].sort((a, b) => b[1] - a[1]);
-  const shown = list.slice(0, max).map(([c, n]) => `${c} ${n}`);
-  const rest = list.length - shown.length;
-  return shown.join(" · ") + (rest > 0 ? ` · ${rest} more` : "");
-};
 const topOf = (m) => [...m].sort((a, b) => b[1] - a[1])[0];
 const bump = (m, k, n = 1) => m.set(k, (m.get(k) || 0) + n);
 
 function recapData() {
-  const wins = gameWindows();
+  const wins = gameWindows().filter((w) => !recapHidden.has(w.g.mode));
   const people = new Map();  // lower-case name -> stats
-  const duos = new Map();
   const charCount = new Map();
   const modes = new Map();
   wins.forEach((w, gi) => {
@@ -70,15 +63,6 @@ function recapData() {
       me.charAt[gi] = p.character || "";
       if (p.character) bump(me.chars, p.character);
     });
-    if (g.mode === "teams") {
-      for (const team of ["red", "blue"]) {
-        const names = g.players.filter((p) => p.team === team && p.name).map((p) => p.name).sort((a, b) => a.localeCompare(b));
-        if (names.length !== 2) continue;
-        const key = names.join(" + ");
-        if (!duos.has(key)) duos.set(key, { name: key, w: 0, l: 0 });
-        if (g.winner) duos.get(key)[g.winner.team === team ? "w" : "l"]++;
-      }
-    }
   });
 
   const players = [...people.values()].map((p) => {
@@ -102,44 +86,94 @@ function recapData() {
     return { ...p, played, w, l, best, streak };
   }).sort((a, b) => b.played - a.played || b.w - a.w || a.name.localeCompare(b.name));
 
-  return { wins, players, duos: [...duos.values()].filter((d) => d.w + d.l).sort((a, b) => b.w - a.w || a.l - b.l),
-    charCount, modes };
-}
-
-function highlights(d) {
-  const out = [];
-  const decided = d.players.filter((p) => p.w + p.l > 0);
-  const pon = [...decided].sort((a, b) => b.w - a.w || b.w / (b.w + b.l) - a.w / (a.w + a.l))[0];
-  if (pon && pon.w) {
-    const top = topOf(pon.chars);
-    out.push({ label: "Player of the night", big: pon.name,
-      note: `${plural(pon.w, "win")} from ${plural(pon.played, "game")}${top ? `, mostly as ${top[0]}` : ""}` });
-  }
-  const hot = [...d.players].sort((a, b) => b.best.n - a.best.n)[0];
-  if (hot && hot.best.n >= 3) {
-    const nums = d.wins.map((w) => w.number);
-    const chars = new Set(hot.charAt.slice(hot.best.from, hot.best.to + 1).filter((c, i) => c && hot.cells[hot.best.from + i] === "W"));
-    out.push({ label: "Hot streak", big: `${hot.best.n} in a row`,
-      note: `${hot.name}, games ${nums[hot.best.from]} to ${nums[hot.best.to]}${chars.size === 1 ? `, all as ${[...chars][0]}` : ""}` });
-  }
-  const duo = d.duos.filter((x) => x.w + x.l >= 2).sort((a, b) => b.w / (b.w + b.l) - a.w / (a.w + a.l) || b.w - a.w)[0];
-  if (duo && duo.w) out.push({ label: "Duo of the night", big: duo.name, note: `Won ${duo.w} of their ${duo.w + duo.l} team games together` });
-  const roulette = [...d.players].sort((a, b) => b.chars.size - a.chars.size)[0];
-  if (roulette && roulette.chars.size >= 3) {
-    out.push({ label: "Character roulette", big: plural(roulette.chars.size, "character"),
-      note: `${roulette.name}: ${[...roulette.chars.keys()].slice(0, 3).join(", ")}${roulette.chars.size > 3 ? " and more" : ""}` });
-  }
-  return out;
+  return { wins, players, charCount, modes };
 }
 
 // ---------- the page ----------
 const MODE_NAME = { "1v1": "1v1", teams: "Teams", ffa: "Free-for-all" };
+const MODE_ORDER = ["1v1", "teams", "ffa"];
+let recapHidden = new Set();   // game types left out by the filter at the top
+let recapCount = "games";      // Characters card: games or KOs
+const WON = "var(--viz)", LOST = "#4a5163", NO_WINNER = "#2b303c";
 
 function card(title, ...children) {
   return el("section", { className: "card recap-card" }, ...(title ? [el("h3", { textContent: title })] : []), ...children);
 }
 
-function renderRecap() {
+// The one filter: game type, as a checkbox list (same look as the Stats filters).
+function recapFilter() {
+  const all = gameWindows();
+  const counts = new Map();
+  for (const w of all) bump(counts, w.g.mode);
+  const modes = MODE_ORDER.filter((m) => counts.has(m)).concat([...counts.keys()].filter((m) => !MODE_ORDER.includes(m)));
+  const shown = modes.filter((m) => !recapHidden.has(m));
+  const summary = shown.length === modes.length ? "All game types" : !shown.length ? "None"
+    : shown.map((m) => MODE_NAME[m] || m).join(", ");
+  const redraw = () => { renderRecap(); const d = document.querySelector(".recap-filter details"); if (d) d.open = true; };
+  const set = (hidden) => { recapHidden = new Set(hidden); redraw(); };
+  const menu = el("div", { className: "mp-menu" },
+    el("div", { className: "mp-top" },
+      el("button", { className: "link small", textContent: "Select all", disabled: !recapHidden.size, onclick: () => set([]) }),
+      el("button", { className: "link small", textContent: "Unselect all", disabled: !shown.length, onclick: () => set(modes) })),
+    ...modes.map((m) => {
+      const box = el("input", { type: "checkbox", checked: !recapHidden.has(m) });
+      box.onchange = () => { const h = new Set(recapHidden); box.checked ? h.delete(m) : h.add(m); set(h); };
+      return el("div", { className: "mp-row" },
+        el("label", {}, box, el("span", { className: "mp-name", textContent: MODE_NAME[m] || m }),
+          el("span", { className: "muted small mp-n", textContent: String(counts.get(m)) })),
+        el("button", { className: "link small mp-only", textContent: "only", onclick: () => set(modes.filter((x) => x !== m)) }));
+    }));
+  return el("div", { className: "recap-filter" }, el("details", { className: "mp" },
+    el("summary", { className: "lib-field" },
+      el("span", { textContent: "Game type" }),
+      el("span", { className: `mp-value${recapHidden.size ? " set" : ""}`, textContent: summary })),
+    menu));
+}
+
+// A stacked bar per person (or team): wins, losses, and games with no winner set.
+function winLossCard(title, rows, note) {
+  const any = (k) => rows.some((r) => r[k]);
+  const parts = [["Won", WON, "w"], ["Lost", LOST, "l"], ["No winner set", NO_WINNER, "u"]].filter(([, , k]) => any(k));
+  const max = Math.max(1, ...rows.map((r) => r.w + r.l + r.u));
+  return card(title, ...(note ? [el("p", { className: "muted small", textContent: note })] : []),
+    legend(parts.map(([t, c]) => [t, c])),
+    barList(rows, (r) => ({
+      segs: parts.map(([t, c, k]) => [r[k], c, `${t}: ${r[k]}`]),
+      value: `${r.w}`, unit: ` of ${r.w + r.l + r.u} won`,
+    }), max, "", 12));
+}
+
+// Characters, each bar stacked by who played them (the Stats chart, for this session only).
+function recapCharacters(d) {
+  const byChar = new Map();
+  d.wins.forEach((w) => (w.g.players || []).forEach((p) => {
+    if (!p.character) return;
+    if (!byChar.has(p.character)) byChar.set(p.character, new Map());
+    const k = p.name || "Others";
+    bump(byChar.get(p.character), k, recapCount === "kos" ? (Number.isInteger(p.kos) ? p.kos : 0) : 1);
+  }));
+  const color = (n) => (n === "Others" ? OTHERS_COLOR : library ? playerColor(n) : PLAYER_COLORS[d.players.findIndex((p) => p.name === n)] || OTHERS_COLOR);
+  const rows = [...byChar].map(([char, m]) => {
+    const parts = [...m].filter(([, n]) => n).sort((a, b) => b[1] - a[1]);
+    return { label: char, total: parts.reduce((s, [, n]) => s + n, 0), parts, sub: parts.map(([n]) => n).join(", ") };
+  }).filter((r) => r.total).sort((a, b) => b.total - a.total || a.label.localeCompare(b.label));
+  const unit = recapCount === "kos" ? " KOs" : " games";
+  const head = el("div", { className: "row-between wrap" }, el("h3", { textContent: "Characters played" }),
+    seg("", recapCount, [["games", "Games"], ["kos", "KOs"]], (v) => { recapCount = v; renderRecap(); }));
+  const box = el("section", { className: "card recap-card" }, head);
+  if (!rows.length) {
+    box.append(el("p", { className: "muted small", textContent: recapCount === "kos" ? "No KOs read for these games yet." : "No characters set in these games." }));
+    return box;
+  }
+  const names = d.players.map((p) => p.name).filter((n) => rows.some((r) => r.parts.some(([x]) => x === n)));
+  if (names.length > 1) box.append(legend(names.map((n) => [n, color(n)])));
+  box.append(barList(rows, (r) => ({ segs: r.parts.map(([n, k]) => [k, color(n), `${n}: ${k}${unit}`]), value: String(r.total), unit }),
+    Math.max(1, ...rows.map((r) => r.total)), "", 10));
+  return box;
+}
+
+async function renderRecap() {
+  if (!library) { try { await loadLibrary(); } catch { /* colours fall back to this session's order */ } }
   const box = $("recapView");
   const d = recapData();
   const start = new Date(session.recorded_at);
@@ -158,18 +192,11 @@ function renderRecap() {
         playSec ? `${fmt(playSec, false)} of play` : "", d.players.map((p) => p.name).join(", ")].filter(Boolean).join(" · ") })),
     el("div", { className: "recap-actions" }, viewSwitch(), el("button", { className: "primary", textContent: "Watch the night", onclick: watch })));
 
+  const parts = [head, recapFilter()];
   if (!d.wins.length) {
-    box.replaceChildren(head, el("p", { className: "muted", textContent: "No games in this session yet." }));
+    parts.push(el("p", { className: "muted", textContent: gameWindows().length ? "No games of the ticked types." : "No games in this session yet." }));
+    box.replaceChildren(...parts);
     return;
-  }
-
-  const parts = [head];
-  const hl = highlights(d);
-  if (hl.length) {
-    parts.push(el("div", { className: "recap-highlights" }, ...hl.map((h) => el("div", { className: "card recap-hl" },
-      el("span", { className: "recap-hl-label", textContent: h.label }),
-      el("strong", { textContent: h.big }),
-      el("span", { className: "muted small", textContent: h.note })))));
   }
 
   // Game by game: a row per player, a square per game.
@@ -177,15 +204,12 @@ function renderRecap() {
   const gridStyle = `grid-template-columns: 110px repeat(${n}, minmax(26px, 40px)); min-width: ${110 + n * 31}px`;
   const jump = (w) => setRecap(false, w.g.start ?? w.lo);
   const cellTitle = (w, c, ch) => `${gameName(w.g)}: ${{ W: "won", L: "lost", "?": "no winner set", "-": "sat out" }[c]}${ch ? ` (${ch})` : ""}`;
-  // No legend or mode/number rows: hover (or long-press) a square for its game and result.
   const grid = el("div", { className: "recap-grid", style: gridStyle },
     ...d.players.flatMap((p) => [
       el("span", { className: "recap-name", textContent: p.name }),
       ...d.wins.map((w, i) => {
         const c = p.cells[i];
         const cls = c === "-" ? "A" : c === "?" ? "U" : p.streak[i] ? "S" : c;
-        // The character's icon, framed by the result: blue = won, gold = part of a 5+ win run,
-        // grey = lost (icon a little faded), dashed = no winner set. Empty dashed box = sat out.
         const ch = p.charAt[i];
         return el("button", { className: `recap-cell ${cls}${ch ? " icon" : ""}`, title: cellTitle(w, c, ch),
           "aria-label": cellTitle(w, c, ch), onclick: () => jump(w) },
@@ -194,33 +218,41 @@ function renderRecap() {
   parts.push(card("", el("h3", { className: "recap-grid-title", textContent: "Game by game" }),
     el("div", { className: "recap-scroll" }, grid)));
 
-  // Everyone's night + Team-ups
-  const pair = [card("Everyone's night", ...d.players.map((p) => el("div", { className: "recap-player" },
-    el("strong", { textContent: p.name }),
-    el("span", { className: "recap-rec" }, el("strong", { textContent: String(p.w) }),
-      el("span", { className: "muted", textContent: ` wins of ${p.played}${p.played > p.w + p.l ? ` (${p.played - p.w - p.l} no winner)` : ""}` })),
-    el("span", { className: "muted small", textContent: countText(p.chars) || "No characters set" }),
-    el("span", { className: "muted small recap-run", textContent: `best run ${p.best.n}` }))))];
-  if (d.duos.length) {
-    const teamGames = d.modes.get("teams") || 0;
-    pair.push(card("Team-ups", el("p", { className: "muted small", textContent: `${plural(teamGames, "team game")} tonight` }),
-      ...d.duos.map((x) => el("div", { className: "recap-duo" },
-        el("span", { textContent: x.name }),
-        el("span", { className: "recap-bar" }, el("span", { style: `width: ${Math.round((x.w / (x.w + x.l)) * 100)}%` })),
-        el("strong", { textContent: `${x.w}–${x.l}` })))));
+  // Characters played (full width, like on Stats)
+  parts.push(recapCharacters(d));
+
+  // Individual + team games and wins
+  const solo = d.players.map((p) => ({ label: p.name, w: p.w, l: p.l, u: p.played - p.w - p.l }));
+  const teamRows = [];
+  const teams = new Map();
+  for (const w of d.wins) {
+    if (w.g.mode !== "teams") continue;
+    for (const t of ["red", "blue"]) {
+      const names = w.g.players.filter((p) => p.team === t && p.name).map((p) => p.name).sort((a, b) => a.localeCompare(b));
+      if (names.length < 2) continue;
+      const k = names.join(" + ");
+      if (!teams.has(k)) teams.set(k, { label: k, w: 0, l: 0, u: 0 });
+      teams.get(k)[!w.g.winner ? "u" : w.g.winner.team === t ? "w" : "l"]++;
+    }
   }
+  teamRows.push(...[...teams.values()].sort((a, b) => (b.w + b.l + b.u) - (a.w + a.l + a.u) || b.w - a.w));
+  const pair = [winLossCard("Games and wins", solo)];
+  pair.push(teamRows.length ? winLossCard("Team games and wins", teamRows, `${plural(d.modes.get("teams") || 0, "team game")}`)
+    : card("Team games and wins", el("p", { className: "muted small", textContent: "No team games of the ticked types." })));
   parts.push(el("div", { className: "recap-pair" }, ...pair));
 
-  // Clips + Odds and ends
-  const clips = [...(session.clips || [])].sort((a, b) => a.start - b.start);
-  const clipCardEl = clips.length ? card("Clips from tonight", ...clips.map((c) => {
+  // Clips + Odds and ends (clips follow the filter: a clip shows if its game is ticked, or it's between games)
+  const shownIds = new Set(d.wins.map((w) => w.g.id));
+  const clips = [...(session.clips || [])].filter((c) => { const f = gameForClip(c); return !f || shownIds.has(f.game.id); })
+    .sort((a, b) => a.start - b.start);
+  const clipCardEl = card("Clips from tonight", ...(clips.length ? clips.map((c) => {
     const found = gameForClip(c);
     return el("button", { className: "recap-clip", onclick: () => setRecap(false, c.start) },
       el("span", { className: "recap-thumb" }, ...(c.thumb_url ? [el("img", { src: c.thumb_url, alt: "", loading: "lazy" })] : []),
         el("span", { className: "thumb-len", textContent: fmt(c.duration, false) })),
       el("span", { className: "recap-clip-text" }, el("strong", { textContent: c.title }),
         el("span", { className: "muted small", textContent: found ? `${gameName(found.game)} · ${winnerText(found.game) || MODE_NAME[found.game.mode]}` : "" })));
-  })) : null;
+  }) : [el("p", { className: "muted small", textContent: "No clips yet." })]));
   const facts = [];
   if (timed.length) {
     const len = (w) => w.g.end - w.g.start;
@@ -232,11 +264,13 @@ function renderRecap() {
   facts.push(["Modes", [...d.modes].sort((a, b) => b[1] - a[1]).map(([m, k]) => `${k} ${MODE_NAME[m] || m}`).join(" · ")]);
   const pick = topOf(d.charCount);
   if (pick) facts.push(["Most picked", `${pick[0]}, ${plural(pick[1], "game")}`]);
+  const roulette = [...d.players].sort((a, b) => b.chars.size - a.chars.size)[0];
+  if (roulette && roulette.chars.size >= 3) facts.push(["Most characters", `${roulette.name}, ${roulette.chars.size}`]);
   const unset = d.wins.filter((w) => !w.g.winner).length;
   if (unset) facts.push(["No winner set", `${plural(unset, "game")} (fill in the Games tab)`]);
   const factsCard = card("Odds and ends", ...facts.map(([k, v]) => el("div", { className: "recap-fact" },
     el("span", { className: "muted", textContent: k }), el("span", { textContent: v }))));
-  parts.push(el("div", { className: "recap-pair" }, ...(clipCardEl ? [clipCardEl] : []), factsCard));
+  parts.push(el("div", { className: "recap-pair" }, clipCardEl, factsCard));
 
   box.replaceChildren(...parts);
 }

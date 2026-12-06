@@ -715,3 +715,10 @@ button.link.an-open.done { font-weight: 700; }
 .an-gif-range.looping { background: color-mix(in srgb, #f2c744 65%, transparent); }
 .game-row:not(.now):not(.open) .an-open { display: none; }  /* Analyze: only on the game that's open or playing */
 .badge-analyzed.game-badge { margin-left: 0; flex: none; white-space: nowrap; }
+/* Recap filter (game type) and its cards */
+.recap-filter { display: flex; margin: 0 0 16px; }
+.recap-filter .mp { position: relative; min-width: 240px; }
+.recap-view > .recap-card { margin: 0 0 12px; }
+.recap-pair { margin-bottom: 12px; }
+.recap-card .wr-row { grid-template-columns: minmax(110px, 1fr) 2fr 104px; }
+.recap-card .wr-val { text-align: right; }
