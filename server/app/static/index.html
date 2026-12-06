@@ -8,7 +8,7 @@
   <link rel="icon" href="/static/favicon.svg?v=2" type="image/svg+xml">
   <link rel="icon" href="/static/favicon-32.png?v=2" type="image/png" sizes="32x32">
   <link rel="apple-touch-icon" href="/static/apple-touch-icon.png?v=2">
-  <link rel="stylesheet" href="/static/style.css?v=40">
+  <link rel="stylesheet" href="/static/style.css?v=41">
 </head>
 <body>
   <header class="topbar">
@@ -60,8 +60,6 @@
         <h2 id="sessionTitle"></h2>
         <button id="qualityBtn" class="quality-btn small-btn" hidden></button>
         <span id="viewSwitchBox" class="view-switch-box" hidden></span>
-        <button id="keysBtn" class="small-btn keys-btn" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts">Keys</button>
-        <button id="sideBtn" class="small-btn side-btn" title="Hide the side panel for a bigger player (B)" aria-pressed="false">Hide panel</button>
       </div>
 
       <div class="player-sticky">
@@ -107,10 +105,14 @@
           <button data-frames="1" title="Shortcut: .">+1 frame</button>
           <button data-nudge="1" title="Shortcut: →">+1s</button>
           <button data-nudge="5" class="wide-only" title="Shortcut: L">+5s</button>
+          <!-- Shows / hides the In/Out card below (remembered per browser; I or O opens it) -->
+          <button id="clipToggle" class="clip-toggle" type="button" aria-pressed="false" aria-controls="clipControls"
+                  title="Show the clip controls (In / Out, Make clip)">&#9986;<span class="clip-word"> Clip</span></button>
+          <a href="#" id="keysLink" class="keys-link" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts">?</a>
         </div>
       </div>
 
-      <section class="card controls">
+      <section id="clipControls" class="card controls" hidden>
         <div class="inout">
           <div>
             <button id="setInBtn" class="primary" title="Shortcut: I">Set In</button>
@@ -154,6 +156,9 @@
     </div>
 
     <aside class="session-side">
+      <!-- Desktop: an arrow on the panel's edge hides / shows it (B) -->
+      <button id="sideBtn" class="side-handle" type="button" aria-pressed="false" title="Hide the side panel (B)"
+              aria-label="Hide the side panel">&rsaquo;</button>
       <div class="side-tabs" role="tablist">
         <button id="tabClips" role="tab" aria-selected="true">Clips <span id="clipCount" class="count"></span></button>
         <button id="tabGames" role="tab" aria-selected="false">Games <span id="gameCount" class="count"></span></button>
@@ -184,11 +189,11 @@
   </main>
 
   <script src="/static/player.js?v=2"></script>
-  <script src="/static/games.js?v=22"></script>
+  <script src="/static/games.js?v=23"></script>
   <script src="/static/library.js?v=16"></script>
   <script src="/static/recap.js?v=5"></script>
   <script src="/static/storage.js?v=1"></script>
   <script src="/static/analysis.js?v=3"></script>
-  <script src="/static/app.js?v=28"></script>
+  <script src="/static/app.js?v=29"></script>
 </body>
 </html>

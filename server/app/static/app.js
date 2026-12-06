@@ -156,6 +156,7 @@ async function openSession(id, jumpTo = null) {
   renderMarkers();
   editing = null;
   gameFilter = "all";
+  gamesEdit = false;  // every session opens with the games locked
   clipView = "newest";
   clipGameId = null;
   nowGameId = undefined;
@@ -331,6 +332,17 @@ main.addEventListener("timeupdate", () => {
 });
 
 // ---------- In / Out ----------
+// The In/Out card is tucked away until the ✂ Clip button (or I / O, or Clip game) opens it.
+const CLIP_KEY = "smashclips.clipControls";  // remembered per browser
+function setClipControls(open, remember = true) {
+  $("clipControls").hidden = !open;
+  $("clipToggle").setAttribute("aria-pressed", String(open));
+  $("clipToggle").title = open ? "Hide the clip controls" : "Show the clip controls (In / Out, Make clip)";
+  if (remember) try { localStorage.setItem(CLIP_KEY, open ? "1" : ""); } catch { /* not remembered */ }
+}
+try { setClipControls(localStorage.getItem(CLIP_KEY) === "1", false); } catch { setClipControls(false, false); }
+$("clipToggle").onclick = () => setClipControls($("clipControls").hidden);
+
 function updateInOut() {
   $("inTime").textContent = fmt(inPoint);
   $("outTime").textContent = fmt(outPoint);
@@ -343,11 +355,13 @@ function updateInOut() {
 }
 
 function setIn() {
+  setClipControls(true);
   inPoint = main.currentTime;
   if (outPoint != null && outPoint <= inPoint) outPoint = null;
   updateInOut();
 }
 function setOut() {
+  setClipControls(true);
   outPoint = main.currentTime;
   if (inPoint != null && inPoint >= outPoint) inPoint = null;
   updateInOut();
@@ -545,16 +559,18 @@ window.addEventListener("keydown", (e) => {
   }
   if (handled) { e.preventDefault(); e.stopPropagation(); }  // no page scroll, no double action
 }, true);
-$("keysBtn").onclick = showShortcuts;
+$("keysLink").onclick = (e) => { e.preventDefault(); showShortcuts(); };
 
 // ---------- hide / show the side panel (desktop): the player takes the room ----------
 const SIDE_KEY = "smashclips.sideHidden";  // remembered per browser
 const wideLayout = window.matchMedia("(min-width: 1000px)");  // below this the panel sits under the player
 function setSideHidden(hidden) {
+  const b = $("sideBtn");
   $("sessionView").classList.toggle("side-hidden", hidden);
-  $("sideBtn").textContent = hidden ? "Show panel" : "Hide panel";
-  $("sideBtn").setAttribute("aria-pressed", String(hidden));
-  $("sideBtn").title = `${hidden ? "Show the side panel" : "Hide the side panel for a bigger player"} (B)`;
+  b.innerHTML = hidden ? "&lsaquo;" : "&rsaquo;";  // the arrow points where the panel will go
+  b.setAttribute("aria-pressed", String(hidden));
+  b.title = `${hidden ? "Show the side panel" : "Hide the side panel for a bigger player"} (B)`;
+  b.setAttribute("aria-label", hidden ? "Show the side panel" : "Hide the side panel");
 }
 function toggleSide() {
   const hidden = !$("sessionView").classList.contains("side-hidden");

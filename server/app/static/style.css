@@ -348,6 +348,10 @@ main.session { max-width: none; }
   .player-sticky .nudge { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
   .player-sticky .nudge button { padding: 6px 2px; font-size: 13px; min-height: 40px; flex: none; }
   .player-sticky .nudge .play { min-width: 0; }
+  /* Phone: ✂ is a sixth, narrow column; no "?" (no keyboard) */
+  .player-sticky .nudge { grid-template-columns: repeat(5, minmax(0, 1fr)) 44px; }
+  .player-sticky .nudge .clip-toggle { margin: 0; }
+  .clip-word, .keys-link { display: none; }
 }
 /* Phone/tablet: let the pinned player stick for the whole page (its wrapper would otherwise
    end after the controls and take the player with it). */
@@ -491,17 +495,28 @@ a.clip-thumb { text-decoration: none; }
 
 .sweat-note { margin: 4px 0 0; font-size: 14px; color: var(--muted); font-style: italic; text-align: center; }
 
-/* Keyboard shortcuts: header button, cheat sheet, and a brief on-video notice (speed, mute) */
-.session-head .keys-btn { margin-left: auto; align-self: center; }
-.session-head .quality-btn:not([hidden]) + .keys-btn { margin-left: 8px; }
-/* Hide/show side panel (desktop only; on narrow screens the panel is under the player) */
-.session-head .side-btn { margin-left: 8px; align-self: center; }
-@media (max-width: 999px) { .session-head .side-btn { display: none; } }
+/* Keyboard shortcuts: a small "?" link under the player, cheat sheet, and a brief on-video notice (speed, mute) */
+.keys-link { margin-left: auto; align-self: center; color: var(--muted); text-decoration: none; font-weight: 700;
+  font-size: 15px; padding: 4px 6px; }
+.keys-link:hover { color: var(--text); text-decoration: underline; }
+/* ✂ Clip: shows / hides the In/Out card */
+.clip-toggle { margin-left: 8px; }
+.clip-toggle[aria-pressed=true] { border-color: var(--accent); color: #ff8f88; }
+/* Hide/show side panel (desktop only; on narrow screens the panel is under the player):
+   an arrow tab on the panel's left edge. With the panel hidden it stays at the window's edge. */
+.side-handle { display: none; }
 @media (min-width: 1000px) {
-  main.session.side-hidden { grid-template-columns: minmax(0, 1fr); }
-  main.session.side-hidden > .session-side { display: none; }
+  .session-side { position: relative; }
+  .side-handle { display: flex; align-items: center; justify-content: center; position: absolute; z-index: 7;
+    left: -14px; top: 50%; transform: translateY(-50%); width: 26px; height: 56px; min-height: 0; padding: 0;
+    border-radius: 8px; background: #1b1e26; color: var(--muted); font-size: 20px; line-height: 1; }
+  .side-handle:hover { color: var(--text); }
+  main.session.side-hidden:not(.analyzing) { grid-template-columns: minmax(0, 1fr) 0; }
+  main.session.side-hidden:not(.analyzing) > .session-side { border-left: none; }
+  main.session.side-hidden:not(.analyzing) > .session-side > :not(.side-handle) { display: none; }
+  main.session.side-hidden:not(.analyzing) .side-handle { left: -30px; }
   /* Taller cap too, so the video really grows: video, timeline and nudge buttons fit; In/Out etc. scroll. */
-  main.session.side-hidden .frame { width: min(100%, max(360px, calc((100dvh - 280px) * var(--r, 1.7778)))); }
+  main.session.side-hidden:not(.analyzing) .frame { width: min(100%, max(360px, calc((100dvh - 340px) * var(--r, 1.7778)))); }
 }
 .keys-dialog { width: min(460px, calc(100vw - 32px)); }
 .keys-group + .keys-group { margin-top: 12px; }
@@ -573,7 +588,6 @@ kbd { display: inline-block; min-width: 1.6em; padding: 1px 6px; border: 1px sol
 
 /* Night recap (admin only, recap.js): replaces the player and sidebar while it's on */
 .view-switch-box { align-self: center; }
-.session-head .view-switch-box:not([hidden]) + .keys-btn { margin-left: 8px; }
 .session-head .view-switch-box:not([hidden]) { margin-left: auto; }
 .session-head .quality-btn:not([hidden]) ~ .view-switch-box { margin-left: 8px; }
 main.session.recap-on > .session-main, main.session.recap-on > .session-side { display: none !important; }
@@ -722,3 +736,16 @@ button.link.an-open.done { font-weight: 700; }
 .recap-pair { margin-bottom: 12px; }
 .recap-card .wr-row { grid-template-columns: minmax(110px, 1fr) 2fr 104px; }
 .recap-card .wr-val { text-align: right; }
+
+/* Games tab: locked until "Edit games"; whole game card opens / closes on tap */
+.games-top { display: flex; align-items: center; gap: 10px; padding: 12px 0 4px; }
+.games-top .edit-games.on { background: var(--text); color: var(--bg); border-color: var(--text); font-weight: 600; }
+.games-edit-bar { padding: 8px 0 4px; }
+.games-top + .game-list, .games-top + p { margin-top: 8px; }
+.game-row { padding-right: 4px; }
+.game-row .row-open { cursor: pointer; }
+.game-details { padding: 8px 8px 8px 44px; border-top: 1px solid var(--line); margin-top: 4px; display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
+.detail-player { display: flex; align-items: center; gap: 8px; }
+.detail-player .team-dot { width: 10px; height: 10px; min-height: 0; }
+.detail-name { font-weight: 600; }
+.detail-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
