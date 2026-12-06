@@ -353,7 +353,7 @@ function setGamesEdit(on) {
   const g = openGameObj();
   if (g) editing.unlocked = { start: on && g.start == null, end: on && g.end == null };
   renderGames();
-  if (!on) refreshView(true);  // drop any drag flags from the timeline
+  refreshView(true);  // Whole session (edit mode only) and any drag flags on the timeline
 }
 
 function closeGame() {

@@ -457,7 +457,7 @@ const SHORTCUTS = [
   ["Games", [
     ["\u2191 / \u2193", "Previous / next game"],
     ["Home / End", "Start / end of what the timeline shows"],
-    ["W", "Timeline: one game / whole session"],
+    ["W", "Timeline: one game / whole session (while editing games)"],
   ]],
   ["Clips", [
     ["I / O", "Set In / Out"],
@@ -606,7 +606,7 @@ const EDIT_ROOM = 30;  // while a game's times are unlocked, its view gets this 
 
 function computeView(t) {
   const len = totalTime();
-  if (wholeSession || !session || !gameList().length || !len) return { lo: 0, hi: len, kind: "session", key: `s${len}` };
+  if ((wholeSession && gamesEdit) || !session || !gameList().length || !len) return { lo: 0, hi: len, kind: "session", key: `s${len}` };
   const segs = viewSegments(len);
   const seg = segs.find((s) => s.lo <= t && t < s.hi) || segs[segs.length - 1];
   let { lo, hi } = seg;
@@ -627,7 +627,7 @@ function renderViewBar() {
       el("span", { className: "muted", textContent: ` · ${fmt(view.hi - view.lo, false)}` }));
   }
   const b = $("wholeBtn");
-  b.hidden = !session || !gameList().length;
+  b.hidden = !session || !gameList().length || !gamesEdit;  // Whole session: only while editing games
   b.textContent = wholeSession ? "One game" : "Whole session";
   b.setAttribute("aria-pressed", String(wholeSession));
   b.title = `${wholeSession ? "Show just the game that's playing" : "Show the whole session on the timeline"} (W)`;
@@ -641,6 +641,7 @@ function refreshView(force = false) {
   renderTimeline();
 }
 function toggleWhole() {
+  if (!gamesEdit) return;  // the whole-session timeline is an editing tool
   wholeSession = !wholeSession;
   try { localStorage.setItem(WHOLE_KEY, wholeSession ? "1" : ""); } catch { /* not remembered */ }
   flashKey(wholeSession ? "Whole session" : "One game");
