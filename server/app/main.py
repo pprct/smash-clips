@@ -421,7 +421,7 @@ async def _run_job(job, session, req):
 
         job["status"] = "uploading"
         games_now = await asyncio.to_thread(lambda: _load_games(session["id"], session)["games"])
-        title = req.title.strip() or gm.default_clip_title(games_now, req.start)  # e.g. "Game 3 - Untitled"
+        title = req.title.strip() or gm.default_clip_title(games_now, req.start, session.get("title") or session["id"])  # e.g. "Dec 4 - Game 3"
         name = _slug(title) + ext
         key = f"clips/{clip_id}/{name}"
         await asyncio.to_thread(storage.upload_file, out, key, "video/mp4" if has_video else "audio/mp4")

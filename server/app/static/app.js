@@ -455,6 +455,7 @@ const SHORTCUTS = [
     ["D / A / C / T", "Pen / arrow / circle / text"],
     ["Ctrl+Z", "Undo the last mark"],
     ["Enter / Esc", "Save / cancel the entry"],
+    ["R", "Preview the GIF on a loop"],
   ]],
   ["", [["B", "Hide / show the side panel"], ["?", "Show this list"]]],
 ];
@@ -865,13 +866,16 @@ function clipCard(c, isNew) {
       renderClips();
     } catch (err) { showError(err.message); publicBtn.disabled = false; }
   };
+  const done = isAdmin ? analysisFor("clip", c.id) : null;  // Pro: this clip already has a notebook
   const found = gameForClip(c);
   const gameLine = found ? `${gameName(found.game)}${matchupText(found.game) ? ` · ${matchupText(found.game)}` : ""}` : "";
   return el("li", { className: `clip-card${isNew ? " new" : ""}` },
     thumb,
     el("div", { className: "clip-info" },
       el("strong", { textContent: c.title },
-        ...(c.public ? [el("span", { className: "badge-public", textContent: "Public" })] : [])),
+        ...(c.public ? [el("span", { className: "badge-public", textContent: "Public" })] : []),
+        ...(done ? [el("span", { className: "badge-analyzed", title: `${done.title}: ${done.entries} entr${done.entries === 1 ? "y" : "ies"}`,
+          textContent: `Analyzed${done.entries ? ` · ${done.entries}` : ""}` })] : [])),
       ...(gameLine ? [el("span", { className: "small clip-game-line", textContent: gameLine })] : []),
       el("span", { className: "muted small", textContent: [fmt(c.start, false), ago(c.created_at)].filter(Boolean).join(" · ") }),
       el("span", { className: "clip-actions" },
@@ -879,8 +883,8 @@ function clipCard(c, isNew) {
         el("a", { href: c.download_url, className: "small", textContent: "Download" }),
         copyBtn,
         publicBtn,
-        ...(isAdmin ? [el("button", { className: "link small an-open", textContent: "Analyze",
-          title: "Pro: snap and annotate moments from this clip, with notes",
+        ...(isAdmin ? [el("button", { className: "link small an-open", textContent: done ? "Open analysis" : "Analyze",
+          title: done ? `Pro: open "${done.title}"` : "Pro: snap and annotate moments from this clip, with notes",
           onclick: () => { main.pause(); main.currentTime = c.start; analyzeTarget({ clip: c.id, clipObj: c }); } })] : []))));
 }
 

@@ -703,6 +703,13 @@ button.link.an-open { color: #f2c744; }
 button.link.danger-link { color: #ff7b72; }
 @media (max-width: 600px) { .an-snapbar-lbl { flex-basis: 100%; } .an-snapbar button { flex: 1 1 auto; } }
 
+.badge-analyzed { display: inline-block; margin-left: 8px; padding: 1px 7px; vertical-align: 2px; font-size: 12px; font-weight: 600;
+  color: #f2c744; border: 1px solid #f2c744; border-radius: 999px; }
+button.link.an-open.done { font-weight: 700; }
 /* Games tab: a game's Start/End, tucked away until needed */
 .adjust-times { margin: 4px 0 10px; }
 .adjust-times > summary { cursor: pointer; display: inline-block; margin-bottom: 6px; }
+#anLoopBtn.on { background: var(--text); color: var(--bg); border-color: var(--text); font-weight: 700; }
+.an-gif-range { position: absolute; top: -3px; bottom: -3px; background: color-mix(in srgb, #f2c744 45%, transparent);
+  border: 1px solid #f2c744; border-radius: 3px; pointer-events: none; }
+.an-gif-range.looping { background: color-mix(in srgb, #f2c744 65%, transparent); }
