@@ -323,16 +323,16 @@ function gameRow(w, clipCount) {
     el("span", { className: "game-num", textContent: w.number }), rowHeaderText(g));
   const clipsBtn = clipCount ? el("button", { className: "link small", textContent: `${clipCount} clip${clipCount > 1 ? "s" : ""}`,
     title: "Show this game's clips", onclick: () => showClipsOf(g) }) : null;
-  const done = isAdmin ? analysisFor("game", g.id) : null;
-  // Pro: the button shows only on the game that's open or playing (CSS: .game-row .an-open);
+  const done = analysisFor("game", g.id);
+  // The button shows only on the game that's open or playing (CSS: .game-row .an-open);
   // a game with a notebook always shows the Analyzed badge.
   const badge = done ? el("span", { className: "badge-analyzed game-badge", textContent: `Analyzed${done.entries ? ` · ${done.entries}` : ""}`,
     title: `${done.title}: ${done.entries} entr${done.entries === 1 ? "y" : "ies"}` }) : null;
-  const analyzeBtn = isAdmin ? el("button", { className: "link small an-open",
+  const analyzeBtn = el("button", { className: "link small an-open",
     textContent: done ? "Open analysis" : "Analyze",
-    title: done ? `Pro: open "${done.title}"` : "Pro: go through this game, snap and annotate moments, take notes", onclick: () => analyzeTarget({ game: g.id, gameObj: g }) }) : null;
+    title: done ? `Open "${done.title}"` : "Go through this game, snap and annotate moments, take notes", onclick: () => analyzeTarget({ game: g.id, gameObj: g }) });
   return withData(el("li", { className: `game-row${g.id === nowGameId ? " now" : ""}${isOpen ? " open" : ""}` },
-    el("div", { className: "game-head" }, head, ...(badge ? [badge] : []), ...(clipsBtn ? [clipsBtn] : []), ...(analyzeBtn ? [analyzeBtn] : [])),
+    el("div", { className: "game-head" }, head, ...(badge ? [badge] : []), ...(clipsBtn ? [clipsBtn] : []), analyzeBtn),
     ...(isOpen ? [gamesEdit ? editor(g) : details(g)] : [])), { id: g.id });
 }
 

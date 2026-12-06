@@ -117,7 +117,7 @@ $("refreshBtn").onclick = () => showList(true);
 
 // ---------- one session ----------
 async function openSession(id, jumpTo = null) {
-  const notebookId = (location.hash.match(/[?&]a=(a[0-9a-f]{8})\b/) || [])[1];  // Pro: #/s/<id>?a=<notebook>
+  const notebookId = (location.hash.match(/[?&]a=(a[0-9a-f]{8})\b/) || [])[1];  // #/s/<id>?a=<notebook>
   exitAnalysis(true);
   $("listView").hidden = true;
   $("sessionView").hidden = false;
@@ -167,7 +167,7 @@ async function openSession(id, jumpTo = null) {
   showTab(savedTab());
   updateNowPlaying(true);
   setRecap(recapWanted());  // admin only; ?view=recap opens on the recap
-  if (notebookId && session.admin) openNotebookFromUrl(notebookId);
+  if (notebookId) openNotebookFromUrl(notebookId);
 }
 
 // ---------- sidebar tabs: Clips | Games ----------
@@ -464,7 +464,7 @@ const SHORTCUTS = [
     ["Shift+I / Shift+O", "Jump to In / Out"],
     ["P", "Play In \u2192 Out"],
   ]],
-  ["Analysis (Pro)", [
+  ["Analysis", [
     ["S / G / N", "Snap a still / a GIF / a note only"],
     ["D / A / C / T", "Pen / arrow / circle / text"],
     ["Ctrl+Z", "Undo the last mark"],
@@ -883,7 +883,7 @@ function clipCard(c, isNew) {
       renderClips();
     } catch (err) { showError(err.message); publicBtn.disabled = false; }
   };
-  const done = isAdmin ? analysisFor("clip", c.id) : null;  // Pro: this clip already has a notebook
+  const done = analysisFor("clip", c.id);  // this clip already has a notebook
   const found = gameForClip(c);
   const gameLine = found ? `${gameName(found.game)}${matchupText(found.game) ? ` · ${matchupText(found.game)}` : ""}` : "";
   return el("li", { className: `clip-card${isNew ? " new" : ""}` },
@@ -900,9 +900,9 @@ function clipCard(c, isNew) {
         el("a", { href: c.download_url, className: "small", textContent: "Download" }),
         copyBtn,
         publicBtn,
-        ...(isAdmin ? [el("button", { className: "link small an-open", textContent: done ? "Open analysis" : "Analyze",
-          title: done ? `Pro: open "${done.title}"` : "Pro: snap and annotate moments from this clip, with notes",
-          onclick: () => { main.pause(); main.currentTime = c.start; analyzeTarget({ clip: c.id, clipObj: c }); } })] : []))));
+        el("button", { className: "link small an-open", textContent: done ? "Open analysis" : "Analyze",
+          title: done ? `Open "${done.title}"` : "Snap and annotate moments from this clip, with notes",
+          onclick: () => { main.pause(); main.currentTime = c.start; analyzeTarget({ clip: c.id, clipObj: c }); } }))));
 }
 
 $("logoutBtn").onclick = async () => {

@@ -87,7 +87,7 @@ smash-clips/
 │       ├── auth.py           password → signed cookie
 │       ├── storage.py        Spaces/R2 access; describes the bucket layout
 │       ├── clipper.py        builds + runs the ffmpeg command
-│       ├── analysis.py       Pro analysis notebooks: snaps (stills/GIFs) and the Word export
+│       ├── analysis.py       Analysis notebooks: snaps (stills/GIFs) and the Word export
 │       └── static/           index.html, login.html, app.js, style.css (no build step);
 │                             icons/ = character head icons (from SmashWiki's SSBU head icons)
 └── uploader/

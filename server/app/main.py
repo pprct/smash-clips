@@ -287,8 +287,8 @@ def get_session(sid: str, request: Request):
         **games_view,
         "clips": [_clip_view(c, public_ids) for c in clips],
         "admin": _is_admin(request),  # shows the Session / Recap switch
-        # Pro: this session's analysis notebooks (Analyze buttons open them)
-        "analyses": _analysis_list(sid) if _is_admin(request) else [],
+        # this session's analysis notebooks (Analyze buttons open them)
+        "analyses": _analysis_list(sid),
     }
 
 
@@ -874,7 +874,8 @@ def set_roster_player(name: str, body: RosterBody):
 
 
 # ---------------------------------------------------------------------------
-# Analysis notebooks (Pro: /api/admin/* needs the admin login). See analysis.py.
+# Analysis notebooks: open to everyone logged in, except deleting a whole notebook
+# (Pro: /api/admin/* needs the admin login). See analysis.py.
 # Snaps are made with ffmpeg: stills from the full-quality original, GIFs from the preview.
 # ---------------------------------------------------------------------------
 _nb_locks: dict[str, asyncio.Lock] = {}
@@ -930,13 +931,13 @@ class NewAnalysisBody(BaseModel):
     clip: str | None = Field(default=None, max_length=40)
 
 
-@app.get("/api/admin/sessions/{sid}/analyses")
+@app.get("/api/sessions/{sid}/analyses")
 def list_analyses(sid: str):
     _load_session(sid)
     return _analysis_list(sid)
 
 
-@app.post("/api/admin/sessions/{sid}/analyses")
+@app.post("/api/sessions/{sid}/analyses")
 def create_analysis(sid: str, body: NewAnalysisBody):
     _load_session(sid)
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
@@ -948,7 +949,7 @@ def create_analysis(sid: str, body: NewAnalysisBody):
     return _nb_view(sid, nb)
 
 
-@app.get("/api/admin/sessions/{sid}/analyses/{aid}")
+@app.get("/api/sessions/{sid}/analyses/{aid}")
 def get_analysis(sid: str, aid: str):
     return _nb_view(sid, _load_nb(sid, aid))
 
@@ -958,7 +959,7 @@ class AnalysisPatch(BaseModel):
     summary: str | None = Field(default=None, max_length=8000)
 
 
-@app.patch("/api/admin/sessions/{sid}/analyses/{aid}")
+@app.patch("/api/sessions/{sid}/analyses/{aid}")
 async def patch_analysis(sid: str, aid: str, body: AnalysisPatch):
     async with _nb_lock(aid):
         nb = await asyncio.to_thread(_load_nb, sid, aid)
@@ -1068,19 +1069,19 @@ async def _save_entry(sid, aid, body, eid=None):
     return _entry_view(sid, aid, entry)
 
 
-@app.post("/api/admin/sessions/{sid}/analyses/{aid}/entries")
+@app.post("/api/sessions/{sid}/analyses/{aid}/entries")
 async def add_entry(sid: str, aid: str, body: EntryBody):
     return await _save_entry(sid, aid, body)
 
 
-@app.put("/api/admin/sessions/{sid}/analyses/{aid}/entries/{eid}")
+@app.put("/api/sessions/{sid}/analyses/{aid}/entries/{eid}")
 async def update_entry(sid: str, aid: str, eid: str, body: EntryBody):
     if not an.ENTRY_ID.match(eid):
         raise HTTPException(404, "No such entry")
     return await _save_entry(sid, aid, body, eid)
 
 
-@app.delete("/api/admin/sessions/{sid}/analyses/{aid}/entries/{eid}")
+@app.delete("/api/sessions/{sid}/analyses/{aid}/entries/{eid}")
 async def delete_entry(sid: str, aid: str, eid: str):
     async with _nb_lock(aid):
         nb = await asyncio.to_thread(_load_nb, sid, aid)
@@ -1101,7 +1102,7 @@ def _matchup(g):
     return (" · " if g.get("mode") == "ffa" else " vs ").join(text(p) for p in ps)
 
 
-@app.get("/api/admin/sessions/{sid}/analyses/{aid}/docx")
+@app.get("/api/sessions/{sid}/analyses/{aid}/docx")
 def export_docx(sid: str, aid: str, request: Request):
     session = _load_session(sid)
     nb = _load_nb(sid, aid)

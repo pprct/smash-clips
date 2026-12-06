@@ -1,4 +1,4 @@
-// Analysis room (Pro): go through a game or clip, snap a still or a short GIF, draw on it,
+// Analysis room: go through a game or clip, snap a still or a short GIF, draw on it,
 // write a note, keep going; everything lands in a notebook that downloads as a Word file.
 // It's the session page in another mode: the player stays, the In/Out card becomes the snap
 // card and the side panel becomes the notebook. #/s/<id>?a=<notebook id> opens it.
@@ -24,7 +24,7 @@ const an = {
 };
 
 const analyzing = () => !!an.nb;
-const anBase = () => `/api/admin/sessions/${session.id}/analyses`;
+const anBase = () => `/api/sessions/${session.id}/analyses`;
 
 // ---------- opening and closing ----------
 // The notebook made for a game or clip, if there is one (newest first: the server sorts them).
@@ -329,7 +329,6 @@ function anRenderSide() {
   side.replaceChildren(
     el("div", { className: "an-sidehead" },
       el("div", { className: "an-sidetop" },
-        el("span", { className: "admin-tag", textContent: "Pro" }),
         el("strong", { textContent: "Analysis" }),
         el("span", { id: "anSaveState", className: "muted small" }),
         el("button", { className: "small-btn an-done", textContent: "Done", title: "Back to the session", onclick: () => exitAnalysis() })),
@@ -343,7 +342,7 @@ function anRenderSide() {
                 textContent: "Download Word file", title: "Opens in Word; upload it to Google Drive to make it a Google Doc",
                 onclick: (ev) => { if (!n) ev.preventDefault(); } }),
       el("span", { className: "muted small", textContent: `${n} entr${n === 1 ? "y" : "ies"}` }),
-      el("button", { className: "link small danger-link", textContent: "Delete notebook", onclick: anDeleteNotebook })));
+      ...(isAdmin ? [el("button", { className: "link small danger-link", textContent: "Delete notebook", onclick: anDeleteNotebook })] : [])));
   const pane = side.querySelector(".side-pane");
   if (pane) pane.scrollTop = scroll;
 }
@@ -392,7 +391,7 @@ async function anDeleteNotebook() {
   const nb = an.nb;
   if (!confirm(`Delete "${nb.title}" and its ${nb.entries.length} entries? This can't be undone.`)) return;
   try {
-    await api(`${anBase()}/${nb.id}`, { method: "DELETE" });
+    await api(`/api/admin/sessions/${session.id}/analyses/${nb.id}`, { method: "DELETE" });  // Pro only
     session.analyses = (session.analyses || []).filter((a) => a.id !== nb.id);
     exitAnalysis();
   } catch (err) { alert(err.message); }
