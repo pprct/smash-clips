@@ -1,4 +1,4 @@
-"""Analysis notebooks (Pro): go through a game or clip, snap stills or short GIFs, draw on them,
+"""Analysis notebooks: go through a game or clip, snap stills or short GIFs, draw on them,
 write notes, then export the lot as a Word file.
 
 Stored per session, next to games.json:
