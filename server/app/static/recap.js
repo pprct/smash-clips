@@ -109,8 +109,7 @@ function recapFilter() {
   const shown = modes.filter((m) => !recapHidden.has(m));
   const summary = shown.length === modes.length ? "All game types" : !shown.length ? "None"
     : shown.map((m) => MODE_NAME[m] || m).join(", ");
-  const redraw = () => { renderRecap(); const d = document.querySelector(".recap-filter details"); if (d) d.open = true; };
-  const set = (hidden) => { recapHidden = new Set(hidden); redraw(); };
+  const set = (hidden) => { recapHidden = new Set(hidden); renderRecap(); };
   const menu = el("div", { className: "mp-menu" },
     el("div", { className: "mp-top" },
       el("button", { className: "link small", textContent: "Select all", disabled: !recapHidden.size, onclick: () => set([]) }),
@@ -123,11 +122,8 @@ function recapFilter() {
           el("span", { className: "muted small mp-n", textContent: String(counts.get(m)) })),
         el("button", { className: "link small mp-only", textContent: "only", onclick: () => set(modes.filter((x) => x !== m)) }));
     }));
-  return el("div", { className: "recap-filter" }, el("details", { className: "mp" },
-    el("summary", { className: "lib-field" },
-      el("span", { textContent: "Game type" }),
-      el("span", { className: `mp-value${recapHidden.size ? " set" : ""}`, textContent: summary })),
-    menu));
+  // dropdown() (library.js) is the same details/summary as the Stats filters, and stays open across redraws.
+  return el("div", { className: "recap-filter" }, dropdown("recap-mode", "Game type", summary, recapHidden.size > 0, menu));
 }
 
 // A stacked bar per person (or team): wins, losses, and games with no winner set.
