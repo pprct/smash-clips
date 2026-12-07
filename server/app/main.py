@@ -18,6 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import analysis as an
+from . import accounts as acc
 from . import auth, clipper
 from . import games as gm
 from . import pieces as pc
@@ -42,17 +43,38 @@ CLIP_ID = re.compile(r"^[A-Za-z0-9_-]{8,32}$")
 def _is_public(path):
     # /admin pages handle their own (separate) login; /api/admin/* is checked below.
     # /c/<id> checks the login itself, because single clips can be made public.
-    return (path in ("/login", "/healthz", "/admin", "/admin/login", "/admin/logout")
-            or path.startswith("/static/") or path.startswith("/c/"))
+    # /auth/* and /invite/* are the Discord login itself.
+    return (path in ("/login", "/healthz", "/admin", "/admin/login", "/admin/logout", "/api/login-options")
+            or path.startswith(("/static/", "/c/", "/auth/", "/invite/")))
+
+
+def _user(request):
+    """The logged-in person's account (Discord login), or None. Checked once per request."""
+    if not hasattr(request.state, "user"):
+        found = auth.read_user_token(settings, request.cookies.get(auth.USER_COOKIE_NAME))
+        request.state.user = acc.user_for_cookie(storage, *found) if found else None
+    return request.state.user
 
 
 def _logged_in(request):
-    return (auth.token_valid(settings, request.cookies.get(auth.COOKIE_NAME))
+    return (_user(request) is not None
+            or auth.token_valid(settings, request.cookies.get(auth.COOKIE_NAME))
             or auth.admin_token_valid(settings, request.cookies.get(auth.ADMIN_COOKIE_NAME)))
 
 
+def _can_edit(request):
+    """Standard and Pro can change things. The shared password is view-only."""
+    return _user(request) is not None or auth.admin_token_valid(settings, request.cookies.get(auth.ADMIN_COOKIE_NAME))
+
+
+def _level(request):
+    return "pro" if _is_admin(request) else "standard" if _can_edit(request) else "viewer"
+
+
 def _is_admin(request):
-    return auth.admin_token_valid(settings, request.cookies.get(auth.ADMIN_COOKIE_NAME))
+    """Pro: an account with Pro switched on, or the old admin password's cookie."""
+    user = _user(request)
+    return bool(user and user.get("pro")) or auth.admin_token_valid(settings, request.cookies.get(auth.ADMIN_COOKIE_NAME))
 
 
 def _can_view_clip(request, clip_id):
@@ -71,7 +93,14 @@ async def require_login(request: Request, call_next):
         if _is_admin(request):
             return await call_next(request)
         return JSONResponse({"detail": "Admin login needed"}, status_code=401)
-    if _is_public(request.url.path) or _logged_in(request):
+    if _is_public(request.url.path):
+        return await call_next(request)
+    if _logged_in(request):
+        # Viewers (shared password) can look, filter and play, but not change anything.
+        if (request.url.path.startswith("/api/") and request.method not in ("GET", "HEAD", "OPTIONS")
+                and not _can_edit(request)):
+            return JSONResponse({"detail": "View only: log in with Discord to change things.", "view_only": True},
+                                status_code=403)
         return await call_next(request)
     if request.url.path.startswith("/api/"):
         return JSONResponse({"detail": "Not logged in"}, status_code=401)
@@ -104,18 +133,118 @@ async def login(body: LoginBody):
 
 @app.post("/logout")
 def logout():
-    # Logs out of admin too: the admin login also opens the site.
+    # Logs out of everything: Discord login, shared password and admin password.
     resp = JSONResponse({"ok": True})
     resp.delete_cookie(auth.COOKIE_NAME)
     resp.delete_cookie(auth.ADMIN_COOKIE_NAME)
+    resp.delete_cookie(auth.USER_COOKIE_NAME)
     return resp
 
 
 @app.get("/api/me")
 def me(request: Request):
-    # The site shows the Admin tag, Storage tab, Sweat mode and recaps when this is true.
-    # (Each of those is also checked on the server.)
-    return JSONResponse({"admin": _is_admin(request)}, headers={"Cache-Control": "no-store"})
+    # The site shows the Pro tag, Storage and People tabs, Sweat mode and recaps when "admin"
+    # is true (each of those is also checked on the server). "user" is the Discord account.
+    user = _user(request)
+    return JSONResponse({"admin": _is_admin(request), "level": _level(request), "user": acc.public_view(user) if user else None,
+                         "discord": auth.discord_enabled(settings)},
+                        headers={"Cache-Control": "no-store"})
+
+
+# ---------------------------------------------------------------------------
+# Discord login. Only people with an account get in; accounts come from invite links
+# made on the People tab (Pro). We only ask Discord for "identify": id, name, avatar.
+# ---------------------------------------------------------------------------
+@app.get("/api/login-options")
+def login_options():
+    return {"discord": auth.discord_enabled(settings), "password": auth.password_enabled(settings)}
+
+
+def _safe_next(path):
+    """Only paths on this site ("/x"), never "//evil.com" or "/\\evil.com"."""
+    path = path or "/"
+    if not path.startswith("/") or path.startswith("//") or "\\" in path or any(ord(c) < 32 for c in path):
+        return "/"
+    return path
+
+
+def _discord_redirect_uri(request):
+    return str(request.url_for("discord_callback"))
+
+
+@app.get("/invite/{token}")
+def invite_link(token: str):
+    return RedirectResponse(f"/login?invite={quote(token, safe='')}", status_code=303)
+
+
+@app.get("/auth/discord")
+def discord_start(request: Request, next: str = "/", invite: str = ""):
+    if not auth.discord_enabled(settings):
+        raise HTTPException(404, "Discord login isn't set up (DISCORD_CLIENT_ID / DISCORD_CLIENT_SECRET).")
+    state = secrets.token_urlsafe(24)
+    resp = RedirectResponse(auth.discord_authorize_url(settings, _discord_redirect_uri(request), state), status_code=303)
+    resp.set_cookie(auth.OAUTH_COOKIE_NAME, auth.make_oauth_cookie(settings, state, _safe_next(next), invite[:64]),
+                    max_age=600, httponly=True, secure=settings.cookie_secure, samesite="lax", path="/auth/")
+    return resp
+
+
+@app.get("/auth/discord/callback", name="discord_callback")
+async def discord_callback(request: Request, code: str = "", state: str = "", error: str = ""):
+    started = auth.read_oauth_cookie(settings, request.cookies.get(auth.OAUTH_COOKIE_NAME))
+    # The state must match the one this browser was given: stops someone else's login
+    # being slipped into this browser.
+    if error or not code or not started or not secrets.compare_digest(state, started[0]):
+        return RedirectResponse("/login?error=cancelled", status_code=303)
+    _, next_path, invite = started
+    try:
+        discord = await asyncio.to_thread(auth.discord_user, settings, code, _discord_redirect_uri(request))
+    except Exception:
+        log.exception("Discord login failed")
+        return RedirectResponse("/login?error=discord", status_code=303)
+    user = await asyncio.to_thread(acc.login_discord, storage, discord, invite)
+    if not user:
+        log.info("Discord login refused (not invited): %s", discord["username"])
+        target = "/login?error=not_invited" + (f"&invite={quote(invite, safe='')}" if invite else "")
+        resp = RedirectResponse(target, status_code=303)
+    else:
+        log.info("Discord login: %s", discord["username"])
+        resp = RedirectResponse(next_path, status_code=303)
+        resp.set_cookie(auth.USER_COOKIE_NAME, auth.make_user_token(settings, user["id"], user["version"]),
+                        max_age=settings.login_days * 86400, httponly=True, secure=settings.cookie_secure,
+                        samesite="lax")
+    resp.delete_cookie(auth.OAUTH_COOKIE_NAME, path="/auth/")
+    return resp
+
+
+class PlayerBody(BaseModel):
+    player: str = Field(max_length=40)
+
+
+@app.put("/api/me/player")
+def set_my_player(request: Request, body: PlayerBody):
+    """"Which player are you?": first pick only. After that, a Pro user changes it on People."""
+    user = _user(request)
+    if not user:
+        raise HTTPException(400, "Log in with Discord first.")
+    player = _roster_spelling(body.player.strip())
+    if not player:
+        raise HTTPException(400, "No name.")
+
+    def change(data):
+        me = data["users"][user["id"]]
+        if me.get("player"):
+            raise HTTPException(409, "You already picked a name. Ask Sam to change it.")
+        if acc.player_owner(data, player, except_uid=me["id"]):
+            raise HTTPException(409, f"{player} is already linked to someone else.")
+        me["player"] = player
+        return acc.public_view(me)
+    return acc.update(storage, change)
+
+
+def _roster_spelling(name):
+    """The roster's spelling of a name (ignoring case), so "sam" links to "Sam"."""
+    roster = (storage.get_json("roster.json") or {"players": {}})["players"]
+    return next((n for n in roster if n.lower() == name.lower()), name)
 
 
 @app.get("/healthz")
@@ -535,6 +664,107 @@ def admin_logout():
     resp = JSONResponse({"ok": True})
     resp.delete_cookie(auth.ADMIN_COOKIE_NAME)
     return resp
+
+
+# ---------------------------------------------------------------------------
+# People tab (Pro): accounts, invite links, player names, Pro on/off.
+# ---------------------------------------------------------------------------
+@app.get("/api/admin/people")
+def people(request: Request):
+    data = acc.load(storage, fresh=True)
+    me = _user(request)
+    users = sorted(data["users"].values(), key=lambda u: (u.get("player") or u.get("display") or "").lower())
+    invites = [{"token": t, "link": str(request.url_for("invite_link", token=t)), **i}
+               for t, i in data["invites"].items() if acc.invite_valid(i)]
+    roster = (storage.get_json("roster.json") or {"players": {}})["players"]
+    return {"me": me["id"] if me else None, "users": [acc.public_view(u) for u in users],
+            "invites": sorted(invites, key=lambda i: i["created"], reverse=True),
+            "roster": sorted(roster, key=str.lower), "discord": auth.discord_enabled(settings),
+            "pro_taken": any(u.get("pro") for u in data["users"].values())}
+
+
+class InviteBody(BaseModel):
+    player: str = Field(default="", max_length=40)
+    pro: bool = False
+
+
+@app.post("/api/admin/invites")
+def make_invite(request: Request, body: InviteBody):
+    me = _user(request)
+    player = _roster_spelling(body.player.strip()) if body.player.strip() else ""
+    if player and acc.player_owner(acc.load(storage, fresh=True), player):
+        raise HTTPException(409, f"{player} is already linked to someone.")
+    if body.pro and any(u.get("pro") for u in acc.load(storage, fresh=True)["users"].values()):
+        raise HTTPException(400, "Pro is already set up on an account.")
+    token = acc.new_invite(storage, player, body.pro, by=(me or {}).get("id") or "admin password")
+    return {"token": token, "link": str(request.url_for("invite_link", token=token))}
+
+
+@app.delete("/api/admin/invites/{token}")
+def cancel_invite(token: str):
+    acc.update(storage, lambda data: data["invites"].pop(token, None))
+    return {"ok": True}
+
+
+class UserPatch(BaseModel):
+    player: str | None = Field(default=None, max_length=40)
+    pro: bool | None = None
+
+
+def _pro_left(data, without_uid):
+    return any(u.get("pro") for u in data["users"].values() if u["id"] != without_uid)
+
+
+@app.patch("/api/admin/users/{uid}")
+def edit_user(request: Request, uid: str, body: UserPatch):
+    me = _user(request)
+    player = None if body.player is None else (_roster_spelling(body.player.strip()) if body.player.strip() else "")
+
+    def change(data):
+        user = data["users"].get(uid)
+        if not user:
+            raise HTTPException(404, "No such person.")
+        if player is not None:
+            if acc.player_owner(data, player, except_uid=uid):
+                raise HTTPException(409, f"{player} is already linked to someone else.")
+            user["player"] = player
+        if body.pro is not None:
+            if not body.pro and me and me["id"] == uid:
+                raise HTTPException(400, "You can't take Pro off yourself.")
+            if not body.pro and not _pro_left(data, uid):
+                raise HTTPException(400, "Someone has to keep Pro.")
+            user["pro"] = body.pro
+        return acc.public_view(user)
+    return acc.update(storage, change)
+
+
+@app.post("/api/admin/users/{uid}/logout")
+def log_user_out(uid: str):
+    """Ends this person's logins on every device (they can log in again)."""
+    def change(data):
+        user = data["users"].get(uid)
+        if not user:
+            raise HTTPException(404, "No such person.")
+        user["version"] = user.get("version", 1) + 1
+    acc.update(storage, change)
+    return {"ok": True}
+
+
+@app.delete("/api/admin/users/{uid}")
+def remove_user(request: Request, uid: str):
+    """Takes away this person's access. They'd need a new invite to get back in."""
+    me = _user(request)
+    if me and me["id"] == uid:
+        raise HTTPException(400, "You can't remove yourself.")
+
+    def change(data):
+        if uid not in data["users"]:
+            raise HTTPException(404, "No such person.")
+        if not _pro_left(data, uid):
+            raise HTTPException(400, "Someone has to keep Pro.")
+        data["users"].pop(uid)
+    acc.update(storage, change)
+    return {"ok": True}
 
 
 def _clip_ids_by_session(session_sizes):

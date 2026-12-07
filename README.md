@@ -52,8 +52,11 @@ browser, pick In/Out, choose which video and audio to include, and get a share l
   page is just In/Out and Make clip.
 - **No database.** Each session is a folder in the bucket with a `session.json`, and each clip
   gets a small JSON file. Nothing extra to run, back up, or migrate.
-- **One shared password.** Logging in sets a signed cookie for 30 days. Changing
-  `SITE_PASSWORD` logs everyone out.
+- **Three levels of login.** **Pro** (the owner's Discord account, or the old admin password),
+  **Standard** (friends who log in with Discord from an invite link) and **viewers** (the shared
+  `SITE_PASSWORD`: watch and filter, but can't change anything; the server refuses edits from
+  them). Logins are signed cookies that last 30 days. Accounts live in `users.json` in the bucket
+  (no database). Changing `SITE_PASSWORD` logs viewers out.
 - **Share links** look like `https://your.site/c/Xk3...`. Each one forwards to a fresh
   temporary storage link, so links pasted in Discord keep working. They need the site
   password (someone not logged in gets the login page, then the clip).
@@ -202,7 +205,21 @@ then shows a red **Admin** tag at the top and adds, for admins only:
 - a **Session / Recap** switch on each session (the recap: the night's highlights, a win/loss
   square per player per game, everyone's record and characters, team-ups, clips and odds and ends).
 
-Log out (top right) ends both logins. Your friends' password doesn't open admin mode.
+Log out (top right) ends every login. Your friends' password doesn't open admin mode.
+
+### 4b. Discord logins and the People tab
+1. At https://discord.com/developers/applications make a **New Application** (any name, e.g.
+   Smash Clips). On its **OAuth2** page copy the **Client ID**, **Reset Secret** and copy the
+   **Client Secret**, and under **Redirects** add `https://<your site>/auth/discord/callback`.
+2. Put them in the droplet's `.env` as `DISCORD_CLIENT_ID` and `DISCORD_CLIENT_SECRET`, then
+   restart (`docker compose up -d`).
+3. Log in at `/admin`, open the **People** tab, type your player name, tick **This is me (Pro)**
+   and make an invite link. Open it and log in with Discord: your account is now Pro.
+4. Make an invite link for each friend (optionally with their player name) and send it to them.
+   Links work once, for 7 days. On first login, anyone without a name is asked "Which player
+   are you?". The People tab can change names, log someone out everywhere, or remove them.
+5. Once you're in with Discord you can empty `ADMIN_PASSWORD`. The site only asks Discord for
+   the account's id, name and avatar (scope `identify`); it never sees Discord passwords.
 
 ### 5. Games found automatically
 While checking/uploading, the uploader listens to the game audio track for Smash's

@@ -8,33 +8,62 @@
   <link rel="icon" href="/static/favicon.svg?v=2" type="image/svg+xml">
   <link rel="icon" href="/static/favicon-32.png?v=2" type="image/png" sizes="32x32">
   <link rel="apple-touch-icon" href="/static/apple-touch-icon.png?v=2">
-  <link rel="stylesheet" href="/static/style.css?v=14">
+  <link rel="stylesheet" href="/static/style.css?v=42">
 </head>
 <body class="login-page">
-  <form id="loginForm" class="card login-card">
-    <input id="pw" type="password" autocomplete="current-password" placeholder="Password" aria-label="Password" required autofocus>
-    <button type="submit" class="primary">Log in</button>
+  <div class="card login-card">
+    <p id="msg" class="muted" hidden></p>
+    <a id="discordBtn" class="button primary discord-btn" href="/auth/discord" hidden>Log in with Discord</a>
+    <p id="or" class="muted small login-or" hidden>or, just to watch</p>
+    <form id="loginForm" hidden>
+      <input id="pw" type="password" autocomplete="current-password" placeholder="Viewer password" aria-label="Viewer password" required>
+      <button type="submit">Log in to watch</button>
+    </form>
     <p id="err" class="error" hidden></p>
-  </form>
+  </div>
   <script>
-    document.getElementById("loginForm").addEventListener("submit", async (e) => {
+    const q = new URLSearchParams(location.search);
+    const $ = (id) => document.getElementById(id);
+    const invite = q.get("invite") || "";
+    // Go back to the page that asked for the login (only paths on this site).
+    // Parse it the way the browser will: "/\evil.com" or "/\t/evil.com" would otherwise leave the site.
+    function safeNext() {
+      try {
+        const url = new URL(q.get("next") || "/", location.origin);
+        if (url.origin === location.origin) return url.pathname + url.search + url.hash;
+      } catch (e) { /* not a URL: go home */ }
+      return "/";
+    }
+    const ERRORS = {
+      not_invited: "That Discord account isn't on the invite list. Ask Sam for an invite link.",
+      cancelled: "Discord login was cancelled. Try again?",
+      discord: "Discord didn't answer. Try again in a minute.",
+    };
+    function say(id, text) { $(id).textContent = text; $(id).hidden = !text; }
+
+    (async () => {
+      const opts = await fetch("/api/login-options").then((r) => r.json()).catch(() => ({ discord: false, password: true }));
+      const discordUrl = `/auth/discord?next=${encodeURIComponent(safeNext())}${invite ? `&invite=${encodeURIComponent(invite)}` : ""}`;
+      $("discordBtn").href = discordUrl;
+      $("discordBtn").hidden = !opts.discord;
+      $("loginForm").hidden = !opts.password || !!invite;
+      $("or").hidden = !(opts.discord && opts.password) || !!invite;
+      if (invite) say("msg", "You've been invited to Smash Clips. Log in with Discord to join.");
+      say("err", ERRORS[q.get("error")] || "");
+      if (!opts.discord && !opts.password) say("err", "No way to log in is set up yet.");
+      if (!$("loginForm").hidden && opts.discord === false) $("pw").focus();
+    })();
+
+    $("loginForm").addEventListener("submit", async (e) => {
       e.preventDefault();
-      const err = document.getElementById("err");
-      err.hidden = true;
+      say("err", "");
       const res = await fetch("/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ password: document.getElementById("pw").value }),
+        body: JSON.stringify({ password: $("pw").value }),
       });
-      // Go back to the page that asked for the login (only paths on this site).
-      const next = new URLSearchParams(location.search).get("next") || "/";
-      if (!res.ok) { err.textContent = "Wrong password."; err.hidden = false; return; }
-      // Parse it the way the browser will: "/\evil.com" or "/\t/evil.com" would otherwise leave the site.
-      let target = "/";
-      try {
-        const url = new URL(next, location.origin);
-        if (url.origin === location.origin) target = url.pathname + url.search + url.hash;
-      } catch (e) { /* not a URL: go home */ }
+      if (!res.ok) { say("err", "Wrong password."); return; }
+      const target = safeNext();
       if (target === location.pathname + location.search || (target === "/" && location.pathname === "/")) location.reload();
       else location.href = target;
     });

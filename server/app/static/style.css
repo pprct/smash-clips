@@ -749,3 +749,32 @@ button.link.an-open.done { font-weight: 700; }
 .detail-player .team-dot { width: 10px; height: 10px; min-height: 0; }
 .detail-name { font-weight: 600; }
 .detail-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+
+/* ---------- logins: Discord, People tab, view-only ---------- */
+a.button { display: inline-flex; align-items: center; justify-content: center; text-decoration: none;
+  border-radius: 8px; padding: 8px 12px; min-height: 40px; border: 1px solid var(--line); color: var(--text); }
+a.button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
+a.button.discord-btn { background: #5865f2; border-color: #5865f2; color: #fff; }
+.login-or { text-align: center; margin: 4px 0 0; }
+.login-card form { display: flex; flex-direction: column; gap: 10px; }
+.topbar-right { display: flex; align-items: center; gap: 10px; }
+.who-am-i { display: inline-flex; align-items: center; gap: 6px; }
+.who-am-i a { color: #7fb4ff; }
+.who-avatar { border-radius: 50%; }
+.who-dialog { max-width: 380px; color: var(--text); }
+.who-dialog form { display: flex; flex-direction: column; gap: 10px; }
+.who-dialog h2 { margin: 0; }
+.who-dialog::backdrop { background: rgb(0 0 0 / .6); }
+.toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 50;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 16px; }
+.people-player { width: 150px; }
+.people-fresh { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.people-fresh code { word-break: break-all; }
+#peoplePane .admin-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+#peoplePane .admin-main { flex: 1; min-width: 160px; }
+
+/* Viewers (shared password): nothing to change, so the editing controls are hidden.
+   The server refuses changes from them anyway. */
+body.viewer #clipToggle, body.viewer #clipControls, body.viewer .edit-games, body.viewer .an-open,
+body.viewer .public-btn, body.viewer .other-toggle, body.viewer .clip-game-btn, body.viewer .fill-in-btn,
+body.viewer #playersPanel input, body.viewer #playersPanel button { display: none !important; }

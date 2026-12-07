@@ -424,7 +424,7 @@ function clipGameButton(g) {
   return done
     ? el("button", { className: "small-btn clipped", textContent: "✓ Game already clipped", title: `Show "${done.title}"`,
                      onclick: () => { clipGameId = g.id; clipView = "newest"; showTab("clips"); renderClips(done.id); } })
-    : el("button", { className: "small-btn", textContent: "✂ Clip game", title: "Set In/Out to this whole game", onclick: () => clipGame(g) });
+    : el("button", { className: "small-btn clip-game-btn", textContent: "✂ Clip game", title: "Set In/Out to this whole game", onclick: () => clipGame(g) });
 }
 
 // The open game while the Games tab is locked: who played what, who won, and Clip game.
@@ -445,7 +445,7 @@ function details(g) {
     el("div", { className: "detail-foot" },
       el("span", { className: "muted small", textContent: `${modeFor(g) === "ffa" ? "Free-for-all · " : teams ? "Teams · " : ""}${timesRange(g)}` }),
       el("span", { className: "np-spacer" }),
-      ...(unsure || !named.length ? [el("button", { className: "link small", textContent: "Fill in…", onclick: () => setGamesEdit(true) })] : []),
+      ...(unsure || !named.length ? [el("button", { className: "link small fill-in-btn", textContent: "Fill in…", onclick: () => setGamesEdit(true) })] : []),
       clipGameButton(g)));
 }
 
