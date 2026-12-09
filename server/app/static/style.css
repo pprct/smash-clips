@@ -778,3 +778,5 @@ a.button.discord-btn { background: #5865f2; border-color: #5865f2; color: #fff; 
 body.viewer #clipToggle, body.viewer #clipControls, body.viewer .edit-games, body.viewer .an-open,
 body.viewer .public-btn, body.viewer .other-toggle, body.viewer .clip-game-btn, body.viewer .fill-in-btn,
 body.viewer #playersPanel input, body.viewer #playersPanel button { display: none !important; }
+#peoplePane .people-pro { border-color: var(--accent); }
+.people-level .small-btn.on { background: var(--text); color: var(--bg); border-color: var(--text); font-weight: 700; opacity: 1; }
