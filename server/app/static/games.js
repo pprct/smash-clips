@@ -326,8 +326,8 @@ function gameRow(w, clipCount) {
   const done = analysisFor("game", g.id);
   // The button shows only on the game that's open or playing (CSS: .game-row .an-open);
   // a game with a notebook always shows the Analyzed badge.
-  const badge = done ? el("span", { className: "badge-analyzed game-badge", textContent: `Analyzed${done.entries ? ` · ${done.entries}` : ""}`,
-    title: `${done.title}: ${done.entries} entr${done.entries === 1 ? "y" : "ies"}` }) : null;
+  const badge = done ? el("span", { className: "badge-analyzed game-badge", textContent: `${done.private ? "🔒 " : ""}Analyzed${done.entries ? ` · ${done.entries}` : ""}`,
+    title: `${done.title}: ${done.entries} entr${done.entries === 1 ? "y" : "ies"}${done.private ? " (private)" : ""}` }) : null;
   const analyzeBtn = el("button", { className: "link small an-open",
     textContent: done ? "Open analysis" : "Analyze",
     title: done ? `Open "${done.title}"` : "Go through this game, snap and annotate moments, take notes", onclick: () => analyzeTarget({ game: g.id, gameObj: g }) });

@@ -704,6 +704,9 @@ main.session.analyzing .frame .cam { display: none; }
 .an-sidetop { display: flex; align-items: center; gap: 8px; }
 .an-sidetop .an-done { margin-left: auto; }
 .an-title { width: 100%; font-weight: 700; }
+.an-access { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.an-private { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; cursor: pointer; }
+.an-private input { width: 16px; height: 16px; accent-color: var(--accent); }
 .an-pane { padding-top: 12px; }
 .an-summary { min-height: 56px; font-size: 15px; margin-bottom: 10px; }
 .an-entries { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }

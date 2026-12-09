@@ -417,7 +417,7 @@ def get_session(sid: str, request: Request):
         "clips": [_clip_view(c, public_ids) for c in clips],
         "admin": _is_admin(request),  # shows the Session / Recap switch
         # this session's analysis notebooks (Analyze buttons open them)
-        "analyses": _analysis_list(sid),
+        "analyses": _analysis_list(sid, request),
     }
 
 
@@ -1106,6 +1106,9 @@ def set_roster_player(name: str, body: RosterBody):
 # ---------------------------------------------------------------------------
 # Analysis notebooks: open to everyone logged in, except deleting a whole notebook
 # (Pro: /api/admin/* needs the admin login). See analysis.py.
+# A notebook made by a Discord account records it as "owner". The owner can make it
+# private: then only they and Pros can list, open, change or export it (anyone else gets
+# a 404, as if it wasn't there). Notebooks from before accounts have no owner: shared.
 # Snaps are made with ffmpeg: stills from the full-quality original, GIFs from the preview.
 # ---------------------------------------------------------------------------
 _nb_locks: dict[str, asyncio.Lock] = {}
@@ -1115,22 +1118,45 @@ def _nb_lock(aid):
     return _nb_locks.setdefault(aid, asyncio.Lock())
 
 
-def _analysis_list(sid):
+def _nb_mine(request, nb):
+    user = _user(request)
+    return bool(user and nb.get("owner") and nb["owner"] == user["id"])
+
+
+def _nb_visible(request, nb):
+    """Shared notebooks: everyone logged in. Private ones: the owner and Pros."""
+    return not nb.get("private") or _nb_mine(request, nb) or _is_admin(request)
+
+
+def _owner_name(owner):
+    u = acc.load(storage)["users"].get(owner) if owner else None
+    return (u.get("player") or u.get("display") or u.get("username") or "") if u else ""
+
+
+def _nb_access(request, nb):
+    """Who made it and whether it's private, as the browser shows it."""
+    return {"owner_name": _owner_name(nb.get("owner")), "private": bool(nb.get("private")),
+            "mine": _nb_mine(request, nb)}
+
+
+def _analysis_list(sid, request):
     out = []
     for k in storage.list_keys(f"sessions/{sid}/analysis/"):
         if k.endswith(".json") and k.count("/") == 3:
             nb = storage.get_json(k)
-            if nb:
+            if nb and _nb_visible(request, nb):
                 out.append({"id": nb["id"], "title": nb.get("title", ""), "of": nb.get("of") or {},
-                            "entries": len(nb.get("entries", [])), "updated_at": nb.get("updated_at")})
+                            "entries": len(nb.get("entries", [])), "updated_at": nb.get("updated_at"),
+                            **_nb_access(request, nb)})
     return sorted(out, key=lambda a: a.get("updated_at") or "", reverse=True)
 
 
-def _load_nb(sid, aid):
+def _load_nb(sid, aid, request):
+    """The notebook, or 404 if it doesn't exist or is someone else's private one."""
     if not SESSION_ID.match(sid) or not an.ANALYSIS_ID.match(aid):
         raise HTTPException(404, "No such analysis")
     nb = storage.get_json(an.key(sid, aid))
-    if not nb:
+    if not nb or not _nb_visible(request, nb):
         raise HTTPException(404, "No such analysis")
     return nb
 
@@ -1151,60 +1177,72 @@ def _entry_view(sid, aid, e):
     return view
 
 
-def _nb_view(sid, nb):
-    return {**nb, "session_id": sid, "entries": [_entry_view(sid, nb["id"], e) for e in nb["entries"]]}
+def _nb_view(sid, nb, request):
+    return {**nb, **_nb_access(request, nb), "session_id": sid,
+            "entries": [_entry_view(sid, nb["id"], e) for e in nb["entries"]]}
 
 
 class NewAnalysisBody(BaseModel):
     title: str = Field(default="", max_length=120)
     game: str | None = Field(default=None, max_length=40)
     clip: str | None = Field(default=None, max_length=40)
+    private: bool = False  # only for Discord accounts (they own it); ignored otherwise
 
 
 @app.get("/api/sessions/{sid}/analyses")
-def list_analyses(sid: str):
+def list_analyses(sid: str, request: Request):
     _load_session(sid)
-    return _analysis_list(sid)
+    return _analysis_list(sid, request)
 
 
 @app.post("/api/sessions/{sid}/analyses")
-def create_analysis(sid: str, body: NewAnalysisBody):
+def create_analysis(sid: str, body: NewAnalysisBody, request: Request):
     _load_session(sid)
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
     of = {"game": body.game} if body.game else {"clip": body.clip} if body.clip else {}
     nb = {"id": an.new_id("a"), "title": body.title.strip() or "Analysis", "of": of, "summary": "",
           "created_at": now, "entries": []}
+    user = _user(request)
+    if user:  # the old admin password has no account: its notebooks stay shared, like old ones
+        nb.update(owner=user["id"], private=bool(body.private))
     _save_nb(sid, nb)
-    log.info("analysis %s made for session %s (%s)", nb["id"], sid, of)
-    return _nb_view(sid, nb)
+    log.info("analysis %s made for session %s (%s)%s", nb["id"], sid, of, " private" if nb.get("private") else "")
+    return _nb_view(sid, nb, request)
 
 
 @app.get("/api/sessions/{sid}/analyses/{aid}")
-def get_analysis(sid: str, aid: str):
-    return _nb_view(sid, _load_nb(sid, aid))
+def get_analysis(sid: str, aid: str, request: Request):
+    return _nb_view(sid, _load_nb(sid, aid, request), request)
 
 
 class AnalysisPatch(BaseModel):
     title: str | None = Field(default=None, max_length=120)
     summary: str | None = Field(default=None, max_length=8000)
+    private: bool | None = None  # owner only
 
 
 @app.patch("/api/sessions/{sid}/analyses/{aid}")
-async def patch_analysis(sid: str, aid: str, body: AnalysisPatch):
+async def patch_analysis(sid: str, aid: str, body: AnalysisPatch, request: Request):
     async with _nb_lock(aid):
-        nb = await asyncio.to_thread(_load_nb, sid, aid)
+        nb = await asyncio.to_thread(_load_nb, sid, aid, request)
+        if body.private is not None and body.private != bool(nb.get("private")):
+            if not _nb_mine(request, nb):
+                raise HTTPException(403, "Only the person who made this notebook can make it private or shared.")
+            nb["private"] = body.private
+            log.info("analysis %s in session %s is now %s", aid, sid, "private" if body.private else "shared")
         if body.title is not None:
             nb["title"] = body.title.strip() or nb["title"]
         if body.summary is not None:
             nb["summary"] = body.summary.strip()
         await asyncio.to_thread(_save_nb, sid, nb)
-    return {"title": nb["title"], "summary": nb["summary"], "updated_at": nb["updated_at"]}
+    return {"title": nb["title"], "summary": nb["summary"], "updated_at": nb["updated_at"],
+            **_nb_access(request, nb)}
 
 
 @app.delete("/api/admin/sessions/{sid}/analyses/{aid}")
-async def delete_analysis(sid: str, aid: str):
+async def delete_analysis(sid: str, aid: str, request: Request):
     async with _nb_lock(aid):
-        await asyncio.to_thread(_load_nb, sid, aid)
+        await asyncio.to_thread(_load_nb, sid, aid, request)
         files = await asyncio.to_thread(storage.list_keys, f"sessions/{sid}/analysis/{aid}/")
         await asyncio.to_thread(storage.delete_keys, [an.key(sid, aid), *files])
     return {"deleted": True}
@@ -1264,9 +1302,9 @@ async def _render_entry(session, sid, aid, entry, overlay):
                 f.unlink(missing_ok=True)
 
 
-async def _save_entry(sid, aid, body, eid=None):
+async def _save_entry(sid, aid, body, request, eid=None):
     session = await asyncio.to_thread(_load_session, sid)
-    await asyncio.to_thread(_load_nb, sid, aid)  # 404 before doing any work
+    await asyncio.to_thread(_load_nb, sid, aid, request)  # 404 before doing any work
     try:
         entry = an.clean_entry(body.model_dump(), session.get("duration"))
         overlay = an.decode_overlay(body.overlay) if entry["shapes"] else None
@@ -1275,7 +1313,7 @@ async def _save_entry(sid, aid, body, eid=None):
     entry["id"] = eid or an.new_id("e")
     old = None
     if eid:
-        old = next((e for e in (await asyncio.to_thread(_load_nb, sid, aid))["entries"] if e["id"] == eid), None)
+        old = next((e for e in (await asyncio.to_thread(_load_nb, sid, aid, request))["entries"] if e["id"] == eid), None)
         if not old:
             raise HTTPException(404, "No such entry")
     if old and not body.render and old["kind"] == entry["kind"] and old["t"] == entry["t"]:
@@ -1293,28 +1331,28 @@ async def _save_entry(sid, aid, body, eid=None):
             await asyncio.to_thread(storage.delete_keys, [an.file_key(sid, aid, eid, "jpg")])
     entry["created_at"] = (old or {}).get("created_at") or datetime.now(timezone.utc).isoformat(timespec="seconds")
     async with _nb_lock(aid):
-        nb = await asyncio.to_thread(_load_nb, sid, aid)
+        nb = await asyncio.to_thread(_load_nb, sid, aid, request)
         nb["entries"] = [e for e in nb["entries"] if e["id"] != entry["id"]] + [entry]
         await asyncio.to_thread(_save_nb, sid, nb)
     return _entry_view(sid, aid, entry)
 
 
 @app.post("/api/sessions/{sid}/analyses/{aid}/entries")
-async def add_entry(sid: str, aid: str, body: EntryBody):
-    return await _save_entry(sid, aid, body)
+async def add_entry(sid: str, aid: str, body: EntryBody, request: Request):
+    return await _save_entry(sid, aid, body, request)
 
 
 @app.put("/api/sessions/{sid}/analyses/{aid}/entries/{eid}")
-async def update_entry(sid: str, aid: str, eid: str, body: EntryBody):
+async def update_entry(sid: str, aid: str, eid: str, body: EntryBody, request: Request):
     if not an.ENTRY_ID.match(eid):
         raise HTTPException(404, "No such entry")
-    return await _save_entry(sid, aid, body, eid)
+    return await _save_entry(sid, aid, body, request, eid)
 
 
 @app.delete("/api/sessions/{sid}/analyses/{aid}/entries/{eid}")
-async def delete_entry(sid: str, aid: str, eid: str):
+async def delete_entry(sid: str, aid: str, eid: str, request: Request):
     async with _nb_lock(aid):
-        nb = await asyncio.to_thread(_load_nb, sid, aid)
+        nb = await asyncio.to_thread(_load_nb, sid, aid, request)
         if not any(e["id"] == eid for e in nb["entries"]):
             raise HTTPException(404, "No such entry")
         nb["entries"] = [e for e in nb["entries"] if e["id"] != eid]
@@ -1335,7 +1373,7 @@ def _matchup(g):
 @app.get("/api/sessions/{sid}/analyses/{aid}/docx")
 def export_docx(sid: str, aid: str, request: Request):
     session = _load_session(sid)
-    nb = _load_nb(sid, aid)
+    nb = _load_nb(sid, aid, request)
     games = _load_games(sid, session)["games"]
     bits = [session.get("title") or sid]
     if (nb.get("of") or {}).get("game"):
