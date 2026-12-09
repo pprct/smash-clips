@@ -847,8 +847,8 @@ function funStats(q, bounds, change) {
 
   if (!COUNTS.some(([k]) => k === q.count)) q = { ...q, count: "games" };  // old links: count=wins
   const countSeg = () => seg("", q.count, COUNTS, (v) => change({ count: v }));
-  return [tiles, funPlayers(q, entries, change, countSeg), funCharacters(q, entries, change, countSeg),
-    ...funQuads(q, entries, change), funActivity(games, bounds)];
+  return [...funQuads(q, entries, change), tiles, funPlayers(q, entries, change, countSeg),
+    funCharacters(q, entries, change, countSeg), funActivity(games, bounds)];
 }
 
 // Players: games, split by mode (or KOs). With a player picked: the people they played with.
