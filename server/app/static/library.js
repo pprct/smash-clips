@@ -848,7 +848,7 @@ function funStats(q, bounds, change) {
   if (!COUNTS.some(([k]) => k === q.count)) q = { ...q, count: "games" };  // old links: count=wins
   const countSeg = () => seg("", q.count, COUNTS, (v) => change({ count: v }));
   return [tiles, funPlayers(q, entries, change, countSeg), funCharacters(q, entries, change, countSeg),
-    funActivity(games, bounds)];
+    ...funQuads(q, entries, change), funActivity(games, bounds)];
 }
 
 // Players: games, split by mode (or KOs). With a player picked: the people they played with.
@@ -935,6 +935,147 @@ function funCharacters(q, entries, change, countSeg) {
     value: String(r.total), unit,
   }), max, "Tap a character to see only their games."));
   return section;
+}
+
+// ---------- Fun mode 2x2s: loyalty and how shared each character is ----------
+// Loyalty score: square each character's share of a player's games and add them up (100 = the
+// same character every game, 50 = two characters half and half). 1 / score = "plays like N mains".
+// Only named players with QUAD_MIN+ games count; "Other players" is several people pooled together.
+const QUAD_MIN = 5;
+function funQuads(q, entries, change) {
+  const people = new Map();
+  for (const e of entries) {
+    if (!e.p.name || !e.p.character || e.p.name === OTHER_PLAYERS) continue;
+    const k = norm(e.p.name);
+    if (!people.has(k)) people.set(k, { name: e.p.name, games: 0, chars: new Map() });
+    const p = people.get(k);
+    p.games++;
+    p.chars.set(e.p.character, (p.chars.get(e.p.character) || 0) + 1);
+  }
+  const ps = [...people.values()].filter((p) => p.games >= QUAD_MIN);
+  if (ps.length < 2) return [];  // one person (or nobody): nothing to compare
+  for (const p of ps) {
+    p.score = [...p.chars.values()].reduce((s, n) => s + (n / p.games) ** 2, 0);
+    p.top = [...p.chars].sort((a, b) => b[1] - a[1])[0][0];
+  }
+  return [loyaltyChart(ps, change), sharedChart(ps, entries, change)];
+}
+
+// Loyalty (up) vs how many different characters (across), one dot per player.
+function loyaltyChart(ps, change) {
+  const maxRoster = Math.max(4, ...ps.map((p) => p.chars.size));
+  const yHi = Math.min(1, Math.max(0.5, Math.ceil((Math.max(...ps.map((p) => p.score)) + 0.05) * 10) / 10));
+  const rosters = ps.map((p) => p.chars.size).sort((a, b) => a - b), m = rosters.length >> 1;
+  return quadChart({
+    title: "Loyalty vs roster size",
+    sub: `Up = loyalty score (100 = one character every game). Across = different characters played. Icon = their most-played character. Players with ${QUAD_MIN}+ games.`,
+    quads: { tl: ["Specialist", "small pool, one clear main"], tr: ["Main + pocket roster", "tries lots, keeps coming home"],
+      bl: ["Small rotation", "a few characters, split evenly"], br: ["Explorer", "plays the whole roster"] },
+    pts: ps.map((p) => ({ x: p.chars.size, y: p.score, char: p.top, color: playerColor(p.name), name: p.name,
+      tip: [p.name, `Loyalty ${Math.round(p.score * 100)} · plays like ${(1 / p.score).toFixed(1)} mains`,
+        `${plural(p.chars.size, "character")} in ${plural(p.games, "game")}`,
+        ...[...p.chars].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([c, n]) => `${c}: ${Math.round((100 * n) / p.games)}%`)],
+      onclick: () => change(onlyThis("p", p.name)) })),
+    sx: (v) => (v - 1) / (maxRoster + 1), sy: (v) => v / yHi, big: true,
+    splitX: rosters.length % 2 ? rosters[m] : (rosters[m - 1] + rosters[m]) / 2, splitY: 1 / 3,
+    xTicks: [1, 4, 8, 12, 16, 24, 32, 48, 64, 87].filter((v) => v <= maxRoster + 1),
+    yTicks: [0, 1 / 3, yHi].map((v) => [v, String(Math.round(v * 100))]),
+    xLabel: "Characters played →", hint: "Tap a player to see only their games.",
+  });
+}
+
+// Games played (across) vs how many people really play it (up). Up is the "effective number of
+// people": take each player's share of their OWN games on the character, then (sum)² / sum of
+// squares. One person = 1, four people using it equally = 4; a couple of tries barely count, and
+// someone who plays more games overall doesn't weigh more.
+function sharedChart(ps, entries, change) {
+  const games = new Map();
+  for (const e of entries) if (e.p.character) games.set(e.p.character, (games.get(e.p.character) || 0) + 1);
+  const pts = [];
+  for (const [char, n] of games) {
+    const use = ps.map((p) => [p.name, (p.chars.get(char) || 0) / p.games]).filter(([, u]) => u);
+    if (!use.length) continue;  // only played by Other players
+    const sum = use.reduce((s, [, u]) => s + u, 0), sq = use.reduce((s, [, u]) => s + u * u, 0);
+    pts.push({ x: n, y: (sum * sum) / sq, char, use: use.sort((a, b) => b[1] - a[1]) });
+  }
+  const maxG = Math.max(4, ...pts.map((p) => p.x));
+  const yHi = Math.max(2, Math.ceil(Math.max(...pts.map((p) => p.y)) * 4 + 1) / 4), yLo = 1 - (yHi - 1) * 0.12;
+  const yTicks = [];
+  const tick = yHi > 3 ? 0.5 : 0.25;
+  for (let v = 1; v <= yHi + 1e-9; v += tick) yTicks.push([v, String(Math.round(v * 100) / 100)]);
+  return quadChart({
+    title: "Character popularity vs how shared it is",
+    sub: "Up = how many people really play it: each person's share of their own games on it, so a couple of tries barely count (1 = one person's, 4 = four people use it equally). Across = games played.",
+    quads: { tr: ["Crowd favourite", "popular, in several people's rotation"], br: ["Someone's main", "popular, really one person's"],
+      tl: ["Group side pick", "not played much, but shared"], bl: ["Deep cut", "one person, now and then"] },
+    pts: pts.sort((a, b) => b.x - a.x).map((p) => ({ ...p, color: p.y >= 1.5 ? "#9887ef" : "#3d4a66", small: true,
+      label: p.y >= 1.5 ? p.char : "",
+      tip: [p.char, `${plural(p.x, "game")} · shared by ${p.y.toFixed(2)} people`,
+        ...p.use.slice(0, 4).map(([name, u]) => `${name}: ${Math.round(u * 100)}% of their games`)],
+      onclick: () => change(onlyThis("mc", p.char)) })),
+    sx: (g) => 0.13 + (0.87 * Math.log(g)) / Math.log(maxG), sy: (v) => (v - yLo) / (yHi - yLo),
+    splitX: 5, splitY: 1.5, xTicks: [1, 2, 5, 10, 20, 50, 100, 200, 500].filter((g) => g <= maxG * 1.05), yTicks,
+    xLabel: "Games played →", hint: "Tap a character to see only their games.",
+  });
+}
+
+// A 2x2 scatter: dashed split lines, a name in each corner, icon dots with a hover/tap tip.
+// sx/sy map a value to 0..1. Dots on the same spot are packed into a small grid.
+function quadChart(o) {
+  const X = (v) => `${4 + v * 92}%`, Y = (v) => `${8 + (1 - v) * 84}%`;
+  const plot = el("div", { className: "cc-plot q-plot" });
+  const vline = el("span", { className: "cc-split v" }); vline.style.left = X(o.sx(o.splitX));
+  const hline = el("span", { className: "cc-split h" }); hline.style.top = Y(o.sy(o.splitY));
+  plot.append(vline, hline);
+  for (const [k, [a, b]] of Object.entries(o.quads)) plot.append(el("div", { className: `q-quad ${k}` }, a, el("small", { textContent: b })));
+  const tip = el("div", { className: "tr-tip cc-tip", hidden: true });
+  let touched = false, tipFor = null;
+  const show = (p, dot) => {
+    tip.replaceChildren(el("strong", { textContent: p.tip[0] }), ...p.tip.slice(1).map((t, i) => el("span", { className: i ? "muted small" : "", textContent: t })));
+    tip.hidden = false;
+    tipFor = p;
+    const r = plot.getBoundingClientRect(), d = dot.getBoundingClientRect();
+    tip.style.left = `${Math.min(Math.max(d.left - r.left + d.width / 2 - tip.offsetWidth / 2, 0), r.width - tip.offsetWidth)}px`;
+    const above = d.top - r.top - tip.offsetHeight - 8;
+    tip.style.top = `${above >= 0 ? above : d.bottom - r.top + 8}px`;
+  };
+  const key = (p) => `${Math.round(o.sx(p.x) * 30)}:${Math.round(o.sy(p.y) * 12)}`;
+  const groups = new Map();
+  for (const p of o.pts) { if (!groups.has(key(p))) groups.set(key(p), []); groups.get(key(p)).push(p); }
+  for (const p of o.pts) {
+    const g = groups.get(key(p)), n = g.indexOf(p), cols = Math.ceil(Math.sqrt(g.length)), rows = Math.ceil(g.length / cols);
+    const inRow = Math.min(cols, g.length - Math.floor(n / cols) * cols);
+    const dx = n % cols - (inRow - 1) / 2, dy = Math.floor(n / cols) - (rows - 1) / 2;
+    const dot = el("button", { className: `cc-dot q-dot${o.big ? " q-big" : ""}${p.small ? " small" : ""}`, "aria-label": p.tip.join(", "),
+      onclick: () => {
+        if (touched && tipFor !== p) { show(p, dot); return; }  // on a phone: first tap shows the numbers
+        p.onclick();
+      } },
+      el("img", { src: charIcon(p.char), alt: "", width: 28, height: 28 }));
+    dot.style.left = `calc(${X(o.sx(p.x))} + ${dx} * var(--q-step))`;
+    dot.style.top = `calc(${Y(o.sy(p.y))} + ${dy} * var(--q-step))`;
+    dot.style.borderColor = p.color;
+    dot.addEventListener("pointerdown", (e) => { touched = e.pointerType !== "mouse"; });
+    dot.addEventListener("pointerenter", () => show(p, dot));
+    dot.addEventListener("focus", () => show(p, dot));
+    dot.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") { tip.hidden = true; tipFor = null; } });
+    dot.addEventListener("blur", () => { tip.hidden = true; tipFor = null; });
+    plot.append(dot);
+    const label = p.name || p.label;
+    if (label) {
+      const t = el("span", { className: `q-name${o.sx(p.x) > 0.7 ? " left" : ""}${o.big ? " q-big" : ""}`, textContent: label });
+      t.style.left = X(o.sx(p.x)); t.style.top = Y(o.sy(p.y)); t.style.color = p.color;
+      plot.append(t);
+    }
+  }
+  plot.append(tip);
+  const yAxis = el("div", { className: "cc-y" }, ...o.yTicks.map(([v, label]) => { const t = el("span", { textContent: label }); t.style.top = Y(o.sy(v)); return t; }));
+  const xAxis = el("div", { className: "cc-x" }, ...o.xTicks.map((v) => { const t = el("span", { textContent: String(v) }); t.style.left = X(o.sx(v)); return t; }));
+  return el("section", { className: "card lib-section" },
+    el("h3", { textContent: o.title }),
+    el("p", { className: "muted small q-sub", textContent: o.sub }),
+    el("div", { className: "cc-wrap" }, yAxis, plot, el("span"), xAxis),
+    el("p", { className: "muted small", textContent: `${o.xLabel} · Hover (or tap) for the numbers. ${o.hint}` }));
 }
 
 function legend(items) {
