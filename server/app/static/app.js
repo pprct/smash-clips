@@ -18,6 +18,7 @@ async function api(path, options = {}) {
   });
   if (res.status === 401) { location.href = "/"; throw new Error("Not logged in"); }
   const data = await res.json().catch(() => ({}));
+  if (res.status === 403 && data.view_only) viewOnlyNote();
   if (!res.ok) {
     const err = new Error(typeof data.detail === "string" ? data.detail : `Error ${res.status}`);
     err.status = res.status;
@@ -62,8 +63,8 @@ window.addEventListener("hashchange", route);
 
 // ---------- home: Sessions | Stats | Find ----------
 function showHome() {
-  let tab = (location.hash.match(/^#\/(stats|find|storage)\b/) || [])[1] || "sessions";
-  if (tab === "storage" && !isAdmin) tab = "sessions";
+  let tab = (location.hash.match(/^#\/(stats|find|storage|people)\b/) || [])[1] || "sessions";
+  if ((tab === "storage" || tab === "people") && !isAdmin) tab = "sessions";
   main.clear();
   clearCams();
   exitAnalysis(true);
@@ -71,7 +72,7 @@ function showHome() {
   $("listView").hidden = false;
   document.body.classList.remove("in-session");
   document.title = "Smash Clips";
-  for (const t of ["sessions", "stats", "find", "storage"]) {
+  for (const t of ["sessions", "stats", "find", "storage", "people"]) {
     $(`${t}Pane`).hidden = t !== tab;
     const link = $(`homeTab${t[0].toUpperCase()}${t.slice(1)}`);
     if (t === tab) link.setAttribute("aria-current", "page"); else link.removeAttribute("aria-current");
@@ -79,6 +80,7 @@ function showHome() {
   if (tab === "stats") showStats();
   else if (tab === "find") showFind();
   else if (tab === "storage") adminStorage.load();
+  else if (tab === "people") peopleTab.load();
   else showList();
 }
 
@@ -868,7 +870,7 @@ function clipCard(c, isNew) {
     el("span", { className: "thumb-play", "aria-hidden": "true", textContent: "▶" }),
     el("span", { className: "thumb-len", textContent: fmt(c.duration, false) }));
   const publicBtn = el("button", {
-    className: "link small", textContent: c.public ? "Make private" : "Make public",
+    className: "link small public-btn", textContent: c.public ? "Make private" : "Make public",
     title: c.public ? "Only people with the site password can open the link"
                     : "Anyone with the link can watch, no password needed",
     disabled: c.public_by_setting,  // PUBLIC_CLIP_LINKS=true makes every clip public
@@ -910,13 +912,69 @@ $("logoutBtn").onclick = async () => {
   location.href = "/";
 };
 
-// Admin login (from /admin): the red Admin tag stays at the top and the Storage tab shows.
+// Who's logged in. Three levels: Pro (Sam: the red Pro tag, Storage and People tabs, Sweat
+// mode, recaps), Standard (Discord login: can edit games, make clips, analyze) and viewer
+// (the shared password: can watch and filter, but not change anything).
 let isAdmin = false;
+let myLogin = { level: "viewer", user: null };
 async function loadMe() {
-  try { isAdmin = !!(await api("/api/me")).admin; } catch { isAdmin = false; }
+  try { myLogin = await api("/api/me"); } catch { myLogin = { level: "viewer", user: null }; }
+  isAdmin = !!myLogin.admin;
   document.body.classList.toggle("is-admin", isAdmin);
+  document.body.classList.toggle("viewer", myLogin.level === "viewer");
   $("adminTag").hidden = !isAdmin;
   $("homeTabStorage").hidden = !isAdmin;
+  $("homeTabPeople").hidden = !isAdmin;
+  const who = myLogin.user ? (myLogin.user.player || myLogin.user.display || myLogin.user.username) : (myLogin.level === "viewer" ? "Viewing only" : "");
+  $("whoAmI").hidden = !who;
+  $("whoAmI").replaceChildren(
+    ...(myLogin.user?.avatar ? [el("img", { className: "who-avatar", src: myLogin.user.avatar, alt: "", width: 22, height: 22 })] : []),
+    who,
+    ...(myLogin.level === "viewer" && myLogin.discord ? [" · ", el("a", { href: "/auth/discord", textContent: "Log in with Discord" })] : []));
+  if (myLogin.user && !myLogin.user.player) askWhoAmI();
+}
+
+// Shown when a viewer tries to change something (the server said no).
+let viewOnlyShown = 0;
+function viewOnlyNote() {
+  if (Date.now() - viewOnlyShown < 4000) return;
+  viewOnlyShown = Date.now();
+  const note = el("div", { className: "toast", role: "status",
+    textContent: "View only. Log in with Discord to change things." });
+  document.body.append(note);
+  setTimeout(() => note.remove(), 4000);
+}
+
+// First Discord login: link the account to a player name, so the site knows who you are in games.
+async function askWhoAmI() {
+  let roster = [];
+  try { roster = (await api("/api/meta")).roster.map((r) => r.name); } catch { /* type it instead */ }
+  const input = el("input", { type: "text", maxLength: 40, placeholder: "Your name in games", required: true,
+    autocomplete: "off" });
+  input.setAttribute("list", "whoAmIList");
+  const err = el("p", { className: "error small", hidden: true });
+  const dlg = el("dialog", { className: "card who-dialog" },
+    el("form", { method: "dialog" },
+      el("h2", { textContent: "Which player are you?" }),
+      el("p", { className: "muted small", textContent:
+        "Pick the name you show up as in games. Sam can change it later if it's wrong." }),
+      el("datalist", { id: "whoAmIList" }, ...roster.map((n) => el("option", { value: n }))),
+      input, err,
+      el("div", { className: "row-between" },
+        el("button", { type: "button", className: "link", textContent: "Later", onclick: () => dlg.close() }),
+        el("button", { type: "submit", className: "primary", textContent: "That's me" }))));
+  dlg.querySelector("form").onsubmit = async (e) => {
+    e.preventDefault();
+    err.hidden = true;
+    try {
+      myLogin.user = await api("/api/me/player", { method: "PUT", body: JSON.stringify({ player: input.value }) });
+      dlg.close();
+      loadMe();
+    } catch (ex) { err.textContent = ex.message; err.hidden = false; }
+  };
+  dlg.addEventListener("close", () => dlg.remove());
+  document.body.append(dlg);
+  dlg.showModal();
 }
 
 loadGameMeta();
