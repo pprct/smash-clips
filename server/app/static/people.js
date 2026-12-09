@@ -26,9 +26,21 @@ function playerPicker(value, roster, onPick) {
   return input;
 }
 
+// Standard / Pro switch. Pro: Sweat mode, Storage, People, deletes. Discord logins with Pro
+// land in Pro mode straight away (no admin password needed).
+function levelSwitch(u, isMe) {
+  const btn = (pro, label) => el("button", { type: "button", textContent: label,
+    className: `small-btn${u.pro === pro ? " on" : ""}`, "aria-pressed": String(u.pro === pro),
+    disabled: u.pro === pro || (isMe && !pro),
+    onclick: () => (pro || confirm(`Take Pro away from ${u.display || u.username}?`))
+      && act(() => api(`/api/admin/users/${u.id}`, { method: "PATCH", body: JSON.stringify({ pro }) })) });
+  return el("span", { className: "segmented people-level", title: "Standard: edit games, make clips, analyze. Pro: also Sweat mode, Storage, People and deleting." },
+    btn(false, "Standard"), btn(true, "Pro"));
+}
+
 function userRow(u, data) {
   const isMe = u.id === data.me;
-  return el("li", {},
+  return el("li", { className: u.pro ? "people-pro" : "" },
     el("div", { className: "admin-row" },
       u.avatar ? el("img", { className: "who-avatar", src: u.avatar, alt: "", width: 32, height: 32 }) : el("span"),
       el("div", { className: "admin-main" },
@@ -36,6 +48,7 @@ function userRow(u, data) {
         el("div", { className: "muted small", textContent:
           [`@${u.username}`, u.joined && `joined ${when(u.joined)}`, u.last_login && `last login ${when(u.last_login)}`]
             .filter(Boolean).join(" · ") })),
+      levelSwitch(u, isMe),
       playerPicker(u.player, data.roster, (player) => act(() =>
         api(`/api/admin/users/${u.id}`, { method: "PATCH", body: JSON.stringify({ player }) }))),
       el("button", { className: "small-btn", textContent: "Log out", title: "End their logins on every device",
@@ -68,7 +81,7 @@ function inviteForm(data) {
     el("p", { className: "muted small", textContent:
       "Makes a link to send them (Discord DM is fine). It works once, for 7 days. They log in with Discord and get Standard access: edit games, make clips, analyze." }),
     el("div", { className: "chips" }, player,
-      ...(data.pro_taken ? [] : [el("label", { className: "small" }, pro, " This is me (Pro)")]),
+      ...(data.pro_taken ? [] : [el("label", { className: "small" }, pro, " Give this account Pro")]),
       el("button", { type: "submit", className: "primary", textContent: "Make invite link" })));
   form.onsubmit = (e) => {
     e.preventDefault();
@@ -93,7 +106,7 @@ async function load() {
   pane.replaceChildren(
     el("div", { className: "row-between" }, el("h2", { textContent: "People" })),
     el("p", { className: "muted small", textContent:
-      "Pro: you. Standard: people below (Discord login). Anyone with the shared password can watch and filter but can't change anything." }),
+      "Pro: Sweat mode, Storage, People and deleting. Standard: edit games, make clips, analyze. Anyone with the shared password can watch and filter but can't change anything." }),
     ...(data.discord ? [] : [el("p", { className: "error", textContent:
       "Discord login isn't set up on the server yet (DISCORD_CLIENT_ID and DISCORD_CLIENT_SECRET)." })]),
     el("p", { id: "peopleErr", className: "error", hidden: true }),
@@ -103,6 +116,9 @@ async function load() {
       el("code", { textContent: fresh }), freshBtn)] : []),
     inviteForm(data),
     el("h3", { textContent: `Accounts (${data.users.length})` }),
+    el("p", { className: "small" }, el("span", { className: "admin-tag", textContent: "Pro" }), " ",
+      data.users.filter((u) => u.pro).map((u) => u.player || u.display || u.username).join(", ")
+        || "Nobody has Pro on a Discord account yet. Switch yours to Pro below."),
     data.users.length ? el("ul", { className: "admin-list" }, ...data.users.map((u) => userRow(u, data)))
       : el("p", { className: "muted", textContent: "Nobody yet. Make an invite link for yourself first (tick \"This is me\")." }),
     ...(data.invites.length ? [el("h3", { textContent: "Waiting invites" }),
