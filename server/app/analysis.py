@@ -9,6 +9,8 @@ Stored per session, next to games.json:
 A notebook:
   {"id": "a1b2c3d4", "title": "Game 3 analysis", "of": {"game": "g1a2b3c"} | {"clip": "Xk3..."},
    "summary": "Takeaways for the whole game", "created_at": "...", "updated_at": "...",
+   "owner": "<account id>", "private": false,   # owner: the Discord account that made it (absent
+                                                 # on older ones = shared); private: owner + Pros only
    "entries": [entry, ...]}            # kept in video order
 An entry:
   {"id": "e1a2b3c4", "t": 77.2,         # seconds into the session video (the moment you paused on)

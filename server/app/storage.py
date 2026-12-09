@@ -14,7 +14,7 @@ Bucket layout:
   sessions/<session_id>/clips/<clip_id>.json  one file per finished clip
   clips/<clip_id>/<nice-name>.mp4             the clip video itself
   public/<clip_id>                            exists = anyone can open /c/<clip_id>
-  sessions/<session_id>/analysis/<id>.json    analysis notebooks (Pro), pictures in analysis/<id>/
+  sessions/<session_id>/analysis/<id>.json    analysis notebooks (owner + private flag), pictures in analysis/<id>/
 """
 import json
 

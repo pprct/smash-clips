@@ -27,20 +27,25 @@ const analyzing = () => !!an.nb;
 const anBase = () => `/api/sessions/${session.id}/analyses`;
 
 // ---------- opening and closing ----------
-// The notebook made for a game or clip, if there is one (newest first: the server sorts them).
-const analysisFor = (key, id) => (session?.analyses || []).find((a) => a.of?.[key] === id);
+// The notebook made for a game or clip, if there is one: your own first, else the newest
+// (the server sorts them, and leaves out other people's private ones).
+function analysisFor(key, id) {
+  const all = (session?.analyses || []).filter((a) => a.of?.[key] === id);
+  return all.find((a) => a.mine) || all[0];
+}
 
 // From a game row or a clip: open its notebook (the newest, if there are several) or start one.
 async function analyzeTarget(target) {
   const key = target.game ? "game" : "clip";
-  const found = (session.analyses || []).find((a) => a.of?.[key] === target[key]);
+  const found = analysisFor(key, target[key]);
   let nb;
   try {
     if (found) nb = await api(`${anBase()}/${found.id}`);
     else {
       const title = target.game ? `${gameName(target.gameObj)} analysis` : `${target.clipObj.title} analysis`;
       nb = await api(anBase(), { method: "POST", body: JSON.stringify({ title, [key]: target[key] }) });
-      session.analyses = [{ id: nb.id, title: nb.title, of: nb.of, entries: 0, updated_at: nb.updated_at }, ...(session.analyses || [])];
+      session.analyses = [{ id: nb.id, title: nb.title, of: nb.of, entries: 0, updated_at: nb.updated_at,
+                            owner_name: nb.owner_name, private: nb.private, mine: nb.mine }, ...(session.analyses || [])];
     }
   } catch (err) { alert(`Couldn't open the analysis: ${err.message}`); return; }
   openNotebook(nb, true);
@@ -82,7 +87,7 @@ function exitAnalysis(keepUrl = false) {
   if (!an.nb) return;
   const left = an.nb;
   const row = (session?.analyses || []).find((a) => a.id === left.id);
-  if (row) { row.entries = left.entries.length; row.title = left.title; }
+  if (row) { row.entries = left.entries.length; row.title = left.title; row.private = !!left.private; }
   stopGifLoop();
   an.nb = null;
   an.draft = null;
@@ -307,6 +312,35 @@ function anSaveMeta(fields) {
     .catch((err) => { if (an.nb === nb) $("anSaveState").textContent = `Not saved: ${err.message}`; });
 }
 
+// Who made the notebook, and (for its maker) the Private switch. Private = only you and Pros
+// see it; the server enforces that. Notebooks from before logins have no maker: shared.
+function anAccessRow(nb) {
+  if (nb.mine) {
+    const box = el("input", { type: "checkbox", checked: !!nb.private });
+    box.onchange = async () => {
+      box.disabled = true;
+      $("anSaveState").textContent = "Saving…";
+      try {
+        const r = await api(`${anBase()}/${nb.id}`, { method: "PATCH", body: JSON.stringify({ private: box.checked }) });
+        nb.private = r.private;
+        const row = (session?.analyses || []).find((a) => a.id === nb.id);
+        if (row) row.private = r.private;
+        if (an.nb === nb) $("anSaveState").textContent = "Saved";
+      } catch (err) {
+        box.checked = !!nb.private;
+        if (an.nb === nb) $("anSaveState").textContent = `Not saved: ${err.message}`;
+      }
+      box.disabled = false;
+      hint.textContent = nb.private ? "Only you and Pros can see it" : "Everyone logged in can see it";
+    };
+    const hint = el("span", { className: "muted small", textContent: nb.private ? "Only you and Pros can see it" : "Everyone logged in can see it" });
+    return el("div", { className: "an-access" },
+      el("label", { className: "an-private", title: "Private notebooks don't show up for anyone else (Pros excepted)" }, box, " Private"), hint);
+  }
+  const by = nb.owner_name ? `By ${nb.owner_name}` : "Shared notebook";
+  return el("div", { className: "an-access muted small", textContent: nb.private ? `${by} · Private (only they and Pros can see it)` : by });
+}
+
 function anRenderSide() {
   const nb = an.nb;
   if (!nb) return;
@@ -332,7 +366,8 @@ function anRenderSide() {
         el("strong", { textContent: "Analysis" }),
         el("span", { id: "anSaveState", className: "muted small" }),
         el("button", { className: "small-btn an-done", textContent: "Done", title: "Back to the session", onclick: () => exitAnalysis() })),
-      title),
+      title,
+      anAccessRow(nb)),
     el("div", { className: "side-pane an-pane" },
       summary,
       ...(shown.length ? [el("ol", { className: "an-entries" }, ...shown.map(({ e, p }) => (e ? anEntryRow(e) : anPendingRow(p))))]
