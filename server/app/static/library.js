@@ -84,27 +84,6 @@ function inDates(iso, bounds) {
   return (!bounds.from || d >= bounds.from) && (!bounds.to || d <= bounds.to);
 }
 
-function rangeControls(f, change) {
-  const chips = RANGES.map(([key, label]) => el("button", {
-    className: `chip${f.range === key ? " on" : ""}`, textContent: label, onclick: () => change({ range: key }),
-  }));
-  const wrap = el("div", { className: "lib-range" }, el("div", { className: "chips" }, ...chips));
-  if (f.range === "custom") {
-    const input = (key, label) => el("label", { className: "lib-field" }, el("span", { textContent: label }),
-      el("input", { type: "date", value: f[key] || "", onchange: (e) => change({ [key]: e.target.value }) }));
-    wrap.append(el("div", { className: "lib-dates" }, input("from", "From"), input("to", "To")));
-  }
-  return wrap;
-}
-
-function select(label, value, options, change, anyLabel) {
-  const sel = el("select", { onchange: (e) => change(e.target.value) },
-    el("option", { value: "", textContent: anyLabel }),
-    ...options.map((o) => el("option", { value: o, textContent: o })));
-  sel.value = options.some((o) => norm(o) === norm(value)) ? options.find((o) => norm(o) === norm(value)) : "";
-  return el("label", { className: "lib-field" }, el("span", { textContent: label }), sel);
-}
-
 function libLoading(pane) {
   if (!library) pane.replaceChildren(el("p", { className: "muted", textContent: "Loading every game and clip…" }));
 }
@@ -126,9 +105,11 @@ function refreshButton(rerender) {
 // Fun control: count = games|kos.
 // p / mc / vs / vc are checkbox lists: "a,b" keeps only those, and xp / xmc / xvs / xvc ("a,b")
 // leave those out. Neither set = everyone / every character.
-const STATS_DEFAULTS = { view: "fun", p: "", xp: "", mc: "", xmc: "", vs: "", xvs: "", vc: "", xvc: "", mode: "",
-  range: "all", from: "", to: "", show: "rate", sort: "rate", min: "0", count: "games" };
-const MODES = [["1v1", "1v1"], ["ffa", "FFA"], ["teams", "Teams"], ["all", "All modes"]];
+const STATS_DEFAULTS = { view: "fun", p: "", xp: "", mc: "", xmc: "", vs: "", xvs: "", vc: "", xvc: "", mode: "", xmode: "",
+  range: "all", from: "", to: "", show: "rate", sort: "rate", min: "0", count: "games", rs: "games" };
+// Mode is a checkbox list too (mode / xmode). "" with no xmode = the view's default (Sweat: 1v1,
+// Fun: every mode); "all" = every mode, written when Sweat's default is cleared.
+const MODE_NAMES = { "1v1": "1v1", ffa: "FFA", teams: "Teams" };
 const VIEW_KEY = "smashclips.statsView";
 let statsShowAllGames = false;
 
@@ -140,7 +121,8 @@ function readStatsParams() {
   return f;
 }
 // The filters actually applied (each view has its own default mode).
-const effective = (f) => withPicks({ ...f, mode: f.mode || (f.view === "sweat" ? "1v1" : "all"), min: parseInt(f.min, 10) || 0 });
+const effective = (f) => withPicks({ ...f, min: parseInt(f.min, 10) || 0,
+  mode: f.mode === "all" ? "" : f.mode || (f.view === "sweat" && !f.xmode ? "1v1" : "") });
 
 // ---------- checkbox filters ----------
 const splitList = (s) => String(s || "").split(",").map((x) => x.trim()).filter(Boolean);
@@ -151,7 +133,8 @@ function pickOf(f, key) {
   return { key, only, except, all: !only.length && !except.length,
     has: (v) => (on.size ? on.has(norm(v)) : !off.has(norm(v))), single: only.length === 1 ? only[0] : "" };
 }
-const withPicks = (f) => ({ ...f, P: pickOf(f, "p"), MC: pickOf(f, "mc"), VS: pickOf(f, "vs"), VC: pickOf(f, "vc") });
+const withPicks = (f) => ({ ...f, P: pickOf(f, "p"), MC: pickOf(f, "mc"), VS: pickOf(f, "vs"), VC: pickOf(f, "vc"), MO: pickOf(f, "mode") });
+const modeOk = (q, g) => q.MO.all || q.MO.has(g.mode || "");
 const onlyThis = (key, v) => ({ [key]: v, [`x${key}`]: "" });  // tapping a bar: just that one
 
 // One game seen from one player's side, or null if they weren't in it.
@@ -176,7 +159,7 @@ const againstOk = (pick, values) => pick.all || (pick.only.length ? values.some(
 const targets = (x, f) => (f.VS.only.length ? x.opps.filter((p) => f.VS.has(p.name)) : x.opps);
 function statsMatches(x, f, bounds, skip = "") {
   if (!f.P) f = withPicks(f);
-  if (!skip.includes("mode") && f.mode !== "all" && x.g.mode !== f.mode) return false;
+  if (!skip.includes("mode") && !modeOk(f, x.g)) return false;
   if (!inDates(x.g.played_at, bounds)) return false;
   if (!skip.includes("mc") && !f.MC.all && !f.MC.has(x.me.character || "")) return false;
   if (!skip.includes("vs") && !againstOk(f.VS, x.opps.map((p) => p.name || ""))) return false;
@@ -213,14 +196,7 @@ let statsGroup = null;  // changes inside one open checkbox list make one Back s
 function renderStats() {
   const pane = $("statsPane");
   const f = readStatsParams();
-  if (f.view === "sweat" && !sweatAgreed()) {  // first time on this device: ask first, Fun mode underneath
-    askSweatAgreement((ok) => {
-      if (ok) agreeToSweat();
-      else leaveSweat();
-      renderStats();
-    });
-    f.view = "fun";
-  }
+  if (!library.admin) f.view = "fun";  // Sweat mode is admin-only (the server leaves out winners otherwise)
   // group: the checkbox list a change came from. The first change in it is a new Back step,
   // the rest update that step, until the list is closed.
   const change = (patch, group = null) => {
@@ -242,24 +218,17 @@ function renderStats() {
   const bounds = dateBounds(q);
   const facets = fun ? funFacets(q, bounds) : sweatFacets(q, bounds);
 
-  const modeChips = el("div", { className: "chips lib-modes" },
-    ...MODES.map(([key, label]) => {
-      const n = facets.modes[key] || 0;
-      return el("button", { className: `chip${q.mode === key ? " on" : ""}`, disabled: !n && q.mode !== key,
-        title: `${plural(n, "game")} with the other filters`, onclick: () => change({ mode: key }) },
-        label, el("span", { className: "chip-n", textContent: String(n) }));
-    }));
   const filters = el("div", { className: "lib-filters card" },
     el("div", { className: "lib-selects" },
       multiPick("Player", q.P, facets.players, change, "Everyone"),
       multiPick(fun ? "Character" : "Playing as", q.MC, facets.chars, change, "Any character"),
       ...(fun ? [] : [
         multiPick("Against", q.VS, facets.vs, change, "Anyone"),
-        multiPick(q.VS.single ? `${q.VS.single} playing` : "Their character", q.VC, facets.vc, change, "Any character")])),
-    modeChips,
-    rangeControls(f, change));
+        multiPick(q.VS.single ? `${q.VS.single} playing` : "Their character", q.VC, facets.vc, change, "Any character")]),
+      multiPick("Mode", q.MO, facets.modes, change, "All modes", (v) => MODE_NAMES[v] || v),
+      rangePick(f, change, facets.dated)));
 
-  const filtered = ["p", "xp", "mc", "xmc", "vs", "xvs", "vc", "xvc", "mode", "from", "to"].some((k) => f[k]) || f.range !== "all";
+  const filtered = ["p", "xp", "mc", "xmc", "vs", "xvs", "vc", "xvc", "mode", "xmode", "from", "to"].some((k) => f[k]) || f.range !== "all";
   const head = el("div", { className: "row-between" },
     el("span", { className: "stats-title" },
       ...(history.state?.statsDepth > 0 ? [el("button", { className: "back-btn", textContent: "← Back",
@@ -267,14 +236,14 @@ function renderStats() {
       el("h2", { textContent: q.P.single ? `${q.P.single}'s stats` : "Stats" })),
     el("span", { className: "stats-actions" },
       ...(filtered ? [el("button", { textContent: "Reset", title: "Clear every filter",
-        onclick: () => change(Object.fromEntries(["p", "xp", "mc", "xmc", "vs", "xvs", "vc", "xvc", "mode", "from", "to"]
+        onclick: () => change(Object.fromEntries(["p", "xp", "mc", "xmc", "vs", "xvs", "vc", "xvc", "mode", "xmode", "from", "to"]
           .map((k) => [k, ""]).concat([["range", "all"]]))) })] : []),
       refreshButton(renderStats)));
-  const foot = el("div", { className: "mode-foot" },
+  const foot = !library.admin ? null : el("div", { className: "mode-foot" },
     el("div", { className: "seg", role: "group", "aria-label": "Stats view" },
       el("button", { className: fun ? "on" : "", textContent: "🎉 Fun mode", "aria-pressed": String(fun), onclick: () => change({ view: "fun" }) }),
       el("button", { className: fun ? "" : "on", textContent: "💪 Sweat mode", "aria-pressed": String(!fun), onclick: () => change({ view: "sweat" }) })),
-    ...(fun ? [] : [el("p", { className: "sweat-note", textContent: "Sweat mode is to be used responsibly for learning and improvement." })]));
+    ...(fun ? [] : [el("p", { className: "sweat-note", textContent: "Sweat mode is only visible to you (admin login)." })]));
 
   if (!library.games.some((g) => filled(g).length)) {
     pane.replaceChildren(head, el("p", { className: "muted",
@@ -282,8 +251,8 @@ function renderStats() {
     return;
   }
   const body = fun ? funStats(q, bounds, change)
-    : [sweatControls(q, change), ...(q.P.single ? playerStats(q, bounds, change) : leaderboard(q, bounds, change, knownPlayers()))];
-  pane.replaceChildren(head, filters, ...body, foot);
+    : [charChart(q, bounds, change), sweatControls(q, change), ...(q.P.single ? playerStats(q, bounds, change) : leaderboard(q, bounds, change, knownPlayers()))];
+  pane.replaceChildren(head, filters, ...body, ...(foot ? [foot] : []));
   if (pickFocus) {  // keep the keyboard where it was in an open checkbox list
     const box = pane.querySelector(`[data-pick="${CSS.escape(pickFocus)}"]`);
     if (box) box.focus();
@@ -301,48 +270,47 @@ function counter() {
     list() { return [...m.values()].map((e) => ({ v: e.v, n: e.games.size })).sort((a, b) => b.n - a.n || a.v.localeCompare(b.v)); },
   };
 }
-function modeCounts(pairs) {  // [mode, game] -> {1v1: n, ..., all: n}
-  const sets = { all: new Set() };
-  for (const [m, g] of pairs) { (sets[m] ||= new Set()).add(gameKey(g)); sets.all.add(gameKey(g)); }
-  return Object.fromEntries(Object.entries(sets).map(([k, v]) => [k, v.size]));
-}
+const NO_DATES = { from: null, to: null };
 
 // Sweat: every game from every player's side.
 function sweatFacets(q, bounds) {
   const xs = [];
   for (const name of knownPlayers()) for (const g of library.games) {
     const x = perspective(g, name);
-    if (x && inDates(g.played_at, bounds)) xs.push(x);
+    if (x) xs.push(x);
   }
-  const players = counter(), chars = counter(), vs = counter(), vc = counter();
-  const modes = [];
+  const players = counter(), chars = counter(), vs = counter(), vc = counter(), modes = counter();
+  const dated = new Map();  // game -> played_at, for games that match everything but the dates
   for (const x of xs) {
+    if (!q.P.has(x.me.name)) { if (statsMatches(x, q, bounds)) players.add(x.me.name, x.g); continue; }
+    if (statsMatches(x, q, NO_DATES)) dated.set(gameKey(x.g), x.g.played_at);
+    if (!inDates(x.g.played_at, bounds)) continue;
     if (statsMatches(x, q, bounds)) players.add(x.me.name, x.g);
-    if (!q.P.has(x.me.name)) continue;
     if (statsMatches(x, q, bounds, "mc")) chars.add(x.me.character, x.g);
     if (statsMatches(x, q, bounds, "vs vc")) for (const o of x.opps) if (q.VC.all || q.VC.has(o.character || "")) vs.add(o.name, x.g);
     if (statsMatches(x, q, bounds, "vc")) for (const o of targets(x, q)) vc.add(o.character, x.g);
-    if (statsMatches(x, q, bounds, "mode")) modes.push([x.g.mode, x.g]);
+    if (statsMatches(x, q, bounds, "mode")) modes.add(x.g.mode, x.g);
   }
-  return { players: players.list(), chars: chars.list(), vs: vs.list(), vc: vc.list(), modes: modeCounts(modes) };
+  return { players: players.list(), chars: chars.list(), vs: vs.list(), vc: vc.list(), modes: modes.list(), dated };
 }
 
 // Fun: every (game, player) in the date range.
 function funFacets(q, bounds) {
-  const players = counter(), chars = counter();
-  const modes = [];
+  const players = counter(), chars = counter(), modes = counter();
+  const dated = new Map();
   for (const g of library.games) {
-    if (!inDates(g.played_at, bounds)) continue;
-    const modeOk = q.mode === "all" || g.mode === q.mode;
+    const dOk = inDates(g.played_at, bounds), mOk = modeOk(q, g);
     for (const p of g.players || []) {
       if (!p.name && !p.character) continue;
       const pOk = q.P.all || q.P.has(p.name || ""), cOk = q.MC.all || q.MC.has(p.character || "");
-      if (modeOk && cOk) players.add(p.name, g);
-      if (modeOk && pOk) chars.add(p.character, g);
-      if (pOk && cOk) modes.push([g.mode, g]);
+      if (mOk && pOk && cOk) dated.set(gameKey(g), g.played_at);
+      if (!dOk) continue;
+      if (mOk && cOk) players.add(p.name, g);
+      if (mOk && pOk) chars.add(p.character, g);
+      if (pOk && cOk) modes.add(g.mode, g);
     }
   }
-  return { players: players.list(), chars: chars.list(), modes: modeCounts(modes) };
+  return { players: players.list(), chars: chars.list(), modes: modes.list(), dated };
 }
 
 // ---------- a checkbox list ----------
@@ -350,19 +318,30 @@ function funFacets(q, bounds) {
 // leaves out every listed option), or "only" to keep just one (stored as <key>; ticking more adds to it).
 let openPick = null;   // which list is open (kept open while its boxes re-render the page)
 let pickFocus = null;  // the box that had the keyboard
-function multiPick(label, pick, options, change, anyText) {
+function multiPick(label, pick, options, change, anyText, fmt = (v) => v) {
   const rows = [...options];
   const listed = new Set(rows.map((o) => norm(o.v)));
   for (const v of [...pick.only, ...pick.except]) if (!listed.has(norm(v))) rows.push({ v, n: 0 });
-  const set = (only, except) => change({ [pick.key]: only.join(","), [`x${pick.key}`]: except.join(",") }, pick.key);
+  const set = (only, except) => {
+    // Player: one person left ticked, however you got there, is that person's own stats page.
+    if (pick.key === "p" && !only.length && except.length) {
+      const off = new Set(except.map(norm));
+      const left = rows.filter((o) => !off.has(norm(o.v)));
+      if (left.length === 1) [only, except] = [[left[0].v], []];
+    }
+    // Mode: "all" so Sweat's 1v1 default doesn't come back.
+    if (pick.key === "mode" && !only.length && !except.length) only = ["all"];
+    change({ [pick.key]: only.join(","), [`x${pick.key}`]: except.join(",") }, pick.key);
+  };
   const without = (list, v) => list.filter((x) => norm(x) !== norm(v));
   const toggle = (v, on) => {
     if (pick.only.length) set(on ? [...pick.only, v] : without(pick.only, v), []);
     else set([], on ? without(pick.except, v) : [...pick.except, v]);
   };
   const ticked = rows.filter((o) => pick.has(o.v)).map((o) => o.v);
-  const summary = pick.all ? anyText : pick.only.length ? pick.only.join(", ")
-    : !ticked.length ? "None" : ticked.length <= pick.except.length ? ticked.join(", ") : `All but ${pick.except.join(", ")}`;
+  const names = (vs) => vs.map(fmt).join(", ");
+  const summary = pick.all ? anyText : pick.only.length ? names(pick.only)
+    : !ticked.length ? "None" : ticked.length <= pick.except.length ? names(ticked) : `All but ${names(pick.except)}`;
   const menu = el("div", { className: "mp-menu" },
     el("div", { className: "mp-top" },
       el("button", { className: "link small", textContent: "Select all", disabled: pick.all, onclick: () => set([], []) }),
@@ -375,23 +354,64 @@ function multiPick(label, pick, options, change, anyText) {
       box.dataset.pick = id;
       box.onchange = () => { pickFocus = id; toggle(o.v, box.checked); };
       return el("div", { className: `mp-row${o.n ? "" : " empty"}` },
-        el("label", {}, box, el("span", { className: "mp-name", textContent: o.v }),
+        el("label", {}, box, el("span", { className: "mp-name", textContent: fmt(o.v) }),
           el("span", { className: "muted small mp-n", textContent: String(o.n) })),
-        el("button", { className: "link small mp-only", textContent: "only", title: `Only ${o.v}`,
+        el("button", { className: "link small mp-only", textContent: "only", title: `Only ${fmt(o.v)}`,
           onclick: () => { pickFocus = null; set([o.v], []); } }));
     }),
     ...(rows.length ? [el("p", { className: "muted small mp-note", textContent: "Counts update to reflect all filters" })] : []));
+  return dropdown(pick.key, label, summary, !pick.all, menu);
+}
+
+// The dropdown shell every stats filter shares: a labelled box showing the current choice, and a
+// menu that stays open while its changes re-draw the page (key: which one; set: not the default).
+function dropdown(key, label, summary, set, menu) {
   const d = el("details", { className: "mp" },
     el("summary", { className: "lib-field" },
       el("span", { textContent: label }),
-      el("span", { className: `mp-value${pick.all ? "" : " set"}`, textContent: summary })),
+      el("span", { className: `mp-value${set ? " set" : ""}`, textContent: summary })),
     menu);
-  d.open = openPick === pick.key;
+  d.open = openPick === key;
   d.addEventListener("toggle", () => {
-    if (d.open) { openPick = pick.key; document.querySelectorAll("details.mp[open]").forEach((o) => o !== d && (o.open = false)); }
-    else if (openPick === pick.key && d.isConnected) { openPick = null; pickFocus = null; statsGroup = null; }
+    if (d.open) {
+      openPick = key; document.querySelectorAll("details.mp[open]").forEach((o) => o !== d && (o.open = false));
+      menu.classList.toggle("flip", d.getBoundingClientRect().left + menu.offsetWidth > document.documentElement.clientWidth - 8);
+    }
+    else if (openPick === key && d.isConnected) { openPick = null; pickFocus = null; statsGroup = null; }
   });
   return d;
+}
+
+// Time: one choice, so radio rows in the same dropdown. "Dates…" shows From/To inside it.
+// dated: game -> played_at for games matching every other filter, to count each range.
+function rangePick(f, change, dated) {
+  const count = (b) => [...dated.values()].filter((iso) => inDates(iso, b)).length;
+  const fmtDay = (s) => {
+    if (!s) return "";
+    const d = new Date(`${s}T00:00:00`);
+    return d.toLocaleDateString(undefined, { month: "short", day: "numeric", ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }) });
+  };
+  const rows = RANGES.map(([key, label]) => {
+    const id = `range|${key}`, n = count(dateBounds({ ...f, range: key }));
+    const radio = el("input", { type: "radio", name: "stats-range", checked: f.range === key });
+    radio.dataset.pick = id;
+    radio.onchange = () => { pickFocus = id; change({ range: key }, "range"); };
+    return el("div", { className: `mp-row${n ? "" : " empty"}` },
+      el("label", {}, radio, el("span", { className: "mp-name", textContent: label }),
+        el("span", { className: "muted small mp-n", textContent: String(n) })));
+  });
+  const input = (key, label) => {
+    const box = el("input", { type: "date", value: f[key] || "", onchange: (e) => { pickFocus = `range|${key}`; change({ [key]: e.target.value }, "range"); } });
+    box.dataset.pick = `range|${key}`;
+    return el("label", { className: "lib-field" }, el("span", { textContent: label }), box);
+  };
+  const custom = f.range === "custom";
+  const summary = !custom ? RANGES.find(([k]) => k === f.range)?.[1] || "All time"
+    : f.from || f.to ? `${fmtDay(f.from) || "Start"} – ${fmtDay(f.to) || "today"}` : "Dates…";
+  const menu = el("div", { className: "mp-menu" }, ...rows,
+    ...(custom ? [el("div", { className: "lib-dates mp-dates" }, input("from", "From"), input("to", "To"))] : []),
+    el("p", { className: "muted small mp-note", textContent: "Counts update to reflect all filters" }));
+  return dropdown("range", "Time", summary, f.range !== "all", menu);
 }
 // A click outside an open list (or Esc) closes it.
 document.addEventListener("click", (e) => {
@@ -404,57 +424,6 @@ document.addEventListener("keydown", (e) => {
   if (d) { d.open = false; d.querySelector("summary").focus(); }
 });
 
-// ---------- Sweat mode: agree once per device ----------
-// There are no user accounts, so the "I agree" is remembered in this browser (localStorage).
-// A new phone, another browser, a private window or cleared site data asks again.
-const AGREE_KEY = "smashclips.sweatAgreed";
-let sweatAgreedHere = false;  // if this browser can't remember: asked once per visit
-let sweatDialog = null;
-
-function sweatAgreed() {
-  if (sweatAgreedHere) return true;
-  try { return !!localStorage.getItem(AGREE_KEY); } catch { return false; }
-}
-function agreeToSweat() {
-  sweatAgreedHere = true;
-  try { localStorage.setItem(AGREE_KEY, new Date().toISOString()); } catch { /* remembered for this visit only */ }
-}
-function leaveSweat() {  // "Back to Fun mode": drop view=sweat from the address and the remembered view
-  try { localStorage.setItem(VIEW_KEY, "fun"); } catch { /* not remembered */ }
-  const q = new URLSearchParams(location.hash.split("?")[1] || "");
-  q.delete("view");
-  history.replaceState(null, "", `#/stats${q.toString() ? `?${q}` : ""}`);
-}
-
-function askSweatAgreement(done) {
-  if (sweatDialog) return;
-  const box = el("input", { type: "checkbox" });
-  const go = el("button", { className: "primary", textContent: "Continue", disabled: true });
-  const back = el("button", { textContent: "Back to Fun mode" });
-  box.onchange = () => { go.disabled = !box.checked; };
-  const d = el("dialog", { className: "sweat-dialog", "aria-labelledby": "sweatTitle" },
-    el("h3", { id: "sweatTitle", textContent: "💪 Sweat mode" }),
-    el("label", { className: "sweat-check" }, box, el("span", {
-      textContent: "Sweat mode stats are for learning and improvement. By checking this box you agree to use sweat mode responsibly." })),
-    el("div", { className: "sweat-actions" }, back, go));
-  const close = (ok) => {
-    if (!sweatDialog) return;
-    sweatDialog = null;
-    d.close(); d.remove();
-    if (ok != null) done(ok);
-  };
-  go.onclick = () => close(true);
-  back.onclick = () => close(false);
-  d.addEventListener("cancel", (e) => { e.preventDefault(); close(false); });  // Esc = back to Fun mode
-  sweatDialog = { close };
-  document.body.append(d);
-  d.showModal();
-}
-// Leaving Stats (e.g. the Back button) while it's open just closes it.
-window.addEventListener("hashchange", () => {
-  if (sweatDialog && !location.hash.startsWith("#/stats")) sweatDialog.close(null);
-});
-
 function seg(label, value, options, onpick, suffix) {
   return el("span", { className: "seg-wrap" },
     ...(label ? [el("span", { className: "seg-label", textContent: label })] : []),
@@ -462,6 +431,99 @@ function seg(label, value, options, onpick, suffix) {
       ...options.map(([key, text]) => el("button", { className: value === key ? "on" : "", textContent: text,
         "aria-pressed": String(value === key), onclick: () => onpick(key) }))),
     ...(suffix ? [el("span", { className: "seg-label", textContent: suffix })] : []));
+}
+
+// ---------- Characters: how often vs how well ----------
+// One icon per character the picked players used: across = games played (square-root scale, so
+// a 40-game main doesn't squash everyone else), up = win rate or wins (the Show control).
+// Every filter applies except the player's own character. Dashed lines: the median games, and
+// 50% (or the median wins). Hover for the numbers; tap to filter by that character.
+function charChart(q, bounds, change) {
+  const section = el("section", { className: "card lib-section" });
+  const byChar = new Map();
+  for (const name of knownPlayers()) {
+    if (!q.P.has(name)) continue;
+    for (const g of library.games) {
+      const x = perspective(g, name);
+      if (!x || !x.me.character || !statsMatches(x, q, bounds, "mc")) continue;
+      if (!byChar.has(x.me.character)) byChar.set(x.me.character, { list: [], who: new Map() });
+      const c = byChar.get(x.me.character);
+      c.list.push(x);
+      if (!c.who.has(x.me.name)) c.who.set(x.me.name, []);
+      c.who.get(x.me.name).push(x);
+    }
+  }
+  const pts = [...byChar].map(([char, c]) => ({ char, t: tally(c.list), who: c.who }))
+    .filter((p) => p.t.decided && p.t.games >= q.min);
+  const wins = q.show === "wins";
+  section.append(el("div", { className: "row-between wrap" },
+    el("h3", { textContent: wins ? "Wins vs games played, by character" : "Win rate vs games played, by character" }),
+    seg("Up is", q.show, [["rate", "Win rate"], ["wins", "Wins"]], (v) => change({ show: v, sort: v }))));
+  if (pts.length < 2) {
+    section.append(el("p", { className: "muted small", textContent: "Not enough characters with a winner set for these filters." }));
+    return section;
+  }
+  const maxG = Math.max(4, ...pts.map((p) => p.t.games));
+  const maxW = Math.max(2, ...pts.map((p) => p.t.w));
+  const sx = (g) => Math.sqrt(g) / Math.sqrt(maxG);
+  const sy = (p) => (wins ? p.t.w / maxW : p.t.rate);
+  const median = (a) => { const v = [...a].sort((x, y) => x - y), m = v.length >> 1; return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2; };
+  const X = (v) => `${4 + v * 92}%`, Y = (v) => `${6 + (1 - v) * 88}%`;
+
+  const plot = el("div", { className: "cc-plot" });
+  const vline = el("span", { className: "cc-split v" }); vline.style.left = X(sx(median(pts.map((p) => p.t.games))));
+  const hline = el("span", { className: "cc-split h" }); hline.style.top = Y(wins ? median(pts.map((p) => p.t.w)) / maxW : 0.5);
+  plot.append(vline, hline);
+  const tip = el("div", { className: "tr-tip cc-tip", hidden: true });
+  const show = (p, dot) => {
+    const t = p.t;
+    const lines = [el("strong", { textContent: p.char }),
+      el("span", { textContent: `${plural(t.games, "game")} · ${libPct(t.rate)} won (${t.w}–${t.l})` })];
+    if (p.who.size > 1) {
+      for (const [name, xs] of [...p.who].sort((a, b) => b[1].length - a[1].length).slice(0, 4)) {
+        const u = tally(xs);
+        lines.push(el("span", { className: "muted small", textContent: `${name}: ${plural(u.games, "game")}${u.decided ? `, ${libPct(u.rate)}` : ""}` }));
+      }
+    }
+    tip.replaceChildren(...lines);
+    tip.hidden = false;
+    tipFor = p;
+    const r = plot.getBoundingClientRect(), d = dot.getBoundingClientRect();
+    const left = Math.min(Math.max(d.left - r.left + d.width / 2 - tip.offsetWidth / 2, 0), r.width - tip.offsetWidth);
+    const above = d.top - r.top - tip.offsetHeight - 8;
+    tip.style.left = `${left}px`;
+    tip.style.top = `${above >= 0 ? above : d.bottom - r.top + 8}px`;
+  };
+  let touched = false, tipFor = null;
+  const seen = new Map();
+  for (const p of [...pts].sort((a, b) => a.t.games - b.t.games)) {
+    const key = `${Math.round(sx(p.t.games) * 40)}:${Math.round(sy(p) * 25)}`;
+    const n = seen.get(key) || 0; seen.set(key, n + 1);
+    const dx = n ? (n % 2 ? 1 : -1) * Math.ceil(n / 2) : 0;  // icons on the same spot fan out sideways
+    const dot = el("button", { className: `cc-dot${p.t.decided < 5 ? " thin" : ""}`,
+      "aria-label": `${p.char}: ${plural(p.t.games, "game")}, ${libPct(p.t.rate)} won`,
+      onclick: () => {
+        if (touched && tipFor !== p) { show(p, dot); return; }  // on a phone: first tap shows the numbers
+        change(onlyThis("mc", p.char));
+      } },
+      el("img", { src: charIcon(p.char), alt: "", width: 28, height: 28 }));
+    dot.style.left = `calc(${X(sx(p.t.games))} + ${dx} * var(--cc-step))`;
+    dot.addEventListener("pointerdown", (e) => { touched = e.pointerType !== "mouse"; });
+    dot.style.top = Y(sy(p));
+    dot.addEventListener("pointerenter", () => show(p, dot));
+    dot.addEventListener("focus", () => show(p, dot));
+    dot.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") { tip.hidden = true; tipFor = null; } });
+    dot.addEventListener("blur", () => { tip.hidden = true; tipFor = null; });
+    plot.append(dot);
+  }
+  plot.append(tip);
+  const yAxis = el("div", { className: "cc-y" }, ...(wins ? [[0, "0"], [0.5, String(Math.round(maxW / 2))], [1, String(maxW)]]
+    : [[0, "0%"], [0.5, "50%"], [1, "100%"]]).map(([v, label]) => { const t = el("span", { textContent: label }); t.style.top = Y(v); return t; }));
+  const xAxis = el("div", { className: "cc-x" }, ...[1, 5, 10, 20, 50, 100, 200, 500].filter((g) => g <= maxG)
+    .map((g) => { const t = el("span", { textContent: String(g) }); t.style.left = X(sx(g)); return t; }));
+  section.append(el("div", { className: "cc-wrap" }, yAxis, plot, el("span"), xAxis),
+    el("p", { className: "muted small", textContent: "Games played → · Faded icons have fewer than 5 games with a winner. Hover (or tap) an icon for its numbers; click it (or tap again) to see only that character." }));
+  return section;
 }
 
 // Show / Sort by / At least N games: one row for every chart below it.
@@ -749,15 +811,16 @@ const colorKey = (name) => (playerColor(name) === OTHERS_COLOR ? "Others" : name
 function funEntries(q, bounds) {
   const out = [];
   for (const g of library.games) {
-    if (q.mode !== "all" && g.mode !== q.mode) continue;
+    if (!modeOk(q, g)) continue;
     if (!inDates(g.played_at, bounds)) continue;
     for (const p of g.players || []) {
       if (!p.name && !p.character) continue;
       if (!q.P.all && !q.P.has(p.name || "")) continue;
       if (!q.MC.all && !q.MC.has(p.character || "")) continue;
       const x = p.name ? perspective(g, p.name) : null;
-      out.push({ g, p, x, won: x?.result === "W", decided: !!x?.result, kos: Number.isInteger(p.kos) ? p.kos : null,
-        damage: Number.isFinite(p.damage) ? p.damage : null });
+      // KOs and damage are Pro-only while they're tried out: everyone else sees "Not tracked yet".
+      out.push({ g, p, x, won: x?.result === "W", decided: !!x?.result, kos: isAdmin && Number.isInteger(p.kos) ? p.kos : null,
+        damage: isAdmin && Number.isFinite(p.damage) ? p.damage : null });
     }
   }
   return out;
@@ -798,8 +861,8 @@ function funStats(q, bounds, change) {
 
   if (!COUNTS.some(([k]) => k === q.count)) q = { ...q, count: "games" };  // old links: count=wins
   const countSeg = () => seg("", q.count, COUNTS, (v) => change({ count: v }));
-  return [tiles, funPlayers(q, entries, change, countSeg), funCharacters(q, entries, change, countSeg),
-    funActivity(games, bounds)];
+  return [...funQuads(q, entries, change), tiles, funPlayers(q, entries, change, countSeg),
+    funCharacters(q, entries, change, countSeg), funActivity(games, bounds)];
 }
 
 // Players: games, split by mode (or KOs). With a player picked: the people they played with.
@@ -886,6 +949,162 @@ function funCharacters(q, entries, change, countSeg) {
     value: String(r.total), unit,
   }), max, "Tap a character to see only their games."));
   return section;
+}
+
+// ---------- Fun mode top charts: each player's top 3 characters, and how shared each character is ----------
+// Only named players with QUAD_MIN+ games count; "Other players" is several people pooled together.
+const QUAD_MIN = 5;
+function funQuads(q, entries, change) {
+  const people = new Map();
+  for (const e of entries) {
+    if (!e.p.name || !e.p.character || e.p.name === OTHER_PLAYERS) continue;
+    const k = norm(e.p.name);
+    if (!people.has(k)) people.set(k, { name: e.p.name, games: 0, chars: new Map() });
+    const p = people.get(k);
+    p.games++;
+    p.chars.set(e.p.character, (p.chars.get(e.p.character) || 0) + 1);
+  }
+  const ps = [...people.values()].filter((p) => p.games >= QUAD_MIN);
+  if (ps.length < 2) return [];  // one person (or nobody): nothing to compare
+  return [rosterChart(ps, q, change), sharedChart(ps, entries, change)];
+}
+
+// Top 3 characters vs the rest of the roster: one stacked bar per player. rs = games (bar length
+// = games played, so players compare) or pct (every bar full width, so habits compare).
+const TOP_SHADES = [1, 0.7, 0.45];
+function rosterChart(ps, q, change) {
+  const pct = q.rs === "pct";
+  const rows = [...ps].sort((a, b) => b.games - a.games);
+  const max = Math.max(...rows.map((p) => p.games));
+  const list = el("div", { className: "rt-list" }, ...rows.map((p) => {
+    const ranked = [...p.chars].sort((a, b) => b[1] - a[1]);
+    const top = ranked.slice(0, 3), rest = ranked.slice(3);
+    const restN = rest.reduce((s, [, n]) => s + n, 0);
+    const color = playerColor(p.name);
+    const segs = [...top.map(([c, n], i) => ({ c, n, bg: color, op: TOP_SHADES[i] })),
+      ...(restN ? [{ c: "", n: restN, bg: "#3a4150", op: 1, rest: rest.length }] : [])];
+    const share = (n) => `${Math.round((100 * n) / p.games)}%`;
+    const bar = el("span", { className: "rt-bar" }, ...segs.map((sg) => {
+      const w = (sg.n / (pct ? p.games : max)) * 100;
+      const tip = sg.c ? `${sg.c}: ${plural(sg.n, "game")} (${share(sg.n)})` : `Other ${plural(sg.rest, "character")}: ${plural(sg.n, "game")} (${share(sg.n)})`;
+      const seg = el("span", { className: "rt-seg", title: tip });
+      seg.style.width = `${w}%`;
+      const fill = el("span", { className: "rt-fill" }); fill.style.background = sg.bg; fill.style.opacity = sg.op;
+      seg.append(fill);
+      const label = pct ? share(sg.n) : String(sg.n);
+      if (sg.c) seg.append(el("img", { src: charIcon(sg.c), alt: sg.c, width: 22, height: 22 }));
+      else seg.append(el("span", { className: "rt-rest", textContent: `+${sg.rest}` }));
+      seg.append(el("span", { className: "rt-n", textContent: label }));
+      return seg;
+    }));
+    const top3 = top.reduce((s, [, n]) => s + n, 0);
+    return el("button", { className: "rt-row", onclick: () => change(onlyThis("p", p.name)),
+      title: `${p.name}: top 3 = ${share(top3)} of ${plural(p.games, "game")}` },
+      el("span", { className: "rt-name" }, el("span", { textContent: p.name }),
+        el("span", { className: "muted small", textContent: `${plural(p.chars.size, "character")}` })),
+      bar,
+      el("span", { className: "wr-val" }, el("strong", { textContent: pct ? share(top3) : String(p.games) }),
+        el("span", { className: "muted small", textContent: pct ? " top 3" : " games" })));
+  }));
+  return el("section", { className: "card lib-section" },
+    el("div", { className: "row-between wrap" }, el("h3", { textContent: "Character Loyalty by Player" }),
+      seg("", pct ? "pct" : "games", [["games", "Games"], ["pct", "100%"]], (v) => change({ rs: v }))),
+    el("div", { className: "rt-key muted small" },
+      ...["1st", "2nd", "3rd"].map((t, i) => el("span", {}, el("i", { style: `opacity:${TOP_SHADES[i]}` }), t)),
+      el("span", {}, el("i", { className: "rest" }), "Rest of the roster")),
+    list);
+}
+
+// Games played (across) vs how many people really play it (up). Up is the "effective number of
+// people": take each player's share of their OWN games on the character, then (sum)² / sum of
+// squares. One person = 1, four people using it equally = 4; a couple of tries barely count, and
+// someone who plays more games overall doesn't weigh more.
+function sharedChart(ps, entries, change) {
+  const games = new Map();
+  for (const e of entries) if (e.p.character) games.set(e.p.character, (games.get(e.p.character) || 0) + 1);
+  const pts = [];
+  for (const [char, n] of games) {
+    const use = ps.map((p) => [p.name, (p.chars.get(char) || 0) / p.games]).filter(([, u]) => u);
+    if (!use.length) continue;  // only played by Other players
+    const sum = use.reduce((s, [, u]) => s + u, 0), sq = use.reduce((s, [, u]) => s + u * u, 0);
+    pts.push({ x: n, y: (sum * sum) / sq, char, use: use.sort((a, b) => b[1] - a[1]) });
+  }
+  const maxG = Math.max(4, ...pts.map((p) => p.x));
+  const yHi = Math.max(2, Math.ceil(Math.max(...pts.map((p) => p.y)) * 4 + 1) / 4), yLo = 1 - (yHi - 1) * 0.12;
+  const yTicks = [];
+  const tick = yHi > 3 ? 0.5 : 0.25;
+  for (let v = 1; v <= yHi + 1e-9; v += tick) yTicks.push([v, String(Math.round(v * 100) / 100)]);
+  return quadChart({
+    title: "Group Character Popularity",
+    quads: { tr: ["Crowd favourite", "popular, in several people's rotation"], br: ["Someone's main", "popular, really one person's"],
+      tl: ["Group side pick", "not played much, but shared"], bl: ["Deep cut", "one person, now and then"] },
+    pts: pts.sort((a, b) => b.x - a.x).map((p) => ({ ...p, color: p.y >= 1.5 ? "#9887ef" : "#3d4a66", small: true,
+      label: p.y >= 1.5 ? p.char : "",
+      tip: [p.char, `${plural(p.x, "game")} · shared by ${p.y.toFixed(2)} people`,
+        ...p.use.slice(0, 4).map(([name, u]) => `${name}: ${Math.round(u * 100)}% of their games`)],
+      onclick: () => change(onlyThis("mc", p.char)) })),
+    sx: (g) => 0.13 + (0.87 * Math.log(g)) / Math.log(maxG), sy: (v) => (v - yLo) / (yHi - yLo),
+    splitX: 5, splitY: 1.5, xTicks: [1, 2, 5, 10, 20, 50, 100, 200, 500].filter((g) => g <= maxG * 1.05), yTicks,
+    xLabel: "Games played →", yLabel: "People who really play it →",
+  });
+}
+
+// A 2x2 scatter: dashed split lines, a name in each corner, icon dots with a hover/tap tip.
+// sx/sy map a value to 0..1. Dots on the same spot are packed into a small grid.
+function quadChart(o) {
+  const X = (v) => `${4 + v * 92}%`, Y = (v) => `${8 + (1 - v) * 84}%`;
+  const plot = el("div", { className: "cc-plot q-plot" });
+  const vline = el("span", { className: "cc-split v" }); vline.style.left = X(o.sx(o.splitX));
+  const hline = el("span", { className: "cc-split h" }); hline.style.top = Y(o.sy(o.splitY));
+  plot.append(vline, hline);
+  for (const [k, [a, b]] of Object.entries(o.quads)) plot.append(el("div", { className: `q-quad ${k}` }, a, el("small", { textContent: b })));
+  const tip = el("div", { className: "tr-tip cc-tip", hidden: true });
+  let touched = false, tipFor = null;
+  const show = (p, dot) => {
+    tip.replaceChildren(el("strong", { textContent: p.tip[0] }), ...p.tip.slice(1).map((t, i) => el("span", { className: i ? "muted small" : "", textContent: t })));
+    tip.hidden = false;
+    tipFor = p;
+    const r = plot.getBoundingClientRect(), d = dot.getBoundingClientRect();
+    tip.style.left = `${Math.min(Math.max(d.left - r.left + d.width / 2 - tip.offsetWidth / 2, 0), r.width - tip.offsetWidth)}px`;
+    const above = d.top - r.top - tip.offsetHeight - 8;
+    tip.style.top = `${above >= 0 ? above : d.bottom - r.top + 8}px`;
+  };
+  const key = (p) => `${Math.round(o.sx(p.x) * 30)}:${Math.round(o.sy(p.y) * 12)}`;
+  const groups = new Map();
+  for (const p of o.pts) { if (!groups.has(key(p))) groups.set(key(p), []); groups.get(key(p)).push(p); }
+  for (const p of o.pts) {
+    const g = groups.get(key(p)), n = g.indexOf(p), cols = Math.ceil(Math.sqrt(g.length)), rows = Math.ceil(g.length / cols);
+    const inRow = Math.min(cols, g.length - Math.floor(n / cols) * cols);
+    const dx = n % cols - (inRow - 1) / 2, dy = Math.floor(n / cols) - (rows - 1) / 2;
+    const dot = el("button", { className: `cc-dot q-dot${o.big ? " q-big" : ""}${p.small ? " small" : ""}`, "aria-label": p.tip.join(", "),
+      onclick: () => {
+        if (touched && tipFor !== p) { show(p, dot); return; }  // on a phone: first tap shows the numbers
+        p.onclick();
+      } },
+      el("img", { src: charIcon(p.char), alt: "", width: 28, height: 28 }));
+    dot.style.left = `calc(${X(o.sx(p.x))} + ${dx} * var(--q-step))`;
+    dot.style.top = `calc(${Y(o.sy(p.y))} + ${dy} * var(--q-step))`;
+    dot.style.borderColor = p.color;
+    dot.addEventListener("pointerdown", (e) => { touched = e.pointerType !== "mouse"; });
+    dot.addEventListener("pointerenter", () => show(p, dot));
+    dot.addEventListener("focus", () => show(p, dot));
+    dot.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") { tip.hidden = true; tipFor = null; } });
+    dot.addEventListener("blur", () => { tip.hidden = true; tipFor = null; });
+    plot.append(dot);
+    const label = p.name || p.label;
+    if (label) {
+      const t = el("span", { className: `q-name${o.sx(p.x) > 0.7 ? " left" : ""}${o.big ? " q-big" : ""}`, textContent: label });
+      t.style.left = X(o.sx(p.x)); t.style.top = Y(o.sy(p.y)); t.style.color = p.color;
+      plot.append(t);
+    }
+  }
+  plot.append(tip);
+  const yAxis = el("div", { className: "cc-y" }, ...o.yTicks.map(([v, label]) => { const t = el("span", { textContent: label }); t.style.top = Y(o.sy(v)); return t; }));
+  const xAxis = el("div", { className: "cc-x" }, ...o.xTicks.map((v) => { const t = el("span", { textContent: String(v) }); t.style.left = X(o.sx(v)); return t; }));
+  return el("section", { className: "card lib-section" },
+    el("h3", { textContent: o.title }),
+    el("div", { className: "cc-wrap q-wrap" }, el("div", { className: "q-ytitle" }, el("span", { textContent: o.yLabel })), yAxis, plot,
+      el("span"), el("span"), xAxis, el("span"), el("span"), el("div", { className: "q-xtitle", textContent: o.xLabel })));
 }
 
 function legend(items) {
@@ -987,7 +1206,8 @@ function libGameRow(g, result, name) {
 // Find: games and clips by character, player, date or words
 // =====================================================================
 // c = character, p = player (with c: that player as that character), vs / vc come from Stats links
-const FIND_DEFAULTS = { show: "clips", q: "", c: "", p: "", vs: "", vc: "", range: "all", from: "", to: "" };
+// c / p are checkbox lists like Stats' (c, xc / p, xp). vs / vc come from Stats links.
+const FIND_DEFAULTS = { show: "clips", q: "", c: "", xc: "", p: "", xp: "", vs: "", vc: "", range: "all", from: "", to: "" };
 let findLimit = 30;
 
 async function showFind() {
@@ -998,16 +1218,33 @@ async function showFind() {
   renderFind(true);
 }
 
-function findGameMatches(g, f, bounds) {
+// skip: "p" / "c" to ignore that filter (for counting its own options).
+function findGameMatches(g, f, bounds, skip = "") {
   if (!inDates(g.played_at, bounds)) return false;
-  const ps = filled(g);
-  if (f.p) {
-    const x = perspective(g, f.p);
-    if (!x) return false;
-    if (f.c && norm(x.me.character) !== norm(f.c)) return false;
-    if (f.vs || f.vc) return statsMatches(x, { ...STATS_DEFAULTS, mode: "all", vs: f.vs, vc: f.vc }, {});
-  } else if (f.c && !ps.some((p) => norm(p.character) === norm(f.c))) return false;
-  return true;
+  const pAll = f.P.all || skip === "p", cAll = f.C.all || skip === "c";
+  if (pAll && cAll && !f.vs && !f.vc) return true;
+  const ps = filled(g).filter((p) => (pAll || f.P.has(p.name || "")) && (cAll || f.C.has(p.character || "")));
+  if (!f.vs && !f.vc) return ps.length > 0;
+  return ps.some((p) => {
+    const x = p.name && perspective(g, p.name);
+    return x && statsMatches(x, { ...STATS_DEFAULTS, vs: f.vs, vc: f.vc }, NO_DATES);
+  });
+}
+
+// Each Find filter's options (with game counts) under the other filters, and every game's date
+// under all but the dates.
+function findFacets(f, bounds) {
+  const players = counter(), chars = counter(), dated = new Map();
+  for (const g of library.allGames) {
+    if (findGameMatches(g, f, NO_DATES)) dated.set(gameKey(g), g.played_at);
+    if (!inDates(g.played_at, bounds)) continue;
+    const pOk = findGameMatches(g, f, bounds, "p"), cOk = findGameMatches(g, f, bounds, "c");
+    for (const p of filled(g)) {
+      if (pOk && (f.C.all || f.C.has(p.character || ""))) players.add(p.name, g);
+      if (cOk && (f.P.all || f.P.has(p.name || ""))) chars.add(p.character, g);
+    }
+  }
+  return { players: players.list(), chars: chars.list(), dated };
 }
 
 function textMatches(words, ...fields) {
@@ -1018,11 +1255,13 @@ function textMatches(words, ...fields) {
 function renderFind(focus = false) {
   const pane = $("findPane");
   const f = readParams(FIND_DEFAULTS);
+  f.P = pickOf(f, "p"); f.C = pickOf(f, "c");
   const bounds = dateBounds(f);
   const change = (patch, keepFocus = false) => {
     Object.assign(f, patch);
     findLimit = 30;
-    writeParams("find", f, FIND_DEFAULTS);
+    const { P, C, ...write } = f;
+    writeParams("find", write, FIND_DEFAULTS);
     if (keepFocus) renderResults(); else renderFind();
   };
 
@@ -1034,19 +1273,22 @@ function renderFind(focus = false) {
     ? [el("button", { className: "chip on", title: "Clear", textContent: `vs ${[f.vs, f.vc].filter(Boolean).join(" as ")} ✕`,
       onclick: () => change({ vs: "", vc: "" }) })]
     : [];
+  const facets = findFacets(f, bounds);
+  const pickChange = (patch) => change(patch);  // the dropdowns re-draw the whole filter bar
   const filters = el("div", { className: "lib-filters card" },
     search,
     el("div", { className: "lib-selects" },
-      select("Character", f.c, knownCharacters(), (v) => change({ c: v }), "Any character"),
-      select(f.c ? `Played by` : "Player", f.p, knownPlayers(library.allGames), (v) => change({ p: v }), "Anyone")),
-    ...(extra.length ? [el("div", { className: "chips" }, ...extra)] : []),
-    rangeControls(f, change));
+      multiPick("Character", f.C, facets.chars, pickChange, "Any character"),
+      multiPick(f.C.all ? "Player" : "Played by", f.P, facets.players, pickChange, "Anyone"),
+      rangePick(f, pickChange, facets.dated)),
+    ...(extra.length ? [el("div", { className: "chips" }, ...extra)] : []));
 
   const showChips = el("div", { className: "chips" });
   const results = el("div", { className: "lib-results" });
   pane.replaceChildren(el("div", { className: "row-between" }, el("h2", { textContent: "Find" }), refreshButton(() => renderFind())),
     filters, showChips, results);
   if (focus && f.q) search.focus();
+  if (pickFocus) pane.querySelector(`[data-pick="${CSS.escape(pickFocus)}"]`)?.focus();
 
   function renderResults() {
     const words = norm(f.q).split(/\s+/).filter(Boolean);
@@ -1054,7 +1296,7 @@ function renderFind(focus = false) {
     const games = library.allGames.filter((g) => findGameMatches(g, f, bounds) && textMatches(words, ...gameText(g)));
     const clips = library.clips.filter((c) => {
       const g = libClipGame(c);
-      const needsGame = f.c || f.p || f.vs || f.vc;
+      const needsGame = !f.C.all || !f.P.all || f.vs || f.vc;
       if (needsGame ? !(g && findGameMatches(g, f, bounds)) : !inDates(c.played_at, bounds)) return false;
       return textMatches(words, c.title, c.session_title, ...(g ? gameText(g) : []));
     });
@@ -1063,14 +1305,14 @@ function renderFind(focus = false) {
 
     const list = f.show === "games" ? games : clips;
     if (!list.length) {
-      const why = f.show === "clips" && (f.c || f.p) && !clips.length && games.length
+      const why = f.show === "clips" && (!f.C.all || !f.P.all) && !clips.length && games.length
         ? "No clips from these games yet." : `No ${f.show} match.`;
       results.replaceChildren(el("p", { className: "muted lib-empty", textContent: why }));
       return;
     }
     const shown = list.slice(0, findLimit);
     results.replaceChildren(f.show === "games"
-      ? el("ul", { className: "lib-games" }, ...shown.map((g) => libGameRow(g, f.p ? perspective(g, f.p).result : null, f.p)))
+      ? el("ul", { className: "lib-games" }, ...shown.map((g) => libGameRow(g, f.P.single ? perspective(g, f.P.single)?.result ?? null : null, f.P.single)))
       : el("ul", { className: "clip-list lib-clips" }, ...shown.map(libClipCard)));
     if (list.length > shown.length) {
       results.append(el("button", { className: "wr-more", textContent: `Show more (${list.length - shown.length} left)`,

@@ -5,13 +5,16 @@ and every clip has a small JSON file next to its session. No separate DB to run.
 
 Bucket layout:
   sessions/<session_id>/session.json          metadata written by the uploader
-  sessions/<session_id>/original/game.mkv     full-quality recordings
+  sessions/<session_id>/pieces/NNN.mp4        one full-quality video per game (pieces.py)
+  between/<session_id>/NNN.mp4                the stretches between games (deleted after 30 days)
+  sessions/<session_id>/original/game.mkv     older sessions: full-quality recordings
   sessions/<session_id>/original/webcam.mkv
-  sessions/<session_id>/preview/game.mp4      light browser preview (mixed audio)
+  sessions/<session_id>/preview/game.mp4      older sessions: light browser preview (mixed audio)
   sessions/<session_id>/preview/webcam.mp4
   sessions/<session_id>/clips/<clip_id>.json  one file per finished clip
   clips/<clip_id>/<nice-name>.mp4             the clip video itself
   public/<clip_id>                            exists = anyone can open /c/<clip_id>
+  sessions/<session_id>/analysis/<id>.json    analysis notebooks (owner + private flag), pictures in analysis/<id>/
 """
 import json
 
@@ -40,6 +43,14 @@ class Storage:
                 return None
             raise
         return json.loads(obj["Body"].read())
+
+    def get_bytes(self, key):
+        try:
+            return self.s3.get_object(Bucket=self.bucket, Key=key)["Body"].read()
+        except ClientError as e:
+            if e.response.get("Error", {}).get("Code") in ("NoSuchKey", "404"):
+                return None
+            raise
 
     def put_json(self, key, data):
         self.s3.put_object(

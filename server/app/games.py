@@ -132,11 +132,17 @@ def clean(game, duration, number):
         # What the uploader read on screen for this player (kept so the Games tab can ask
         # "Who's this?" while the name is empty, and so the roster learns that spelling).
         read = str(p.get("read") or "").strip()[:40]
-        if name or char or read:  # rows left completely empty are dropped
+        # The fighter's name as read on screen when it isn't a fighter: a Mii shows its own
+        # name ("1332"). Kept so the Games tab can ask "Which fighter?", and so the roster
+        # learns which fighter that name is.
+        char_read = str(p.get("char_read") or "").strip()[:40]
+        if name or char or read or char_read:  # rows left completely empty are dropped
             team = p.get("team")
             players.append({"name": name, "character": char, "team": team if team in TEAMS else None})
             if read:
                 players[-1]["read"] = read
+            if char_read:
+                players[-1]["char_read"] = char_read
             # KOs scored, times KO'd ("falls") and self-destructs, from the results screen
             for field, what in (("kos", "KOs"), ("falls", "Falls"), ("sds", "Self-destructs")):
                 if p.get(field) not in (None, ""):
@@ -225,10 +231,10 @@ def game_label(games, g):
     return f"Game {order.index(g['id']) + 1}" if g.get("id") in order else "Game"
 
 
-def default_clip_title(games, start):
-    """A clip with no title: "Game 3 - Untitled" if it starts in a game, else "Untitled"."""
+def default_clip_title(games, start, session_title):
+    """A clip with no title: "<session> - Game 3" if it starts in a game, else just "<session>"."""
     g = game_for(games, start)
-    return f"{game_label(games, g)} - Untitled" if g else "Untitled"
+    return f"{session_title} - {game_label(games, g)}" if g else session_title
 
 
 def clip_game(g):

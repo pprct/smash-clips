@@ -1,6 +1,7 @@
 // Games and Players tabs in the sidebar, the "Now playing" bar and the games on the timeline.
 // Anyone logged in can edit games (times, name, players, characters, winner) and the
-// session's player list; every change saves by itself a moment later.
+// session's player list; every change saves by itself a moment later. The Games tab is
+// read-only until "Edit games" unlocks the editing controls (filters, + Add game, the editor).
 // Loaded before app.js; uses its helpers ($, el, fmt, api, main, session, ...) at run time.
 "use strict";
 
@@ -11,7 +12,8 @@ const MAX_PLAYERS = 4;
 
 let gameMeta = { characters: [], roster: [] };  // all fighters + remembered player names
 let editing = null;      // the game opened in the Games tab: { id, unlocked: {start, end} }
-let gameFilter = "all";  // "all" | "needs" (games with no players yet)
+let gameFilter = "all";  // "all" | "needs" (games with no players yet); edit mode only
+let gamesEdit = false;   // "Edit games" on: the open game shows its editor, plus filters and + Add game
 let nowGameId = null;    // the game on screen right now
 let lastPaneScroll = 0;  // when the person last scrolled the Games list themselves
 
@@ -31,6 +33,7 @@ function playerText(p) {
 }
 // KOs, falls, self-destructs and damage the uploader read off the results screen (read-only).
 function resultsLine(g) {
+  if (!isAdmin) return [];  // Pro-only while KOs and damage are tried out
   const bits = (g.players || []).filter((p) => p.kos != null || p.damage != null).map((p) => {
     const parts = [];
     if (p.kos != null) parts.push(`${p.kos} KO${p.kos === 1 ? "" : "s"}`);
@@ -62,8 +65,11 @@ function winnerText(g) {
   if (g.winner?.player != null) return `${(g.players[g.winner.player] || {}).name || "?"} won`;
   return "";
 }
-function timesText(g) {
+function timesRange(g) {
   return `${g.start != null ? fmt(g.start, false) : "?"} – ${g.end != null ? fmt(g.end, false) : "?"}`;
+}
+function timesText(g) {  // the game's length; "?" until both ends are known
+  return g.start != null && g.end != null ? fmt(g.end - g.start, false) : "length ?";
 }
 
 // ---------- which game is where ----------
@@ -84,6 +90,24 @@ function gameWindows(lead = 0, tail = 0) {
     w.hi = w.hi == null ? next : Math.min(w.hi, Math.max(next, w.lo));
   });
   return wins;
+}
+// The session cut into back-to-back stretches for the player: each game from just before its
+// countdown to after its win screen, and the stretches between games. Covers 0..len.
+function viewSegments(len) {
+  const segs = [];
+  let at = 0;
+  for (const w of gameWindows(GAME_LEAD_IN, GAME_TAIL)) {
+    let lo = Math.max(at, w.lo);
+    const hi = Math.min(len, w.hi);
+    if (hi <= lo) continue;
+    if (lo - at < 1) lo = at;  // no sliver of "between games"
+    else segs.push({ kind: "between", lo: at, hi: lo });
+    segs.push({ kind: "game", lo, hi, g: w.g, number: w.number });
+    at = hi;
+  }
+  if (len - at >= 1 || !segs.length) segs.push({ kind: "between", lo: at, hi: Math.max(len, at) });
+  else segs[segs.length - 1].hi = len;
+  return segs;
 }
 const gameNumber = (g) => gameWindows().find((w) => w.g.id === g.id)?.number ?? 0;
 const gameName = (g) => g.name || `Game ${gameNumber(g)}`;
@@ -263,17 +287,23 @@ function renderGames() {
   refreshPlayerLists();
 
   const rows = wins
-    .filter((w) => gameFilter === "all" || !w.g.players.some((p) => p.name || p.character) || (editing && editing.id === w.g.id))
+    .filter((w) => !gamesEdit || gameFilter === "all" || !w.g.players.some((p) => p.name || p.character) || (editing && editing.id === w.g.id))
     .map((w) => gameRow(w, counts[w.g.id] || 0));
   const chip = (key, label) => el("button", { className: `chip${gameFilter === key ? " on" : ""}`, textContent: label,
     onclick: () => { gameFilter = key; renderGames(); } });
+  const editBtn = el("button", { className: `small-btn edit-games${gamesEdit ? " on" : ""}`, "aria-pressed": String(gamesEdit),
+    textContent: gamesEdit ? "Done editing" : "✎ Edit games",
+    title: gamesEdit ? "Lock the games again" : "Fix players, characters, winners, names and times; add, reset or delete games",
+    onclick: () => setGamesEdit(!gamesEdit) });
   box.replaceChildren(
-    el("div", { className: "chips" },
+    el("div", { className: "games-top" }, editBtn,
+      ...(!gamesEdit && needs ? [el("span", { className: "muted small", textContent: `${needs} need${needs > 1 ? "" : "s"} players` })] : [])),
+    ...(gamesEdit ? [el("div", { className: "chips games-edit-bar" },
       chip("all", "All"),
       chip("needs", `Needs players${needs ? ` (${needs})` : ""}`),
       el("span", { className: "np-spacer" }),
       el("button", { className: "small-btn", textContent: "+ Add game", title: "Add a game starting at the current time", onclick: addGame })),
-    paintStatus(el("p", { className: "save-status muted small" })),
+    paintStatus(el("p", { className: "save-status muted small" }))] : []),
     ...(rows.length ? [el("ul", { className: "game-list" }, ...rows)]
       : [el("p", { className: "muted small", textContent: wins.length ? "Every game has players." :
           "No games yet. Games the uploader finds appear here; + Add game adds one at the current time." })]));
@@ -299,17 +329,24 @@ function refreshGameHeader(g) {
 function gameRow(w, clipCount) {
   const g = w.g;
   const isOpen = editing && editing.id === g.id;
-  // Tapping a game takes the video to its start and opens its details.
-  const head = el("button", { className: "row-open", title: "Go to this game's start and show its details", onclick: () => openGame(g) },
+  // Tapping a game takes the video to its start and opens it; tapping the open game closes it.
+  const head = el("button", { className: "row-open", "aria-expanded": String(!!isOpen),
+    title: isOpen ? "Close" : "Go to this game's start and show its details",
+    onclick: () => (isOpen ? closeGame() : openGame(g)) },
     el("span", { className: "game-num", textContent: w.number }), rowHeaderText(g));
   const clipsBtn = clipCount ? el("button", { className: "link small", textContent: `${clipCount} clip${clipCount > 1 ? "s" : ""}`,
     title: "Show this game's clips", onclick: () => showClipsOf(g) }) : null;
-  const toggle = el("button", { className: "go-btn", textContent: isOpen ? "▴" : "▾",
-    title: isOpen ? "Close" : "Show details", "aria-label": isOpen ? "Close details" : "Show details", "aria-expanded": String(!!isOpen),
-    onclick: () => (isOpen ? closeGame() : openGame(g, false)) });
+  const done = analysisFor("game", g.id);
+  // The button shows only on the game that's open or playing (CSS: .game-row .an-open);
+  // a game with a notebook always shows the Analyzed badge.
+  const badge = done ? el("span", { className: "badge-analyzed game-badge", textContent: `${done.private ? "🔒 " : ""}Analyzed${done.entries ? ` · ${done.entries}` : ""}`,
+    title: `${done.title}: ${done.entries} entr${done.entries === 1 ? "y" : "ies"}${done.private ? " (private)" : ""}` }) : null;
+  const analyzeBtn = el("button", { className: "link small an-open",
+    textContent: done ? "Open analysis" : "Analyze",
+    title: done ? `Open "${done.title}"` : "Go through this game, snap and annotate moments, take notes", onclick: () => analyzeTarget({ game: g.id, gameObj: g }) });
   return withData(el("li", { className: `game-row${g.id === nowGameId ? " now" : ""}${isOpen ? " open" : ""}` },
-    el("div", { className: "game-head" }, head, ...(clipsBtn ? [clipsBtn] : []), toggle),
-    ...(isOpen ? [editor(g)] : [])), { id: g.id });
+    el("div", { className: "game-head" }, head, ...(badge ? [badge] : []), ...(clipsBtn ? [clipsBtn] : []), analyzeBtn),
+    ...(isOpen ? [gamesEdit ? editor(g) : details(g)] : [])), { id: g.id });
 }
 
 function openGame(g, seek = true) {
@@ -317,10 +354,19 @@ function openGame(g, seek = true) {
   if (!editing || editing.id !== g.id) {
     if (g.fourMode == null) g.fourMode = g.players.length === MAX_PLAYERS && g.mode === "ffa" ? "ffa" : "teams";
     // Times are locked until someone taps Edit next to them (detection is usually right);
-    // a time that isn't set yet starts unlocked, since it needs setting.
-    editing = { id: g.id, unlocked: { start: g.start == null, end: g.end == null } };
+    // in edit mode a time that isn't set yet starts unlocked, since it needs setting.
+    editing = { id: g.id, unlocked: { start: gamesEdit && g.start == null, end: gamesEdit && g.end == null } };
     renderGames();
   }
+}
+
+function setGamesEdit(on) {
+  gamesEdit = on;
+  if (!on) gameFilter = "all";
+  const g = openGameObj();
+  if (g) editing.unlocked = { start: on && g.start == null, end: on && g.end == null };
+  renderGames();
+  refreshView(true);  // Whole session (edit mode only) and any drag flags on the timeline
 }
 
 function closeGame() {
@@ -332,6 +378,7 @@ function addGame() {
   const g = { id: newGameId(), name: "", start: Math.round(main.currentTime * 100) / 100, end: null,
               mode: "1v1", fourMode: "teams", players: [], winner: null };
   session.games = [...gameList(), g];
+  gamesEdit = true;
   editing = { id: g.id, unlocked: { start: true, end: true } };
   showTab("games");
   renderGames();
@@ -348,7 +395,8 @@ function wholeGameClip(g) {
 // The name a clip gets if its title box is left empty (same rule as games.py: default_clip_title).
 function defaultClipTitle(start) {
   const found = start != null ? gameForClip({ start }) : null;
-  return found ? `${gameName(found.game)} - Untitled` : "Untitled";
+  const name = session?.title || session?.id || "Clip";
+  return found ? `${name} - ${gameName(found.game)}` : name;
 }
 
 function clipGame(g) {
@@ -359,6 +407,7 @@ function clipGame(g) {
   outPoint = g.end != null ? Math.min(totalTime(), g.end + GAME_TAIL) : totalTime();
   main.pause();
   main.currentTime = inPoint;
+  setClipControls(true);
   updateInOut();
 }
 
@@ -381,6 +430,36 @@ function gameDragEnded() { if (openGameObj()) scheduleSave(); }  // app.js calls
 function modeFor(g) {
   const n = g.players.length;
   return n <= 2 ? "1v1" : n === 3 ? "ffa" : (g.fourMode === "ffa" || (g.fourMode == null && g.mode === "ffa") ? "ffa" : "teams");
+}
+
+function clipGameButton(g) {
+  const done = wholeGameClip(g);
+  return done
+    ? el("button", { className: "small-btn clipped", textContent: "✓ Game already clipped", title: `Show "${done.title}"`,
+                     onclick: () => { clipGameId = g.id; clipView = "newest"; showTab("clips"); renderClips(done.id); } })
+    : el("button", { className: "small-btn clip-game-btn", textContent: "✂ Clip game", title: "Set In/Out to this whole game", onclick: () => clipGame(g) });
+}
+
+// The open game while the Games tab is locked: who played what, who won, and Clip game.
+function details(g) {
+  const teams = modeFor(g) === "teams";
+  const named = g.players.map((p, k) => ({ p, k })).filter(({ p }) => p.name || p.character || p.read);
+  const line = ({ p, k }) => {
+    const won = teams ? g.winner?.team === p.team : g.winner?.player === k;
+    return el("div", { className: "detail-player" },
+      teams ? el("span", { className: `team-dot team-${p.team}`, "aria-label": `${p.team} team` }) : "",
+      el("span", { className: "detail-name", textContent: p.name || (p.read ? `Who's this? ("${p.read}")` : "?") }),
+      el("span", { className: "muted", textContent: p.character || (p.char_read ? "Which Mii?" : "") }),
+      won ? el("span", { className: "detail-win", textContent: "🏆", title: "Won" }) : "");
+  };
+  const unsure = g.players.some((p) => (!p.name && p.read) || (!p.character && p.char_read));
+  return el("div", { className: "game-details" },
+    ...(named.length ? named.map(line) : [el("p", { className: "muted small", textContent: "No players yet." })]),
+    el("div", { className: "detail-foot" },
+      el("span", { className: "muted small", textContent: `${modeFor(g) === "ffa" ? "Free-for-all · " : teams ? "Teams · " : ""}${timesRange(g)}` }),
+      el("span", { className: "np-spacer" }),
+      ...(unsure || !named.length ? [el("button", { className: "link small fill-in-btn", textContent: "Fill in…", onclick: () => setGamesEdit(true) })] : []),
+      clipGameButton(g)));
 }
 
 function editor(g) {
@@ -423,7 +502,11 @@ function editor(g) {
     const name = el("input", { type: "text", value: p.name || "", maxLength: 40, "aria-label": `Player ${k + 1} name`,
       placeholder: unknown ? "Who's this?" : "Pick a player", className: unknown ? "who" : "" });
     name.setAttribute("list", "sessionPlayerList");
-    const ch = el("input", { type: "text", value: p.character || "", placeholder: "Character", maxLength: 40, "aria-label": `Player ${k + 1} character` });
+    // The fighter's name on screen wasn't a fighter (a Mii's own name) and its picture
+    // didn't settle which Mii it is: ask.
+    const unknownChar = !p.character && p.char_read;
+    const ch = el("input", { type: "text", value: p.character || "", maxLength: 40, "aria-label": `Player ${k + 1} character`,
+      placeholder: unknownChar ? "Which Mii?" : "Character", className: unknownChar ? "who" : "" });
     ch.setAttribute("list", "charList");
     // Only this session's players: anything else is put back, with a note.
     // A "Who's this?" row also takes someone new (they're added to the session's players).
@@ -485,6 +568,7 @@ function editor(g) {
       p.character = known;
       ch.value = known;
       refreshWinnerLabels();
+      if (known && unknownChar) { charHint?.remove(); ch.classList.remove("who"); }
       changed();
     };
     const teams = g.mode === "teams";
@@ -498,12 +582,15 @@ function editor(g) {
     const remove = el("button", { className: "link", textContent: "✕", title: "Remove player", "aria-label": `Remove player ${k + 1}`,
       onclick: () => { g.players.splice(k, 1); g.winner = null; changed(true); } });
     const row = el("div", { className: `player-row${teams ? ` team-edge team-${p.team}` : ""}` }, win, team, name, ch, remove);
-    if (!unknown) return row;
+    const charHint = unknownChar ? el("p", { className: "muted small who-hint",
+      textContent: `Fighter on screen: "${p.char_read}". A Mii shows its own name there; pick which Mii fighter it is.` }) : null;
+    if (!unknown) return charHint ? el("div", {}, row, charHint) : row;
     const asRead = gameMeta.roster.find((r) => r.name.toLowerCase() === p.read.toLowerCase())?.name || p.read;
     return el("div", {}, row, el("p", { className: "muted small who-hint" },
       `On screen: "${p.read}". Pick who it is (they'll be recognised next time), or `,
       el("button", { className: "link small", textContent: `add "${asRead}"`,
-        onclick: () => { if (setName(asRead)) { p.name = asRead; if (!nameNowEverywhere(asRead)) changed(true); } } })));
+        onclick: () => { if (setName(asRead)) { p.name = asRead; if (!nameNowEverywhere(asRead)) changed(true); } } })),
+      ...(charHint ? [charHint] : []));
   });
 
   const modeToggle = g.players.length === MAX_PLAYERS ? el("div", { className: "edit-row" },
@@ -522,9 +609,14 @@ function editor(g) {
   const noPlayers = !sessionPlayers().length;
   return el("div", { className: "game-editor" },
     el("div", { className: "edit-row" }, el("span", { className: "edit-label", textContent: "Name" }), nameInput),
-    timeRow("start"), timeRow("end"),
-    ...(unlocked.start || unlocked.end ? [el("p", { className: "muted small",
-      textContent: "Tip: you can also drag the unlocked S / E flag on the timeline." })] : []),
+    // Start/End: only needed when detection got one wrong, so tucked away (open while adjusting).
+    el("details", { className: "adjust-times",
+      open: !!(editing.timesOpen || unlocked.start || unlocked.end || g.start == null || g.end == null),
+      ontoggle: (e) => { editing.timesOpen = e.target.open; } },
+      el("summary", { className: "link small", textContent: `Adjust start/end (${timesRange(g)})` }),
+      timeRow("start"), timeRow("end"),
+      ...(unlocked.start || unlocked.end ? [el("p", { className: "muted small",
+        textContent: "Tip: you can also drag the unlocked S / E flag on the timeline." })] : [])),
     el("div", { className: "edit-label", textContent: g.mode === "ffa" && g.players.length > 2 ? "Players (free-for-all)" : "Players" }),
     // Where the names come from: this session's Players tab.
     el("p", { className: "muted small players-source" },
@@ -543,13 +635,7 @@ function editor(g) {
     ...(teamWinner ? [teamWinner] : []),
     ...resultsLine(g),
     el("div", { className: "edit-buttons" },
-      (() => {
-        const done = wholeGameClip(g);
-        return done
-          ? el("button", { className: "small-btn clipped", textContent: "✓ Game already clipped", title: `Show "${done.title}"`,
-                           onclick: () => { clipGameId = g.id; clipView = "newest"; showTab("clips"); renderClips(done.id); } })
-          : el("button", { className: "small-btn", textContent: "✂ Clip game", title: "Set In/Out to this whole game", onclick: () => clipGame(g) });
-      })(),
+      clipGameButton(g),
       el("span", { className: "np-spacer" }),
       el("button", { className: "small-btn", textContent: "Reset",
         title: "Remove its name, players, characters and winner, and put its times back to what was detected",
@@ -656,18 +742,30 @@ function otherToggle(name) {
 // ---------- the timeline: games as bands, clips as dots ----------
 function gameTimelineElements() {
   const out = [];
+  // One game on the timeline: it IS the game, so its band and start/end marks add nothing.
+  // They show in Whole session (and as draggable flags while a time is being adjusted).
+  if (view.kind !== "session") return [...clipDots(), ...editFlags()];
   gameWindows().forEach((w) => {
     const g = w.g;
     if (editing && editing.id === g.id && (editing.unlocked.start || editing.unlocked.end)) return;  // drawn as flags below
     const title = `${gameName(g)}${matchupText(g) ? ` · ${matchupText(g)}` : ""}`;
     if (g.start != null && g.end != null) {
-      out.push(el("div", { className: "tl-band", title, style: `left:${pct(g.start)}%;width:${pct(g.end) - pct(g.start)}%` }));
+      if (g.end > view.lo && g.start < view.hi) {
+        out.push(el("div", { className: "tl-band", title, style: `left:${pct(g.start)}%;width:${pct(g.end) - pct(g.start)}%` }));
+      }
     } else {
-      if (g.start != null) out.push(el("div", { className: "tl-marker kind-game_start", title, style: `left:${pct(g.start)}%` }));
-      if (g.end != null) out.push(el("div", { className: "tl-marker kind-game_end", title, style: `left:${pct(g.end)}%` }));
+      if (inView(g.start)) out.push(el("div", { className: "tl-marker kind-game_start", title, style: `left:${pct(g.start)}%` }));
+      if (inView(g.end)) out.push(el("div", { className: "tl-marker kind-game_end", title, style: `left:${pct(g.end)}%` }));
     }
   });
-  (session?.clips || []).forEach((c) => out.push(el("div", { className: "tl-clip", title: c.title, style: `left:${pct(c.start)}%` })));
+  return [...out, ...clipDots(), ...editFlags()];
+}
+function clipDots() {
+  return (session?.clips || []).filter((c) => inView(c.start))
+    .map((c) => el("div", { className: "tl-clip", title: c.title, style: `left:${pct(c.start)}%` }));
+}
+function editFlags() {
+  const out = [];
   const g = openGameObj();
   if (g && (editing.unlocked.start || editing.unlocked.end)) {  // the open game: draggable flags for unlocked times
     for (const which of ["start", "end"]) {

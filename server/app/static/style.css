@@ -76,8 +76,10 @@ button.link { background: none; border: none; color: var(--muted); }
   aspect-ratio: var(--ratio, 16 / 9);
   width: min(100%, calc(70vh * var(--r, 1.7778)));  /* phone; desktop: see .session below */
 }
-.frame #mainVideo { display: block; width: 100%; height: 100%; }
-.frame.no-game #mainVideo { opacity: 0; } /* "Game video" off: black, like the clip */
+.frame video.piece-video { display: block; width: 100%; height: 100%; }
+/* Games loading in the background (player.js): stacked under the one on screen. */
+.frame video.piece-video.standby { position: absolute; inset: 0; visibility: hidden; pointer-events: none; }
+.frame.no-game video.piece-video { opacity: 0; } /* "Game video" off: black, like the clip */
 .cam {
   position: absolute; overflow: hidden; border-radius: 4px;
   box-shadow: 0 0 0 1px rgba(255,255,255,.35), 0 2px 8px rgba(0,0,0,.5);
@@ -115,6 +117,8 @@ button.link.small { font-size: 14px; padding: 0 4px; min-height: 0; color: #7fb4
   position: relative; margin-top: 10px; padding: 18px 0 10px;
   cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none;
 }
+.tl-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; font-size: 13px; }
+.tl-bar + .timeline { margin-top: 0; }
 .tl-track { position: relative; height: 10px; background: var(--line); border-radius: 5px; }
 .tl-range {
   position: absolute; top: 0; bottom: 0;
@@ -192,6 +196,7 @@ button.link.small { font-size: 14px; padding: 0 4px; min-height: 0; color: #7fb4
 }
 
 /* Admin page */
+.brand .admin-tag { margin-left: 4px; }
 .admin-tag { font-size: 12px; font-weight: 700; background: var(--accent); color: var(--accent-text); padding: 2px 6px; border-radius: 4px; vertical-align: middle; }
 .admin-login { margin: 40px auto; }
 .admin-list, .admin-clips { list-style: none; padding: 0; margin: 0; }
@@ -343,6 +348,10 @@ main.session { max-width: none; }
   .player-sticky .nudge { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
   .player-sticky .nudge button { padding: 6px 2px; font-size: 13px; min-height: 40px; flex: none; }
   .player-sticky .nudge .play { min-width: 0; }
+  /* Phone: ✂ is a sixth, narrow column; no "?" (no keyboard) */
+  .player-sticky .nudge { grid-template-columns: repeat(5, minmax(0, 1fr)) 44px; }
+  .player-sticky .nudge .clip-toggle { margin: 0; }
+  .clip-word, .keys-link { display: none; }
 }
 /* Phone/tablet: let the pinned player stick for the whole page (its wrapper would otherwise
    end after the controls and take the player with it). */
@@ -392,14 +401,13 @@ main.session { max-width: none; }
 .lib h3 { margin: 0 0 4px; font-size: 17px; }
 .lib-filters { display: flex; flex-direction: column; gap: 10px; margin-top: 8px; }
 .lib-filters .chips { padding: 0; }
-.lib-selects { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
+.lib-selects { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
 .lib-field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); min-width: 0; }
 .lib select, .lib input[type=date], .lib-search {
   font: inherit; font-size: 16px; color: var(--text); background: var(--bg); border: 1px solid var(--line);
   border-radius: 8px; padding: 8px 10px; min-height: 40px; width: 100%; min-width: 0;
 }
 .lib input[type=date] { color-scheme: dark; }
-.lib-range { display: flex; flex-direction: column; gap: 8px; }
 .lib-dates { display: flex; gap: 10px; }
 .lib-dates .lib-field { flex: 1; }
 .lib-section { margin: 12px 0; }
@@ -486,18 +494,30 @@ a.clip-thumb { text-decoration: none; }
 .cols-x { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin-top: 4px; }
 
 .sweat-note { margin: 4px 0 0; font-size: 14px; color: var(--muted); font-style: italic; text-align: center; }
-/* Sweat mode: agree once (per device) */
-.sweat-dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 14px;
-  padding: 20px; width: min(420px, calc(100vw - 32px)); }
-.sweat-dialog::backdrop { background: rgba(0, 0, 0, .6); }
-.sweat-dialog h3 { margin: 0 0 12px; }
-.sweat-check { display: flex; gap: 12px; align-items: flex-start; cursor: pointer; line-height: 1.45; }
-.sweat-check input { flex: none; width: 22px; height: 22px; margin: 1px 0 0; accent-color: var(--accent); }
-.sweat-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
 
-/* Keyboard shortcuts: header button, cheat sheet, and a brief on-video notice (speed, mute) */
-.session-head .keys-btn { margin-left: auto; align-self: center; }
-.session-head .quality-btn:not([hidden]) + .keys-btn { margin-left: 8px; }
+/* Keyboard shortcuts: a small "?" link under the player, cheat sheet, and a brief on-video notice (speed, mute) */
+.keys-link { margin-left: auto; align-self: center; color: var(--muted); text-decoration: none; font-weight: 700;
+  font-size: 15px; padding: 4px 6px; }
+.keys-link:hover { color: var(--text); text-decoration: underline; }
+/* ✂ Clip: shows / hides the In/Out card */
+.clip-toggle { margin-left: 8px; }
+.clip-toggle[aria-pressed=true] { border-color: var(--accent); color: #ff8f88; }
+/* Hide/show side panel (desktop only; on narrow screens the panel is under the player):
+   an arrow tab on the panel's left edge. With the panel hidden it stays at the window's edge. */
+.side-handle { display: none; }
+@media (min-width: 1000px) {
+  .session-side { position: relative; }
+  .side-handle { display: flex; align-items: center; justify-content: center; position: absolute; z-index: 7;
+    left: -14px; top: 50%; transform: translateY(-50%); width: 26px; height: 56px; min-height: 0; padding: 0;
+    border-radius: 8px; background: #1b1e26; color: var(--muted); font-size: 20px; line-height: 1; }
+  .side-handle:hover { color: var(--text); }
+  main.session.side-hidden:not(.analyzing) { grid-template-columns: minmax(0, 1fr) 0; }
+  main.session.side-hidden:not(.analyzing) > .session-side { border-left: none; }
+  main.session.side-hidden:not(.analyzing) > .session-side > :not(.side-handle) { display: none; }
+  main.session.side-hidden:not(.analyzing) .side-handle { left: -30px; }
+  /* Taller cap too, so the video really grows: video, timeline and nudge buttons fit; In/Out etc. scroll. */
+  main.session.side-hidden:not(.analyzing) .frame { width: min(100%, max(360px, calc((100dvh - 340px) * var(--r, 1.7778)))); }
+}
 .keys-dialog { width: min(460px, calc(100vw - 32px)); }
 .keys-group + .keys-group { margin-top: 12px; }
 .keys-title { text-transform: uppercase; letter-spacing: .06em; margin-bottom: 4px; }
@@ -540,5 +560,286 @@ kbd { display: inline-block; min-width: 1.6em; padding: 1px 6px; border: 1px sol
 @media (hover: none) { .mp-only { visibility: visible; } }
 .mp > summary:focus-visible { outline: none; }
 .mp > summary:focus-visible .mp-value { outline: 2px solid var(--accent); outline-offset: 1px; }
-.lib-selects > .mp:last-child:not(:first-child) .mp-menu { left: auto; right: 0; }
+.mp-menu.flip { left: auto; right: 0; }  /* set when it would run off the right edge */
 .mp-note { margin: 6px 6px 2px; padding-top: 6px; border-top: 1px solid var(--line); }
+
+/* Sweat mode: characters chart (win rate or wins vs games played) */
+.cc-wrap { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 4px 8px; margin-top: 10px; }
+.cc-plot { --cc-step: 30px; position: relative; height: clamp(300px, 52vw, 460px); background: var(--bg); border: 1px solid var(--line); border-radius: 10px; }
+.cc-split { position: absolute; border: 0 dashed #4a5366; }
+.cc-split.v { top: 0; bottom: 0; border-left-width: 1px; }
+.cc-split.h { left: 0; right: 0; border-top-width: 1px; }
+.cc-dot { position: absolute; width: 38px; height: 38px; min-height: 0; margin: -19px 0 0 -19px; padding: 0; border-radius: 50%;
+  background: var(--viz-track); border: 2px solid var(--viz); display: flex; align-items: center; justify-content: center; z-index: 1; }
+.cc-dot img { width: 28px; height: 28px; object-fit: contain; pointer-events: none; }
+.cc-dot.thin { border-color: #3d4a66; opacity: .75; }
+.cc-dot:hover, .cc-dot:focus-visible { z-index: 3; transform: scale(1.2); opacity: 1; }
+.cc-tip { z-index: 4; display: flex; flex-direction: column; gap: 2px; white-space: nowrap; }
+.cc-y, .cc-x { position: relative; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.cc-y span { position: absolute; right: 0; transform: translateY(-50%); }
+.cc-x { height: 18px; }
+.cc-x span { position: absolute; transform: translateX(-50%); }
+@media (max-width: 600px) {
+  .cc-plot { --cc-step: 20px; }
+  .cc-dot { width: 26px; height: 26px; margin: -13px 0 0 -13px; border-width: 1.5px; }
+  .cc-dot img { width: 19px; height: 19px; }
+  .cc-wrap { grid-template-columns: 32px minmax(0, 1fr); }
+}
+
+/* Fun mode 2x2s (loyalty, how shared a character is): built on the Sweat chart's cc-* pieces */
+.q-plot { --q-step: 27px; overflow: hidden; }
+.cc-wrap.q-wrap { grid-template-columns: 18px 40px minmax(0, 1fr); gap: 4px 6px; }
+.q-ytitle { position: relative; }
+.q-ytitle span { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%) rotate(-90deg); white-space: nowrap;
+  font-size: 13px; color: var(--muted); }
+.q-xtitle { font-size: 13px; color: var(--muted); text-align: center; }
+.q-quad { position: absolute; max-width: 45%; font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #59627a; line-height: 1.25; pointer-events: none; }
+.q-quad small { display: block; font-size: 11.5px; font-weight: 500; letter-spacing: 0; text-transform: none; color: #4b5366; }
+.q-quad.tl { left: 10px; top: 8px; } .q-quad.tr { right: 10px; top: 8px; text-align: right; }
+.q-quad.bl { left: 10px; bottom: 8px; } .q-quad.br { right: 10px; bottom: 8px; text-align: right; }
+.cc-dot.q-dot { width: 34px; height: 34px; margin: -17px 0 0 -17px; border-width: 2.5px; }
+.cc-dot.q-dot img { width: 25px; height: 25px; }
+.cc-dot.q-dot.small { width: 24px; height: 24px; margin: -12px 0 0 -12px; border-width: 2px; }
+.cc-dot.q-dot.small img { width: 18px; height: 18px; }
+.cc-dot.q-dot.q-big { width: 50px; height: 50px; margin: -25px 0 0 -25px; border-width: 3px; }
+.cc-dot.q-dot.q-big img { width: 36px; height: 36px; }
+.q-name { position: absolute; transform: translate(20px, -50%); font-size: 13px; font-weight: 600; white-space: nowrap; pointer-events: none;
+  background: #111318cc; padding: 0 5px; border-radius: 5px; }
+.q-name.q-big { transform: translate(30px, -50%); }
+.q-name.left { transform: translate(calc(-100% - 20px), -50%); }
+.q-name.q-big.left { transform: translate(calc(-100% - 30px), -50%); }
+@media (max-width: 600px) {
+  .q-plot { --q-step: 22px; }
+  .cc-dot.q-dot.q-big { width: 38px; height: 38px; margin: -19px 0 0 -19px; }
+  .cc-dot.q-dot.q-big img { width: 28px; height: 28px; }
+  .q-name.q-big { transform: translate(23px, -50%); } .q-name.q-big.left { transform: translate(calc(-100% - 23px), -50%); }
+  .q-quad small { display: none; }
+  .cc-wrap.q-wrap { grid-template-columns: 16px 32px minmax(0, 1fr); }
+  .q-ytitle span { font-size: 12px; }
+}
+
+/* Fun mode: top 3 characters vs the rest, one stacked bar per player */
+.rt-list { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; }
+.rt-row { display: grid; grid-template-columns: minmax(90px, 1fr) 4fr auto; align-items: center; gap: 12px; padding: 6px 8px;
+  background: none; border: none; border-radius: 8px; color: var(--text); text-align: left; min-height: 0; }
+.rt-row:hover { background: var(--bg); }
+.rt-name { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
+.rt-name .small { font-weight: 400; }
+.rt-bar { display: flex; height: 32px; min-width: 0; }
+.rt-seg { position: relative; flex: none; height: 100%; display: flex; align-items: center; gap: 4px; padding: 0 6px; overflow: hidden;
+  border-right: 2px solid var(--panel); box-sizing: border-box; }
+.rt-seg:last-child { border-right: none; border-radius: 0 5px 5px 0; }
+.rt-seg:first-child { border-radius: 5px 0 0 5px; }
+.rt-fill { position: absolute; inset: 0; }
+.rt-seg img, .rt-n, .rt-rest { position: relative; flex: none; }
+.rt-seg img { width: 22px; height: 22px; object-fit: contain; }
+.rt-n { font-size: 13px; font-weight: 700; color: #fff; text-shadow: 0 1px 2px #0009; font-variant-numeric: tabular-nums; }
+.rt-rest { font-size: 12px; font-weight: 700; color: var(--muted); }
+.rt-key { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 6px; }
+.rt-key span { display: inline-flex; align-items: center; gap: 6px; }
+.rt-key i { width: 12px; height: 12px; border-radius: 3px; background: var(--muted); display: inline-block; }
+.rt-key i.rest { background: #3a4150; }
+@media (max-width: 600px) {
+  .rt-row { grid-template-columns: 1fr auto; gap: 4px 8px; }
+  .rt-bar { grid-column: 1 / -1; grid-row: 2; height: 28px; }
+  .rt-seg { padding: 0 4px; gap: 3px; }
+  .rt-seg img { width: 18px; height: 18px; }
+}
+
+/* Night recap (admin only, recap.js): replaces the player and sidebar while it's on */
+.view-switch-box { align-self: center; }
+.session-head .view-switch-box:not([hidden]) { margin-left: auto; }
+.session-head .quality-btn:not([hidden]) ~ .view-switch-box { margin-left: 8px; }
+main.session.recap-on > .session-main, main.session.recap-on > .session-side { display: none !important; }
+main.session.recap-on { display: block; }
+.recap-view { max-width: 1100px; margin: 0 auto; padding: 4px 0 48px; }
+@media (min-width: 1000px) {
+  main.session.recap-on { overflow-y: auto; }
+  .recap-view { padding: 4px 24px 48px; }
+}
+.recap-head { display: flex; flex-wrap: wrap; gap: 16px; justify-content: space-between; align-items: flex-end; margin-bottom: 16px; }
+.recap-title { display: flex; flex-direction: column; gap: 6px; }
+.recap-title .back { margin: 0; }
+.recap-title h2 { margin: 0; font-size: 32px; letter-spacing: -.01em; }
+.recap-kicker { font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; font-weight: 600; }
+.recap-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.recap-card h3 { margin: 0 0 10px; font-size: 18px; }
+.recap-highlights { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.recap-highlights .recap-hl { margin: 0; display: flex; flex-direction: column; gap: 6px; }
+.recap-hl-label { font-size: 13px; color: var(--muted); font-weight: 600; }
+.recap-hl strong { font-size: 22px; }
+.recap-scroll { overflow-x: auto; margin: 12px 0 8px; }
+.recap-grid { display: grid; gap: 5px; align-items: center; }
+.recap-name { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.recap-cell { width: 100%; aspect-ratio: 1; border-radius: 5px; box-sizing: border-box; border: none; padding: 0; min-height: 0; cursor: pointer; }
+.recap-cell.W { background: var(--viz); }
+.recap-cell.S { background: #ffb44a; }
+.recap-cell.L { background: var(--viz-track); }
+.recap-cell.U { background: transparent; border: 2px solid #4a5163; }
+.recap-cell.A { background: transparent; border: 1px dashed #333a48; }
+.recap-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; margin-top: 4px; }
+.recap-pair .card { margin: 0; }
+.recap-pair + .recap-pair { margin-top: 12px; }
+.recap-player { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+.recap-rec { font-variant-numeric: tabular-nums; text-align: right; }
+.recap-run { text-align: right; }
+.recap-duo { display: grid; grid-template-columns: minmax(130px, 1.2fr) 2fr 48px; gap: 12px; align-items: center; min-height: 36px; }
+.recap-duo strong { text-align: right; font-variant-numeric: tabular-nums; }
+.recap-bar { display: flex; height: 10px; border-radius: 5px; overflow: hidden; background: var(--viz-track); }
+.recap-bar > span { display: block; height: 100%; background: var(--viz); }
+.recap-clip { display: flex; gap: 14px; align-items: center; width: 100%; text-align: left; background: none; border: none; padding: 6px 0; color: var(--text); font: inherit; cursor: pointer; }
+.recap-thumb { position: relative; width: 128px; height: 72px; flex: none; border-radius: 8px; overflow: hidden; background: var(--viz-track); }
+.recap-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.recap-clip-text { display: flex; flex-direction: column; gap: 4px; }
+.recap-fact { display: flex; justify-content: space-between; gap: 16px; padding: 8px 0; border-top: 1px solid var(--line); font-size: 15px; }
+.recap-fact span:last-child { text-align: right; }
+
+/* Recap squares: character icon framed by the result (the legend keeps plain swatches) */
+.recap-grid .recap-cell.icon { background: var(--viz-track); display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.recap-grid .recap-cell.icon img { width: 82%; height: 82%; object-fit: contain; pointer-events: none; }
+.recap-grid .recap-cell.icon.W { border: 3px solid var(--viz); }
+.recap-grid .recap-cell.icon.S { border: 3px solid #ffb44a; }
+.recap-grid .recap-cell.icon.L { border: 2px solid #4a5163; }
+.recap-grid .recap-cell.icon.L img { opacity: .75; filter: grayscale(.25); }
+.recap-grid .recap-cell.icon.U { border: 2px dashed #6b7385; }
+.recap-grid-title { margin: 0 0 10px; }
+
+/* ---------- Analysis room (Pro): analysis.js ---------- */
+main.session.analyzing > .session-side:not(.an-side) { display: none !important; }
+main.session.analyzing .session-main > .controls,
+main.session.analyzing .session-main > .markers { display: none !important; }
+main.session.analyzing .frame .cam { display: none; }
+.an-canvas { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 40; pointer-events: none; }
+.an-canvas.live { pointer-events: auto; cursor: crosshair; touch-action: none; }
+.an-card.drafting { border-color: var(--accent); }
+.an-snapbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.an-snapbar-lbl { margin-right: auto; }
+.an-edhead { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-bottom: 10px; }
+#anWhen { font-variant-numeric: tabular-nums; margin-left: auto; }
+#anWhen.moved { color: #f2c744; }
+.an-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 10px; }
+.an-tools .small-btn.on, .an-edhead .small-btn.on { background: var(--text); color: var(--bg); border-color: var(--text); font-weight: 700; }
+.an-sep { width: 1px; height: 24px; background: var(--line); margin: 0 2px; }
+.an-swatch { width: 28px; height: 28px; min-height: 28px; padding: 0; border-radius: 50%; background: var(--c); border: 2px solid #555; }
+.an-swatch:hover:not(:disabled) { background: var(--c); }
+.an-swatch.on { border-color: var(--bg); box-shadow: 0 0 0 2px var(--text); }
+.an-hint { margin-left: 4px; }
+.an-len { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-bottom: 10px; }
+.an-len input { accent-color: var(--accent); }
+.an-card textarea, .an-summary {
+  width: 100%; font: inherit; font-size: 16px; color: var(--text); background: var(--bg);
+  border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; resize: vertical;
+}
+.an-tags { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 0 0; }
+.an-tags .chip { min-height: 30px; padding: 2px 10px; font-size: 13px; }
+.an-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+.an-side { display: flex; flex-direction: column; }
+.an-sidehead { padding: 12px 16px 10px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
+.an-sidetop { display: flex; align-items: center; gap: 8px; }
+.an-sidetop .an-done { margin-left: auto; }
+.an-title { width: 100%; font-weight: 700; }
+.an-access { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.an-private { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; cursor: pointer; }
+.an-private input { width: 16px; height: 16px; accent-color: var(--accent); }
+.an-pane { padding-top: 12px; }
+.an-summary { min-height: 56px; font-size: 15px; margin-bottom: 10px; }
+.an-entries { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.an-entry { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 10px; padding: 8px; border-radius: 10px;
+  background: var(--panel); border: 1px solid var(--line); }
+.an-entry.editing { border-color: var(--accent); }
+.an-entry.pending { opacity: .8; }
+.an-entry.failed { border-color: #ff7b72; }
+.an-thumb { position: relative; display: block; aspect-ratio: 16 / 9; border-radius: 6px; overflow: hidden; background: #000; align-self: start; }
+.an-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.an-thumb-note { display: grid; place-items: center; background: var(--bg); color: var(--muted); font-size: 13px; }
+.an-kind { position: absolute; left: 4px; bottom: 4px; font-size: 10px; font-weight: 800; color: #fff;
+  background: rgba(0, 0, 0, .75); padding: 1px 5px; border-radius: 3px; }
+.an-entry-top { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.an-time { font-weight: 700; font-variant-numeric: tabular-nums; color: #7fb4ff; padding: 0; min-height: 0; font-size: 14px; }
+button.link.an-time { color: #7fb4ff; }
+.an-tag { font-size: 12px; padding: 0 7px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
+.an-note { font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 2px; }
+.an-entry-actions { display: flex; gap: 12px; margin-top: 4px; }
+.an-entry-actions .link { padding: 2px 0; min-height: 0; }
+.an-empty { margin: 12px 0; }
+.an-sidefoot { padding: 12px 16px; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.an-export { display: inline-block; padding: 8px 14px; border-radius: 8px; background: var(--accent); color: var(--accent-text);
+  font-weight: 600; text-decoration: none; }
+.an-export.disabled { opacity: .45; cursor: default; }
+.an-sidefoot .danger-link { margin-left: auto; color: #ff7b72; }
+.tl-marker.an-tl { background: var(--accent); top: -5px; bottom: -5px; width: 4px; margin-left: -2px; border-radius: 2px; }
+.tl-marker.an-tl.gif { margin-left: 0; min-width: 4px; opacity: .85; }
+button.link.an-open { color: #f2c744; }
+@media (max-width: 999px) {
+  .an-side { margin-top: 16px; border: 1px solid var(--line); border-radius: 12px; }
+}
+@media (max-width: 600px) {
+  .an-entry { grid-template-columns: 96px minmax(0, 1fr); }
+}
+button.link.danger-link { color: #ff7b72; }
+@media (max-width: 600px) { .an-snapbar-lbl { flex-basis: 100%; } .an-snapbar button { flex: 1 1 auto; } }
+
+.badge-analyzed { display: inline-block; margin-left: 8px; padding: 1px 7px; vertical-align: 2px; font-size: 12px; font-weight: 600;
+  color: #f2c744; border: 1px solid #f2c744; border-radius: 999px; }
+button.link.an-open.done { font-weight: 700; }
+/* Games tab: a game's Start/End, tucked away until needed */
+.adjust-times { margin: 4px 0 10px; }
+.adjust-times > summary { cursor: pointer; display: inline-block; margin-bottom: 6px; }
+#anLoopBtn.on { background: var(--text); color: var(--bg); border-color: var(--text); font-weight: 700; }
+.an-gif-range { position: absolute; top: -3px; bottom: -3px; background: color-mix(in srgb, #f2c744 45%, transparent);
+  border: 1px solid #f2c744; border-radius: 3px; pointer-events: none; }
+.an-gif-range.looping { background: color-mix(in srgb, #f2c744 65%, transparent); }
+.game-row:not(.now):not(.open) .an-open { display: none; }  /* Analyze: only on the game that's open or playing */
+.badge-analyzed.game-badge { margin-left: 0; flex: none; white-space: nowrap; }
+.mp-dates { padding: 6px; border-top: 1px solid var(--line); margin-top: 4px; }
+/* Recap filter (game type) and its cards */
+.recap-filter { display: flex; margin: 0 0 16px; }
+.recap-filter .mp { position: relative; min-width: 240px; }
+.recap-view > .recap-card { margin: 0 0 12px; }
+.recap-pair { margin-bottom: 12px; }
+.recap-card .wr-row { grid-template-columns: minmax(110px, 1fr) 2fr 104px; }
+.recap-card .wr-val { text-align: right; }
+
+/* Games tab: locked until "Edit games"; whole game card opens / closes on tap */
+.games-top { display: flex; align-items: center; gap: 10px; padding: 12px 0 4px; }
+.games-top .edit-games.on { background: var(--text); color: var(--bg); border-color: var(--text); font-weight: 600; }
+.games-edit-bar { padding: 8px 0 4px; }
+.games-top + .game-list, .games-top + p { margin-top: 8px; }
+.game-row { padding-right: 4px; }
+.game-row .row-open { cursor: pointer; }
+.game-details { padding: 8px 8px 8px 44px; border-top: 1px solid var(--line); margin-top: 4px; display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
+.detail-player { display: flex; align-items: center; gap: 8px; }
+.detail-player .team-dot { width: 10px; height: 10px; min-height: 0; }
+.detail-name { font-weight: 600; }
+.detail-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+
+/* ---------- logins: Discord, People tab, view-only ---------- */
+a.button { display: inline-flex; align-items: center; justify-content: center; text-decoration: none;
+  border-radius: 8px; padding: 8px 12px; min-height: 40px; border: 1px solid var(--line); color: var(--text); }
+a.button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
+a.button.discord-btn { background: #5865f2; border-color: #5865f2; color: #fff; }
+.login-or { text-align: center; margin: 4px 0 0; }
+.login-card form { display: flex; flex-direction: column; gap: 10px; }
+.topbar-right { display: flex; align-items: center; gap: 10px; }
+.who-am-i { display: inline-flex; align-items: center; gap: 6px; }
+.who-am-i a { color: #7fb4ff; }
+.who-avatar { border-radius: 50%; }
+.who-dialog { max-width: 380px; color: var(--text); }
+.who-dialog form { display: flex; flex-direction: column; gap: 10px; }
+.who-dialog h2 { margin: 0; }
+.who-dialog::backdrop { background: rgb(0 0 0 / .6); }
+.toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 50;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 16px; }
+.people-player { width: 150px; }
+.people-fresh { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.people-fresh code { word-break: break-all; }
+#peoplePane .admin-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+#peoplePane .admin-main { flex: 1; min-width: 160px; }
+
+/* Viewers (shared password): nothing to change, so the editing controls are hidden.
+   The server refuses changes from them anyway. */
+body.viewer #clipToggle, body.viewer #clipControls, body.viewer .edit-games, body.viewer .an-open,
+body.viewer .public-btn, body.viewer .other-toggle, body.viewer .clip-game-btn, body.viewer .fill-in-btn,
+body.viewer #playersPanel input, body.viewer #playersPanel button { display: none !important; }
+#peoplePane .people-pro { border-color: var(--accent); }
+.people-level .small-btn.on { background: var(--text); color: var(--bg); border-color: var(--text); font-weight: 700; opacity: 1; }

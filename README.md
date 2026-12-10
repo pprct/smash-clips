@@ -17,13 +17,22 @@ browser, pick In/Out, choose which video and audio to include, and get a share l
 
 ## How it works, in plain language
 
-- **Two copies of every session.** The *originals* are your untouched recordings: big, with
-  3 separate audio tracks and the webcam as its own file. The *preview* is a small 720p copy
-  with all audio mixed together, which a browser can play and scrub smoothly. You browse the
-  preview, and clips are cut from the originals so they keep full quality.
-- **Previews are made on your PC, not the server.** Your PC already has the files and a
-  much stronger CPU/GPU than a cheap droplet. Making them there also means the server never
-  has to download a whole session.
+- **One full-quality video per game.** The uploader cuts each recording into back-to-back
+  pieces: one per game (from a few seconds before the countdown to after the win screen) and one
+  per stretch between games (menus, character select). The cuts are lossless copies at
+  keyframes, so together the pieces are exactly the recording, with nothing stored twice. The
+  player shows one game at a time and keeps the next and previous games loaded, so switching
+  games is instant. Times everywhere (games, clips, notes) stay on the session's own timeline.
+  See `server/app/pieces.py`.
+- **Between-game footage is deleted after 30 days** by a storage rule on the `between/` folder
+  (`python upload.py --expire-between 30`). If a game is added or stretched into that footage on
+  the site first, the server copies that piece into the session's own folder, so it's kept.
+- **No light preview any more** (Dec 2026). The uploader still makes a 720p copy on your PC to read
+  players and characters from, but doesn't upload it. Sessions uploaded before then keep their one
+  big original and preview, and the player and clipper still handle them; recordings browsers
+  can't play as they are (not H.264 + AAC) still go up that way, and `--single-file` forces it.
+- **Cutting happens on your PC, not the server.** Your PC already has the files and a
+  much stronger CPU/GPU than a cheap droplet.
 - **The server never streams the big videos itself.** The site hands your browser a temporary,
   private link straight into storage (a "presigned URL"). The droplet's bandwidth and CPU are
   only used for making clips.
@@ -43,12 +52,15 @@ browser, pick In/Out, choose which video and audio to include, and get a share l
   page is just In/Out and Make clip.
 - **No database.** Each session is a folder in the bucket with a `session.json`, and each clip
   gets a small JSON file. Nothing extra to run, back up, or migrate.
-- **One shared password.** Logging in sets a signed cookie for 30 days. Changing
-  `SITE_PASSWORD` logs everyone out.
+- **Three levels of login.** **Pro** (the owner's Discord account, or the old admin password),
+  **Standard** (friends who log in with Discord from an invite link) and **viewers** (the shared
+  `SITE_PASSWORD`: watch and filter, but can't change anything; the server refuses edits from
+  them). Logins are signed cookies that last 30 days. Accounts live in `users.json` in the bucket
+  (no database). Changing `SITE_PASSWORD` logs viewers out.
 - **Share links** look like `https://your.site/c/Xk3...`. Each one forwards to a fresh
   temporary storage link, so links pasted in Discord keep working. They need the site
   password (someone not logged in gets the login page, then the clip).
-- **Public clips.** "Make public" on a clip (on the site or the admin page) lets anyone with
+- **Public clips.** "Make public" on a clip (on the site or the Storage tab) lets anyone with
   its link watch it without the password, e.g. for Discord previews. "Make private" undoes
   it; a viewer who already opened the link keeps the storage link it forwarded them to until
   that expires (`PRESIGN_SECONDS`, 6 hours by default). Set `PUBLIC_CLIP_LINKS=true` to make
@@ -78,6 +90,7 @@ smash-clips/
 │       ├── auth.py           password → signed cookie
 │       ├── storage.py        Spaces/R2 access; describes the bucket layout
 │       ├── clipper.py        builds + runs the ffmpeg command
+│       ├── analysis.py       Analysis notebooks: snaps (stills/GIFs) and the Word export
 │       └── static/           index.html, login.html, app.js, style.css (no build step);
 │                             icons/ = character head icons (from SmashWiki's SSBU head icons)
 └── uploader/
@@ -180,13 +193,33 @@ The clip uses exactly the layout you see (remembered per session in your browser
 puts them back). With **Game video** unticked, the webcams are placed on black. The preview always
 plays all audio mixed; only the checked tracks go in the clip.
 
-### 4. Admin page
-`https://<your site>/admin`, with its own password (`ADMIN_PASSWORD` in the droplet's `.env`;
-empty = admin page off). Shows how much storage each session and clip uses and deletes whole
-sessions (recordings, previews and their clips; you type DELETE to confirm) or single clips,
-and renames sessions and clips (renaming a clip also renames its download file; links keep working).
-Deleting can't be undone, and links to deleted clips stop working. The admin password also
-opens the normal site; your friends' password doesn't open the admin page.
+### 4. Admin mode
+Log in at `https://<your site>/admin` with the admin password (`ADMIN_PASSWORD` in the droplet's
+`.env`; empty = admin off). The admin login lasts 7 days and also opens the normal site, which
+then shows a red **Admin** tag at the top and adds, for admins only:
+- a **Storage** tab: how much storage each session and clip uses; delete whole sessions
+  (recordings, previews and their clips; you type DELETE to confirm) or single clips; rename
+  sessions and clips (renaming a clip also renames its download file; links keep working).
+  Deleting can't be undone, and links to deleted clips stop working.
+- **Sweat mode** in Stats.
+- a **Session / Recap** switch on each session (the recap: the night's highlights, a win/loss
+  square per player per game, everyone's record and characters, team-ups, clips and odds and ends).
+
+Log out (top right) ends every login. Your friends' password doesn't open admin mode.
+
+### 4b. Discord logins and the People tab
+1. At https://discord.com/developers/applications make a **New Application** (any name, e.g.
+   Smash Clips). On its **OAuth2** page copy the **Client ID**, **Reset Secret** and copy the
+   **Client Secret**, and under **Redirects** add `https://<your site>/auth/discord/callback`.
+2. Put them in the droplet's `.env` as `DISCORD_CLIENT_ID` and `DISCORD_CLIENT_SECRET`, then
+   restart (`docker compose up -d`).
+3. Log in at `/admin`, open the **People** tab, type your player name, tick **This is me (Pro)**
+   and make an invite link. Open it and log in with Discord: your account is now Pro.
+4. Make an invite link for each friend (optionally with their player name) and send it to them.
+   Links work once, for 7 days. On first login, anyone without a name is asked "Which player
+   are you?". The People tab can change names, log someone out everywhere, or remove them.
+5. Once you're in with Discord you can empty `ADMIN_PASSWORD`. The site only asks Discord for
+   the account's id, name and avatar (scope `identify`); it never sees Discord passwords.
 
 ### 5. Games found automatically
 While checking/uploading, the uploader listens to the game audio track for Smash's
@@ -208,6 +241,21 @@ without uploading it again:
 python upload.py --game "path\to\recording.mkv" --tracks game,skip,skip --redetect <session id>
 ```
 The session id is in the site's address (`#/s/<id>`). OBS hotkey markers are kept.
+
+A game's end is placed on the "GAME!" text (the sound matches about 1.5 s earlier, so the end is
+moved by `END_LATER` in `detect_games.py`; sessions uploaded before Dec 6 2026 have ends ~1.5 s
+early until they're re-cut, see below).
+
+### 5c. Cutting older sessions into a video per game
+Sessions uploaded before Dec 2026 are one big file. With their recordings still on your PC:
+```bash
+python upload.py --recut-folder "C:\path\to\recordings" --tracks game,skip,skip
+```
+It finds each session's recording by file name, checks it's the same length, cuts it into pieces
+and uploads them. Games edited on the site stay as they are; game ends nobody moved go 1.5 s later.
+Add `--dry-run` to see the pieces first, or use `--recut <session id> --game <file>` for one.
+The old big file and preview are kept until you check the session and run
+`python upload.py --delete-replaced <session id>` (it asks before deleting).
 
 The reference sounds are in `uploader/game_sounds.npz`, built from 32 real games with
 `dev/make_game_sounds.py` (its help explains how to rebuild them with more). Not tested yet:
@@ -280,8 +328,9 @@ characters and winner as they are now: details added or fixed later show up on e
 The home page has three tabs: **Sessions**, **Stats** and **Find**. Both Stats and Find read
 every session's games and clips (`/api/library`, cached for 2 minutes; **Refresh** fetches now).
 The filters are kept in the address, so a view can be bookmarked or pasted to a friend.
-- **Stats** has two views, switched at the bottom of the page (remembered on each device and
-  kept in the link):
+- **Stats** has two views. Everyone sees Fun mode; Sweat mode is only for whoever is logged in
+  with the admin password (the switch at the bottom of the page shows only for them, and the
+  server leaves out who won each game from everyone else's copy of the game list):
   - **🎉 Fun mode** (default): totals, starting with everyone, and nothing about who's better.
     Filter by player, character, mode and dates. Games played, KOs, characters played and
     clips; players by games (split by mode) or KOs; characters by games or KOs, coloured by who
@@ -292,14 +341,12 @@ The filters are kept in the address, so a view can be bookmarked or pasted to a 
     count), KOs for/against; breakdowns by character, opponent and opponent's character;
     win rate per week or month; and the games themselves (tap one to open it at its start).
     **Show** win rate or total wins, **Sort by** win rate, wins or games, and **At least**
-    N games hides small samples. With no player picked, every player is ranked. The first time
-    someone opens Sweat mode they tick a box agreeing to use it responsibly, for learning and
-    improvement. There are no accounts, so this is remembered per browser (a new device, a
-    private window or cleared site data asks again). A reminder under the Fun / Sweat switch
-    always shows in Sweat mode.
+    N games hides small samples. With no player picked, every player is ranked. Admin only: log in at `/admin` first (the admin login lasts 7 days
+    per browser).
   KOs and damage show once games have them (`kos`, `falls`, `sds` and `damage` per player in
   `games.json`, filled in by the uploader from the results screen; they can't be typed in on
-  the site). A game's details on the Games tab list them under "Results screen".
+  the site). For now only Pro accounts see them: the damage tiles on Stats and the "Results
+  screen" line in a game's details on the Games tab.
 - **Find**: clips or games by **character**, **player** (with a character: that player as that
   character), dates, and words in clip titles, session names and player names. Tapping a clip
   or game opens its session at that moment (`#/s/<id>?t=<seconds>`).

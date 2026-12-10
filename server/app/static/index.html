@@ -2,14 +2,23 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <meta name="color-scheme" content="dark">
+  <meta name="darkreader-lock">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Smash Clips</title>
-  <link rel="stylesheet" href="/static/style.css?v=25">
+  <link rel="icon" href="/static/favicon.ico?v=2" sizes="48x48">
+  <link rel="icon" href="/static/favicon.svg?v=2" type="image/svg+xml">
+  <link rel="icon" href="/static/favicon-32.png?v=2" type="image/png" sizes="32x32">
+  <link rel="apple-touch-icon" href="/static/apple-touch-icon.png?v=2">
+  <link rel="stylesheet" href="/static/style.css?v=47">
 </head>
 <body>
   <header class="topbar">
-    <a href="#/" class="brand">Smash Clips</a>
-    <button id="logoutBtn" class="link">Log out</button>
+    <a href="#/" class="brand">Smash Clips <span id="adminTag" class="admin-tag" hidden>Pro</span></a>
+    <span class="topbar-right">
+      <span id="whoAmI" class="who-am-i muted small" hidden></span>
+      <button id="logoutBtn" class="link">Log out</button>
+    </span>
   </header>
 
   <!-- Home: Sessions | Stats | Find (#/, #/stats, #/find) -->
@@ -18,6 +27,8 @@
       <a href="#/" id="homeTabSessions">Sessions</a>
       <a href="#/stats" id="homeTabStats">Stats</a>
       <a href="#/find" id="homeTabFind">Find</a>
+      <a href="#/storage" id="homeTabStorage" hidden>Storage</a>
+      <a href="#/people" id="homeTabPeople" hidden>People</a>
     </nav>
 
     <section id="sessionsPane">
@@ -32,6 +43,21 @@
     <!-- Built by library.js from /api/library -->
     <section id="statsPane" class="lib" hidden></section>
     <section id="findPane" class="lib" hidden></section>
+
+    <!-- Pro only: Discord accounts, invite links, player names (people.js) -->
+    <section id="peoplePane" hidden></section>
+
+    <!-- Admin only: what's stored, rename / delete (storage.js) -->
+    <section id="storagePane" hidden>
+      <div class="row-between">
+        <h2>Storage</h2>
+        <button id="storageRefresh">Refresh</button>
+      </div>
+      <p id="storageTotals" class="muted"></p>
+      <p id="storageErr" class="error" hidden></p>
+      <ul id="storageSessions" class="admin-list"></ul>
+      <p id="storageEmpty" class="muted" hidden>No sessions.</p>
+    </section>
   </main>
 
   <!-- One session. Desktop: player + controls on the left (never scroll away), Clips | Games
@@ -42,7 +68,7 @@
         <a href="#/" class="back">&larr; All sessions</a>
         <h2 id="sessionTitle"></h2>
         <button id="qualityBtn" class="quality-btn small-btn" hidden></button>
-        <button id="keysBtn" class="small-btn keys-btn" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts">Keys</button>
+        <span id="viewSwitchBox" class="view-switch-box" hidden></span>
       </div>
 
       <div class="player-sticky">
@@ -65,6 +91,10 @@
         </div>
 
         <!-- Timeline: games as bands, clips as dots, In/Out range with draggable handles -->
+        <div class="tl-bar">
+          <span id="tlLabel" class="tl-label"></span>
+          <button id="wholeBtn" class="small-btn" type="button" hidden aria-pressed="false">Whole session</button>
+        </div>
         <div id="timeline" class="timeline">
           <div id="tlTrack" class="tl-track">
             <div id="tlRange" class="tl-range" hidden></div>
@@ -84,10 +114,14 @@
           <button data-frames="1" title="Shortcut: .">+1 frame</button>
           <button data-nudge="1" title="Shortcut: →">+1s</button>
           <button data-nudge="5" class="wide-only" title="Shortcut: L">+5s</button>
+          <!-- Shows / hides the In/Out card below (remembered per browser; I or O opens it) -->
+          <button id="clipToggle" class="clip-toggle" type="button" aria-pressed="false" aria-controls="clipControls"
+                  title="Show the clip controls (In / Out, Make clip)">&#9986;<span class="clip-word"> Clip</span></button>
+          <a href="#" id="keysLink" class="keys-link" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts">?</a>
         </div>
       </div>
 
-      <section class="card controls">
+      <section id="clipControls" class="card controls" hidden>
         <div class="inout">
           <div>
             <button id="setInBtn" class="primary" title="Shortcut: I">Set In</button>
@@ -125,9 +159,15 @@
       </section>
 
       <div id="markers" class="markers" hidden></div>
+
+      <!-- Analysis room (Pro): replaces the In/Out card while a notebook is open. analysis.js -->
+      <section id="anCard" class="card an-card" hidden></section>
     </div>
 
     <aside class="session-side">
+      <!-- Desktop: an arrow on the panel's edge hides / shows it (B) -->
+      <button id="sideBtn" class="side-handle" type="button" aria-pressed="false" title="Hide the side panel (B)"
+              aria-label="Hide the side panel">&rsaquo;</button>
       <div class="side-tabs" role="tablist">
         <button id="tabClips" role="tab" aria-selected="true">Clips <span id="clipCount" class="count"></span></button>
         <button id="tabGames" role="tab" aria-selected="false">Games <span id="gameCount" class="count"></span></button>
@@ -146,13 +186,24 @@
       </div>
     </aside>
 
+    <!-- Analysis notebook (Pro): replaces the Clips | Games | Players panel. analysis.js -->
+    <aside id="anSide" class="session-side an-side" hidden></aside>
+
+    <!-- Night recap (admin only): replaces the player and sidebar while it's on. recap.js -->
+    <section id="recapView" class="recap-view" hidden></section>
+
     <datalist id="charList"></datalist>
     <datalist id="rosterList"></datalist>        <!-- everyone who's ever played (Players tab) -->
     <datalist id="sessionPlayerList"></datalist> <!-- this session's players (name boxes in games) -->
   </main>
 
-  <script src="/static/games.js?v=17"></script>
-  <script src="/static/library.js?v=8"></script>
-  <script src="/static/app.js?v=23"></script>
+  <script src="/static/player.js?v=2"></script>
+  <script src="/static/games.js?v=27"></script>
+  <script src="/static/library.js?v=22"></script>
+  <script src="/static/recap.js?v=5"></script>
+  <script src="/static/storage.js?v=1"></script>
+  <script src="/static/people.js?v=2"></script>
+  <script src="/static/analysis.js?v=4"></script>
+  <script src="/static/app.js?v=32"></script>
 </body>
 </html>

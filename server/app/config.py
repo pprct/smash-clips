@@ -17,13 +17,19 @@ def _bool(name, default):
 class Settings:
     def __init__(self):
         # --- Login -----------------------------------------------------------
-        # One shared password for the friend group.
-        self.site_password = _env("SITE_PASSWORD", required=True)
+        # One shared password for the friend group. Leave empty to switch it off once
+        # everyone logs in with Discord (below).
+        self.site_password = _env("SITE_PASSWORD", "")
         # Random string used to sign login cookies. Changing it logs everyone out.
         self.secret_key = _env("SECRET_KEY", required=True)
         # Separate password for the admin page (/admin: delete sessions and clips).
         # Leave empty to switch the admin page off.
         self.admin_password = _env("ADMIN_PASSWORD", "")
+        # Personal logins with Discord (People tab: invite links, player names, Pro).
+        # From the app made at https://discord.com/developers/applications (OAuth2 page).
+        # Its redirect must be https://<your site>/auth/discord/callback.
+        self.discord_client_id = _env("DISCORD_CLIENT_ID", "")
+        self.discord_client_secret = _env("DISCORD_CLIENT_SECRET", "")
         # Days a login lasts before asking for the password again.
         self.login_days = int(_env("LOGIN_DAYS", "30"))
         # Only send the cookie over HTTPS. Set to false for local testing on http://.
