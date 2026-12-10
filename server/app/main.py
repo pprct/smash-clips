@@ -243,8 +243,44 @@ def set_my_player(request: Request, body: PlayerBody):
 
 def _roster_spelling(name):
     """The roster's spelling of a name (ignoring case), so "sam" links to "Sam"."""
-    roster = (storage.get_json("roster.json") or {"players": {}})["players"]
-    return next((n for n in roster if n.lower() == name.lower()), name)
+    return _spellings().get(name.lower(), name)
+
+
+def _merge_case_dupes(players):
+    """Names that differ only in capitals ("Shelly", "shelly") are one person. Keep the
+    spelling seen most recently (the one new games use) and fold the others into it."""
+    by_key = {}
+    for name in sorted(players, key=lambda n: players[n].get("last_seen", ""), reverse=True):
+        by_key.setdefault(name.lower(), []).append(name)
+    out = {}
+    for name in players:  # keep the file's order
+        keep, *rest = by_key[name.lower()]
+        if keep in out:
+            continue
+        entry = dict(players[keep])
+        for other in rest:
+            e = players[other]
+            if e.get("other"):
+                entry["other"] = True
+            if e.get("last_character") and not entry.get("last_character"):
+                entry["last_character"] = e["last_character"]
+            for a in e.get("aliases") or []:
+                if a.lower() != keep.lower() and a not in entry.setdefault("aliases", []):
+                    entry["aliases"] = (entry["aliases"] + [a])[-20:]
+        out[keep] = entry
+    return out
+
+
+def _load_roster():
+    """roster.json with case-only duplicates merged (saved that way on its next write)."""
+    roster = storage.get_json("roster.json") or {"players": {}}
+    roster["players"] = _merge_case_dupes(roster.get("players") or {})
+    return roster
+
+
+def _spellings():
+    """{lowercase name: the roster's spelling}."""
+    return {n.lower(): n for n in _load_roster()["players"]}
 
 
 @app.get("/healthz")
@@ -676,7 +712,7 @@ def people(request: Request):
     users = sorted(data["users"].values(), key=lambda u: (u.get("player") or u.get("display") or "").lower())
     invites = [{"token": t, "link": str(request.url_for("invite_link", token=t)), **i}
                for t, i in data["invites"].items() if acc.invite_valid(i)]
-    roster = (storage.get_json("roster.json") or {"players": {}})["players"]
+    roster = _load_roster()["players"]
     return {"me": me["id"] if me else None, "users": [acc.public_view(u) for u in users],
             "invites": sorted(invites, key=lambda i: i["created"], reverse=True),
             "roster": sorted(roster, key=str.lower), "discord": auth.discord_enabled(settings),
@@ -931,13 +967,19 @@ def save_games(sid: str, body: GamesBody):
     except (ValueError, TypeError) as e:
         raise HTTPException(400, str(e))
     cleaned.sort(key=lambda g: g["start"] if g["start"] is not None else (g["end"] or 0))
+    # Names ignore capitals: "Shelly" typed here is the roster's "shelly", so Stats sees one person.
+    spelling = _spellings()
+    for g in cleaned:
+        for p in g["players"]:
+            p["name"] = spelling.get(p["name"].lower(), p["name"])
+    body_players = None if body.players is None else [spelling.get(n.strip().lower(), n) for n in body.players]
     with _games_lock:
         current = _load_games(sid, session)
         if body.version != current["version"]:
             return JSONResponse({"detail": "Someone else just changed these games.", "games": current["games"],
                                  "games_version": current["version"], "players": current["players"]}, status_code=409)
         # Anyone named in a game is one of the session's players, even if the list missed them.
-        players = gm.clean_session_players([*(body.players if body.players is not None else current["players"]),
+        players = gm.clean_session_players([*(body_players if body_players is not None else current["players"]),
                                             *(p["name"] for g in cleaned for p in g["players"])])
         data = {"version": current["version"] + 1, "games": cleaned, "players": players,
                 "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
@@ -982,10 +1024,11 @@ def _remember_players(games, names=()):
     if not players:
         return
     with _games_lock:
-        roster = storage.get_json("roster.json") or {"players": {}}
+        roster = _load_roster()
+        spelling = {n.lower(): n for n in roster["players"]}
         now = datetime.now(timezone.utc).isoformat(timespec="seconds")
         for p in players:
-            entry = roster["players"].setdefault(p["name"], {})
+            entry = roster["players"].setdefault(spelling.setdefault(p["name"].lower(), p["name"]), {})
             entry["last_seen"] = now
             if p["character"]:
                 entry["last_character"] = p["character"]
@@ -1020,7 +1063,7 @@ def _played_at(session, seconds):
     return (start + timedelta(seconds=seconds or 0)).isoformat(timespec="seconds")
 
 
-def _session_library(s, public_ids):
+def _session_library(s, public_ids, spelling=None):
     sid = s["id"]
     games = _load_games(sid, s)["games"]
     numbers = {w[0]["id"]: i + 1 for i, w in enumerate(gm.game_windows(games))}
@@ -1029,7 +1072,10 @@ def _session_library(s, public_ids):
     out_games = {}
     for g in games:
         out_games[g["id"]] = {
-            **{k: g.get(k) for k in ("id", "name", "start", "end", "mode", "players", "winner")},
+            **{k: g.get(k) for k in ("id", "name", "start", "end", "mode", "winner")},
+            # One spelling per person, whatever capitals an older save used.
+            "players": [{**p, "name": (spelling or {}).get((p.get("name") or "").lower(), p.get("name"))}
+                        for p in g.get("players") or []],
             **session_info, "number": numbers.get(g["id"]), "label": gm.game_label(games, g),
             "played_at": _played_at(s, g.get("start") or g.get("end")), "clip_ids": []}
     out_clips = []
@@ -1052,8 +1098,9 @@ def library(request: Request, refresh: bool = False):
         if refresh or not _library["data"] or time.time() - _library["at"] >= LIBRARY_SECONDS:
             sessions = _all_sessions(force=refresh)
             public_ids = _public_clip_ids()
+            spelling = _spellings()
             with ThreadPoolExecutor(8) as pool:
-                parts = list(pool.map(lambda s: _session_library(s, public_ids), sessions))
+                parts = list(pool.map(lambda s: _session_library(s, public_ids, spelling), sessions))
             data = {"games": [g for gs, _ in parts for g in gs], "clips": [c for _, cs in parts for c in cs],
                     "characters": gm.CHARACTERS, "other_players": _other_players()}
             _library.update(at=time.time(), data=data)
@@ -1067,7 +1114,7 @@ def library(request: Request, refresh: bool = False):
 
 @app.get("/api/meta")
 def meta():
-    roster = (storage.get_json("roster.json") or {"players": {}})["players"]
+    roster = _load_roster()["players"]
     names = sorted(roster, key=lambda n: roster[n].get("last_seen", ""), reverse=True)
     return {"characters": gm.CHARACTERS,
             "roster": [{"name": n, "last_character": roster[n].get("last_character", ""),
@@ -1076,7 +1123,7 @@ def meta():
 
 def _other_players():
     """Names marked "Other" (people who don't play with us often): Stats counts them together."""
-    roster = (storage.get_json("roster.json") or {"players": {}})["players"]
+    roster = _load_roster()["players"]
     return sorted(n for n, e in roster.items() if e.get("other"))
 
 
@@ -1091,7 +1138,7 @@ def set_roster_player(name: str, body: RosterBody):
     if not name:
         raise HTTPException(400, "No name.")
     with _games_lock:
-        roster = storage.get_json("roster.json") or {"players": {}}
+        roster = _load_roster()
         key = next((n for n in roster["players"] if n.lower() == name.lower()), name)
         entry = roster["players"].setdefault(key, {})
         if body.other:
