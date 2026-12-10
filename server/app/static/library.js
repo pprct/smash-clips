@@ -993,7 +993,7 @@ function rosterChart(ps, q, change) {
         el("span", { className: "muted small", textContent: pct ? " top 3" : " games" })));
   }));
   return el("section", { className: "card lib-section" },
-    el("div", { className: "row-between wrap" }, el("h3", { textContent: "Top 3 characters vs the rest" }),
+    el("div", { className: "row-between wrap" }, el("h3", { textContent: "Character Loyalty by Player" }),
       seg("", pct ? "pct" : "games", [["games", "Games"], ["pct", "100%"]], (v) => change({ rs: v }))),
     el("div", { className: "rt-key muted small" },
       ...["1st", "2nd", "3rd"].map((t, i) => el("span", {}, el("i", { style: `opacity:${TOP_SHADES[i]}` }), t)),
@@ -1021,7 +1021,7 @@ function sharedChart(ps, entries, change) {
   const tick = yHi > 3 ? 0.5 : 0.25;
   for (let v = 1; v <= yHi + 1e-9; v += tick) yTicks.push([v, String(Math.round(v * 100) / 100)]);
   return quadChart({
-    title: "Character popularity vs how shared it is",
+    title: "Group Character Popularity",
     quads: { tr: ["Crowd favourite", "popular, in several people's rotation"], br: ["Someone's main", "popular, really one person's"],
       tl: ["Group side pick", "not played much, but shared"], bl: ["Deep cut", "one person, now and then"] },
     pts: pts.sort((a, b) => b.x - a.x).map((p) => ({ ...p, color: p.y >= 1.5 ? "#9887ef" : "#3d4a66", small: true,
