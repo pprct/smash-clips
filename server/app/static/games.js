@@ -12,7 +12,7 @@ const MAX_PLAYERS = 4;
 
 let gameMeta = { characters: [], roster: [] };  // all fighters + remembered player names
 let editing = null;      // the game opened in the Games tab: { id, unlocked: {start, end} }
-let gameFilter = "all";  // "all" | "needs" (games with no players yet); edit mode only
+let gameFilter = "all";  // "all" | "needs" (no players yet) | "stats" (KOs/damage missing, Pro); edit mode only
 let gamesEdit = false;   // "Edit games" on: the open game shows its editor, plus filters and + Add game
 let nowGameId = null;    // the game on screen right now
 let lastPaneScroll = 0;  // when the person last scrolled the Games list themselves
@@ -31,18 +31,45 @@ function playerText(p) {
   if (p.name && p.character) return `${p.name} (${p.character})`;
   return p.name || p.character || "?";
 }
-// KOs, falls, self-destructs and damage the uploader read off the results screen (read-only).
-function resultsLine(g) {
-  if (!isAdmin) return [];  // Pro-only while KOs and damage are tried out
-  const bits = (g.players || []).filter((p) => p.kos != null || p.damage != null).map((p) => {
-    const parts = [];
-    if (p.kos != null) parts.push(`${p.kos} KO${p.kos === 1 ? "" : "s"}`);
-    if (p.falls != null) parts.push(`${p.falls} fall${p.falls === 1 ? "" : "s"}`);
-    if (p.sds) parts.push(`${p.sds} SD${p.sds === 1 ? "" : "s"}`);
-    if (p.damage != null) parts.push(`${p.damage}% dealt`);
-    return `${p.name || p.character || "?"}: ${parts.join(", ")}`;
-  });
-  return bits.length ? [el("p", { className: "muted small", textContent: `Results screen: ${bits.join(" · ")}` })] : [];
+// KOs, falls, self-destructs and damage dealt: read off the results screen by the uploader,
+// fixable in edit mode. Pro-only while they're tried out.
+const STAT_FIELDS = [["kos", "KOs", 99], ["falls", "Falls", 99], ["sds", "SDs", 99], ["damage", "Dmg %", 9999]];
+const statPlayers = (g) => (g.players || []).filter((p) => p.name || p.character);
+// A game with players where someone is missing KOs or damage.
+const needsStats = (g) => statPlayers(g).length > 0 && statPlayers(g).some((p) => p.kos == null || p.damage == null);
+
+function statsEditor(g, changed) {
+  if (!isAdmin) return [];
+  const ps = statPlayers(g);
+  if (!ps.length) return [];
+  const note = el("p", { className: "muted small stats-note" });
+  const check = () => {  // every fall is someone's KO or a self-destruct
+    const full = ps.every((p) => ["kos", "falls", "sds"].every((f) => Number.isInteger(p[f])));
+    const sum = (f) => ps.reduce((s, p) => s + p[f], 0);
+    note.textContent = full && sum("falls") !== sum("kos") + sum("sds")
+      ? `Doesn't add up: ${sum("falls")} falls, but ${sum("kos")} KOs + ${sum("sds")} SDs.` : "";
+  };
+  const cell = (p, [field, label, max]) => {
+    const input = el("input", { type: "number", min: "0", max: String(max), step: "1", inputMode: "numeric",
+      value: p[field] ?? "", placeholder: "–", className: `stat-input${p[field] == null ? " missing" : ""}`,
+      "aria-label": `${p.name || p.character} ${label}` });
+    input.onchange = () => {
+      const v = input.value.trim() === "" ? null : Math.round(Number(input.value));
+      if (v != null && !(v >= 0 && v <= max)) { input.value = p[field] ?? ""; setSaveStatus(`${label} must be between 0 and ${max}.`, true); return; }
+      if (v == null) delete p[field]; else p[field] = v;
+      input.value = v ?? "";
+      input.classList.toggle("missing", v == null);
+      check();
+      changed();
+    };
+    return input;
+  };
+  check();
+  return [el("div", { className: "edit-label", textContent: "KOs and damage" }),
+    el("div", { className: "stats-grid" },
+      el("span", {}), ...STAT_FIELDS.map(([, label]) => el("span", { className: "muted small stats-head", textContent: label })),
+      ...ps.flatMap((p) => [el("span", { className: "stats-name", textContent: p.name || p.character }), ...STAT_FIELDS.map((f) => cell(p, f))])),
+    note];
 }
 const teamNames = (g, team) => (g.players || []).filter((p) => p.team === team && (p.name || p.character)).map((p) => p.name || p.character).join(" & ");
 
@@ -282,12 +309,14 @@ function renderGames() {
   const box = $("gamesPanel");
   const wins = gameWindows();
   const needs = wins.filter((w) => !w.g.players.some((p) => p.name || p.character)).length;
+  const statsNeeded = wins.filter((w) => needsStats(w.g)).length;
   const counts = clipCounts();
   $("gameCount").textContent = wins.length || "";
   refreshPlayerLists();
 
   const rows = wins
-    .filter((w) => !gamesEdit || gameFilter === "all" || !w.g.players.some((p) => p.name || p.character) || (editing && editing.id === w.g.id))
+    .filter((w) => !gamesEdit || gameFilter === "all" || (editing && editing.id === w.g.id) ||
+      (gameFilter === "stats" ? needsStats(w.g) : !w.g.players.some((p) => p.name || p.character)))
     .map((w) => gameRow(w, counts[w.g.id] || 0));
   const chip = (key, label) => el("button", { className: `chip${gameFilter === key ? " on" : ""}`, textContent: label,
     onclick: () => { gameFilter = key; renderGames(); } });
@@ -301,6 +330,7 @@ function renderGames() {
     ...(gamesEdit ? [el("div", { className: "chips games-edit-bar" },
       chip("all", "All"),
       chip("needs", `Needs players${needs ? ` (${needs})` : ""}`),
+      ...(isAdmin ? [chip("stats", `KOs/damage needed${statsNeeded ? ` (${statsNeeded})` : ""}`)] : []),
       el("span", { className: "np-spacer" }),
       el("button", { className: "small-btn", textContent: "+ Add game", title: "Add a game starting at the current time", onclick: addGame })),
     paintStatus(el("p", { className: "save-status muted small" }))] : []),
@@ -633,7 +663,7 @@ function editor(g) {
       } }),
     ...(modeToggle ? [modeToggle] : []),
     ...(teamWinner ? [teamWinner] : []),
-    ...resultsLine(g),
+    ...statsEditor(g, changed),
     el("div", { className: "edit-buttons" },
       clipGameButton(g),
       el("span", { className: "np-spacer" }),
