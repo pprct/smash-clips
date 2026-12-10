@@ -12,8 +12,10 @@ A game:
    "start": 30.6, "end": 156.6,          # seconds; either can be null if unknown
    "mode": "1v1" | "ffa" | "teams",      # 2 players = 1v1, 3 = ffa, 4 = teams (default) or ffa
    "players": [{"name": "Sam", "character": "Kirby", "team": "red", "kos": 3}, ...],   # 0-4 players
-                                         # optional, not entered on the site yet: kos (KOs this
-                                         # player scored), damage (percent they dealt)
+                                         # optional, read off the results screen by the uploader
+                                         # (not entered on the site): kos (KOs this player
+                                         # scored), falls (times KO'd), sds (self-destructs),
+                                         # damage (percent they dealt)
    "winner": {"player": 0} | {"team": "red"} | null}
 """
 import secrets
@@ -143,11 +145,13 @@ def clean(game, duration, number):
                 players[-1]["char_read"] = char_read
             if p.get("random") is True and char:  # picked Random; `character` is what they got
                 players[-1]["random"] = True
-            if p.get("kos") not in (None, ""):  # KOs scored, kept for the Stats tab
-                kos = int(p["kos"])
-                if not 0 <= kos <= 99:
-                    raise ValueError(f"{label}: KOs must be between 0 and 99.")
-                players[-1]["kos"] = kos
+            # KOs scored, times KO'd ("falls") and self-destructs, from the results screen
+            for field, what in (("kos", "KOs"), ("falls", "Falls"), ("sds", "Self-destructs")):
+                if p.get(field) not in (None, ""):
+                    v = int(p[field])
+                    if not 0 <= v <= 99:
+                        raise ValueError(f"{label}: {what} must be between 0 and 99.")
+                    players[-1][field] = v
             if p.get("damage") not in (None, ""):  # percent dealt, for Stats records
                 damage = round(float(p["damage"]), 1)
                 if not 0 <= damage <= 9999:

@@ -636,10 +636,14 @@ kbd { display: inline-block; min-width: 1.6em; padding: 1px 6px; border: 1px sol
 .rt-seg img { width: 22px; height: 22px; object-fit: contain; }
 .rt-n { font-size: 13px; font-weight: 700; color: #fff; text-shadow: 0 1px 2px #0009; font-variant-numeric: tabular-nums; }
 .rt-rest { font-size: 12px; font-weight: 700; color: var(--muted); }
-.rt-key { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 6px; }
-.rt-key span { display: inline-flex; align-items: center; gap: 6px; }
-.rt-key i { width: 12px; height: 12px; border-radius: 3px; background: var(--muted); display: inline-block; }
-.rt-key i.rest { background: #3a4150; }
+.rt-card { position: relative; }
+.rt-more { cursor: help; }
+.rt-more:hover .rt-fill, .rt-more:focus-visible .rt-fill { filter: brightness(1.35); }
+.rt-tip { z-index: 5; gap: 4px; min-width: 200px; }
+.rt-tip-list { display: grid; grid-template-columns: 1fr; gap: 3px; margin-top: 4px; max-height: 320px; overflow-y: auto; }
+.rt-tip-row { display: grid; grid-template-columns: 20px 1fr auto; align-items: center; gap: 8px; }
+.rt-tip-row img { width: 20px; height: 20px; object-fit: contain; }
+.rt-tip-row strong { font-variant-numeric: tabular-nums; }
 @media (max-width: 600px) {
   .rt-row { grid-template-columns: 1fr auto; gap: 4px 8px; }
   .rt-bar { grid-column: 1 / -1; grid-row: 2; height: 28px; }

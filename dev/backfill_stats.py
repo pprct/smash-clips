@@ -1,0 +1,81 @@
+"""Fill in KOs, falls, self-destructs and damage for sessions that were uploaded before the
+uploader read them, straight from the recordings in the bucket (nothing to download first).
+
+    python dev/backfill_stats.py                      # every session with games, dry run
+    python dev/backfill_stats.py 2026-12-03-2v2-test-22ed --save
+
+Reads each game's results screen from the session's original recording (ffmpeg reads just
+the seconds it needs over a temporary link) and prints what it found. With --save it writes
+games.json like a site edit does (a new version, the old one kept in games-history/), and
+only adds numbers: players, characters, winners and any numbers already there are left as
+they are. If someone saves the session on the site meanwhile, that session is skipped.
+Reads the storage keys from uploader/uploader.env, like the uploader.
+"""
+import argparse
+import json
+import os
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "uploader"))
+from upload import games_file, load_env_file, need, put_games_file, site_roster  # noqa: E402
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("sessions", nargs="*", help="session ids (default: every session with games)")
+    p.add_argument("--save", action="store_true", help="write the numbers to games.json (default: only print)")
+    p.add_argument("--env", type=Path, default=ROOT / "uploader" / "uploader.env")
+    args = p.parse_args()
+    load_env_file(args.env)
+
+    import boto3
+    from botocore.config import Config
+    import read_games
+    s3 = boto3.client("s3", endpoint_url=need("S3_ENDPOINT"), region_name=os.environ.get("S3_REGION", "auto"),
+                      aws_access_key_id=need("S3_ACCESS_KEY"), aws_secret_access_key=need("S3_SECRET_KEY"),
+                      config=Config(signature_version="s3v4", s3={"addressing_style": "path"}))
+    bucket = need("S3_BUCKET")
+    roster = site_roster(args)
+    chars = read_games.Characters(read_games.site_games().CHARACTERS)
+
+    def get_json(key):
+        try:
+            return json.loads(s3.get_object(Bucket=bucket, Key=key)["Body"].read())
+        except s3.exceptions.NoSuchKey:
+            return None
+
+    ids = args.sessions
+    if not ids:
+        pages = s3.get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix="sessions/", Delimiter="/")
+        ids = [c["Prefix"].split("/")[1] for page in pages for c in page.get("CommonPrefixes", [])]
+
+    for sid in ids:
+        session, saved = get_json(f"sessions/{sid}/session.json"), get_json(f"sessions/{sid}/games.json")
+        original = ((session or {}).get("original") or {}).get("game")
+        if not saved or not saved.get("games") or not original:
+            print(f"{sid}: no saved games or no original recording, skipped.")
+            continue
+        url = s3.generate_presigned_url("get_object", Params={"Bucket": bucket, "Key": original}, ExpiresIn=6 * 3600)
+        games, filled = saved["games"], 0
+        print(f"{sid}: {len(games)} game(s)")
+        for i, g in enumerate(games, start=1):
+            n = len(g.get("players") or [])
+            stats = read_games.read_stats(url, g["end"], n, chars) if g.get("end") is not None and n else None
+            if read_games.fill_stats(g, stats, roster):
+                filled += 1
+            print(f"  Game {i}: {read_games.describe(g) if stats else 'no results screen'}", flush=True)
+        if not args.save or not filled:
+            print(f"  {filled} game(s) got numbers{'' if args.save else ' (dry run, nothing saved)'}.")
+            continue
+        latest = get_json(f"sessions/{sid}/games.json")
+        if (latest or {}).get("version") != saved.get("version"):
+            print("  Someone changed the games on the site meanwhile, so nothing was saved. Run it again.")
+            continue
+        put_games_file(s3, bucket, sid, games_file(games, saved.get("version", 0) + 1, saved.get("players", [])))
+        print(f"  Saved: {filled} game(s) got numbers.")
+
+
+if __name__ == "__main__":
+    main()

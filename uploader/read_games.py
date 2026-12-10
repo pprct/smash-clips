@@ -650,6 +650,207 @@ def read_places(path, end, n, chars):
     return [int(p) for p in places]
 
 
+# ---------------------------------------------------------------------------
+# The results screen's stats: KOs, falls, self-destructs and damage dealt
+# ---------------------------------------------------------------------------
+# Each player's results panel shows one of two pages (it often opens on "numbers" and turns
+# into "icons" a second later):
+#   * "icons": KOs and Falls as rows of stock icons (one per KO / fall), then the number of
+#     Self-Destructs and "Damage Given 309%";
+#   * "numbers": "Out at 3:36", then KOs, Falls and SDs as plain numbers (falls and SDs
+#     negative). No damage on this one.
+# A panel turns into "READY FOR THE NEXT BATTLE" as soon as its player presses A, sometimes
+# within half a second, so the screen is read 10 times a second and each panel is taken
+# from the frames that still show it.
+STAT_LABELS = (("selfdes", "sd"), ("damagegiv", "given"), ("damagetak", "taken"),
+               ("kos", "kos"), ("falls", "falls"), ("sds", "sds"))
+
+
+def stats_panels(n):
+    """(left edges, width) of the results panels by number of players (720p)."""
+    if n == 2:
+        return [193, 697], 385
+    if n == 3:
+        return [48, 448, 848], 388
+    if n == 4:
+        return [24 + k * 307 for k in range(4)], 307
+    return None, None
+
+
+def stat_label(text):
+    k = key(text)
+    for start, name in STAT_LABELS:
+        if k == start or (len(start) > 4 and k.startswith(start)):
+            return name
+    return None
+
+
+def bigger(img):
+    """A small crop at twice the size with a margin: lone digits read much better."""
+    if img.size == 0:
+        return img
+    import cv2
+    img = cv2.resize(img, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
+    return cv2.copyMakeBorder(img, 10, 10, 20, 20, cv2.BORDER_REPLICATE)
+
+
+def white_only(img):
+    """Only the white digits, black on white (drops logos and coloured backgrounds)."""
+    if img.size == 0:
+        return img
+    out = 255 - (img.min(axis=2) > 185).astype(np.uint8) * 255
+    return np.dstack([out] * 3)
+
+
+def number_text(text):
+    """OCR text with full-width digits made plain and its ways of writing 0 and - fixed."""
+    import unicodedata
+    text = unicodedata.normalize("NFKC", text or "").replace("一", "-").replace("_", "-")
+    return re.sub(r"[。oO〇Q()]", "0", text)
+
+
+def read_number(crops):
+    """The first whole number read from any of these crops (each tried as is and white-only)."""
+    for crop in crops:
+        for f in (white_only, lambda c: c):
+            digits = re.sub(r"[^\d-]", "", number_text(read_text(bigger(f(crop)))))
+            if m := re.fullmatch(r"-?(\d{1,3})", digits):
+                return int(m.group(1))
+    return None
+
+
+def count_icons(band):
+    """Stock icons in one row of a panel: runs of columns that stand out from the row's colour."""
+    if band.size == 0:
+        return None
+    bg = np.median(band.reshape(-1, 3), axis=0)
+    differs = np.abs(band.astype(int) - bg).sum(axis=2) > 90
+    cols = list(differs.sum(axis=0) >= max(3, band.shape[0] * 0.25)) + [False]
+    runs, start = [], None
+    for x, on in enumerate(cols):
+        if on and start is None:
+            start = x
+        elif not on and start is not None:
+            if runs and start - runs[-1][1] <= 3:  # a thin gap inside one icon
+                runs[-1] = (runs[-1][0], x)
+            else:
+                runs.append((start, x))
+            start = None
+    return sum(1 for a, b in runs if b - a >= 6)
+
+
+def panel_header(toks, lo, hi, chars):
+    """The character and nickname at the top of one results panel."""
+    top = [t for t in toks if lo <= t["cx"] < hi and t["cy"] < 180]
+    found = find_characters(top, chars)
+    used = set().union(*(idx for _, _, idx in found)) if found else set()
+    names = [t for i, t in enumerate(top) if i not in used and 110 < t["cy"] < 168
+             and not JUNK.match(t["text"].strip()) and len(key(t["text"])) >= 1
+             and not re.search(r"global|power|[\d,]{5}", t["text"], re.I)]  # "Global Smash Power"
+    return (found[0][0] if len(found) == 1 else None,
+            max(names, key=lambda t: t["cy"])["text"].strip() if names else "")
+
+
+def read_stats_frame(img, n, chars, toks=None):
+    """One results-screen frame: {panel index: {character, read, kos, falls, sds, damage}} for
+    every panel still showing its stats."""
+    lefts, width = stats_panels(n)
+    if not lefts:
+        return {}
+    toks = tokens(img) if toks is None else toks
+    out = {}
+    for k, lo in enumerate(lefts):
+        labels = {}
+        for t in toks:
+            if lo - 5 <= t["x0"] < lo + width / 2 and (name := stat_label(t["text"])) and name not in labels:
+                labels[name] = t
+        if not {"kos", "falls", "sd", "given"} <= set(labels):
+            continue
+        ys = [labels[name]["y0"] for name in ("kos", "falls", "sd", "given")]
+        if ys != sorted(ys):
+            continue
+        x0 = int(labels["kos"]["x0"]) - 4
+        x1 = x0 + (282 if n == 4 else 360)
+
+        def between(a, b):
+            return img[int(labels[a]["y1"]) + 3:int(labels[b]["y0"]) - 3, x0:x1]
+        sd_row = img[int(labels["sd"]["y1"]) + 1:int(labels["given"]["y0"]) - 1]
+        top = int(labels["given"]["y1"])
+        bottom = int(labels["taken"]["y0"]) if "taken" in labels else top + 40
+        damage = next((t["text"] for t in toks if x0 + 100 <= t["cx"] < x1 and top - 4 <= t["cy"] <= bottom + 4
+                       and "%" in t["text"]), None)
+        damage = re.sub(r"\D", "", number_text(damage.split("%")[0])) if damage else ""
+        character, read = panel_header(toks, lo, lo + width, chars)
+        out[k] = {"character": character, "read": read,
+                  "kos": count_icons(between("kos", "falls")), "falls": count_icons(between("falls", "sd")),
+                  "sds": read_number([sd_row[:, x1 - 74:x1 - 4], sd_row[:, x1 - 56:x1 - 8]]),
+                  "damage": int(damage) if damage else
+                  read_number([img[top + 1:bottom - 1, x1 - 140:x1 - 30]])}
+    return out or read_stats_numbers(img, n, chars, toks)
+
+
+def read_stats_numbers(img, n, chars, toks):
+    """The "numbers" layout. Its row labels show on one panel only, but the rows line up."""
+    lefts, width = stats_panels(n)
+    rows = {}
+    for t in toks:
+        if (name := stat_label(t["text"])) in ("kos", "falls", "sds") and name not in rows:
+            rows[name] = int(t["cy"])
+    if set(rows) != {"kos", "falls", "sds"} or not rows["kos"] < rows["falls"] < rows["sds"]:
+        return {}
+    out = {}
+    for k, lo in enumerate(lefts):
+        hi = int(lo + width)
+        kos, falls, sds = (read_number([img[rows[r] - 17:rows[r] + 17, hi - 95:hi - 36]])
+                           for r in ("kos", "falls", "sds"))
+        if None in (kos, falls, sds):
+            continue  # "READY FOR THE NEXT BATTLE"
+        character, read = panel_header(toks, lo, hi, chars)
+        out[k] = {"character": character, "read": read, "kos": kos, "falls": falls, "sds": sds, "damage": None}
+    return out
+
+
+def find_results(path, end):
+    """When the results panels first show after `end` (their "KOs" and "Falls"), or None."""
+    for t, img in frames(path, end + 6, 30, 3, 300, 640):
+        found = {stat_label(x["text"]) for x in tokens(img)}
+        if "kos" in found and "falls" in found:
+            return t
+    return None
+
+
+def read_stats(path, end, n, chars):
+    """Each results panel's stats, left to right: [{character, read, kos, falls, sds, damage}
+    or None for a panel that went before it could be read], or None without a results screen.
+    A number counts once two frames agree on it."""
+    if not stats_panels(n)[0] or (first := find_results(path, end)) is None:
+        return None
+    seen = []
+    for t, img in frames(path, first - 0.7, 4, 10):
+        seen.append(read_stats_frame(img, n, chars))
+        # The screen often opens on the "numbers" version and turns into the "icons" one (with
+        # damage) a second later. Done once every panel has had its damage read twice, has
+        # gone, or never showed up.
+        if all(sum(s.get(k, {}).get("damage") is not None for s in seen) >= 2 or
+               (len(seen) >= 3 and t > first + 0.3 and not any(k in s for s in seen[-3:])) for k in range(n)):
+            break
+    out = []
+    for k in range(n):
+        reads = [s[k] for s in seen if k in s]
+        if not reads:
+            out.append(None)
+            continue
+        panel = {f: vote([r[f] for r in reads]) for f in ("character", "read")}
+        for f in ("kos", "falls", "sds", "damage"):  # vote() skips 0s, so not used here
+            counts = Counter(r[f] for r in reads if r[f] is not None).most_common(1)
+            panel[f] = counts[0][0] if counts and counts[0][1] >= 2 else None
+        if None in (panel["kos"], panel["falls"]):
+            out.append(None)
+        else:
+            out.append(panel)
+    return out
+
+
 def banner_settles(banner, panels):
     """Whether the banner alone says who won (else the results screen is read too)."""
     if not banner:
@@ -673,6 +874,8 @@ def read_game(path, start, end, chars):
         out["banner"] = read_banner(path, end, chars)
         if out["players"] and not banner_settles(out["banner"], out["players"]):
             out["places"] = read_places(path, end, len(out["players"]), chars)
+        if out["players"]:
+            out["stats"] = read_stats(path, end, len(out["players"]), chars)
     return out
 
 
@@ -784,9 +987,51 @@ def fill_game(game, reading, roster):
         return False
     if not game.get("players"):
         game.update(got)
+        fill_stats(game, reading.get("stats"), roster)
         return True
-    # People already said who played: only add missing characters for the players whose
-    # names match, and the winner if it's clear which of their rows that is.
+    return fill_people(game, got) | fill_stats(game, reading.get("stats"), roster)
+
+
+STAT_FIELDS = ("kos", "falls", "sds", "damage")
+
+
+def stats_add_up(stats):
+    """Every fall is someone's KO or a self-destruct, so with every panel read the totals must
+    agree; if they don't, something was misread and none of the game's stats are used."""
+    if not stats or None in stats:
+        return True
+    return sum(p["falls"] for p in stats) == sum(p["kos"] for p in stats) + sum(p["sds"] or 0 for p in stats)
+
+
+def fill_stats(game, stats, roster):
+    """Put each results panel's KOs, falls, SDs and damage on its player in `game`, matched by
+    the panel's nickname, else by a character only one player has. Never overwrites a number
+    that's already there. Returns True if anything was filled in."""
+    if not stats or not stats_add_up(stats):
+        return False
+    players = game.get("players") or []
+    changed = False
+    for panel in stats:
+        if not panel:
+            continue
+        name = match_name(panel["read"], roster) if panel.get("read") else None
+        rows = [p for p in players if name and (p.get("name") or "").lower() == name.lower()]
+        if not rows and panel.get("character"):
+            rows = [p for p in players if p.get("character") == panel["character"]]
+            if len(rows) != 1 or [q["character"] for q in stats if q].count(panel["character"]) != 1:
+                rows = []
+        if len(rows) != 1:
+            continue
+        for f in STAT_FIELDS:
+            if panel.get(f) is not None and rows[0].get(f) in (None, ""):
+                rows[0][f] = panel[f]
+                changed = True
+    return changed
+
+
+def fill_people(game, got):
+    """People already said who played: only add missing characters for the players whose
+    names match, and the winner if it's clear which of their rows that is."""
     changed = False
     by_name = {p["name"].lower(): p for p in got["players"] if p["name"]}
     for p in game["players"]:
@@ -840,7 +1085,9 @@ def describe(game):
     def who(p):
         name = p.get("name") or (f'? read as "{p["read"]}"' if p.get("read") else "?")
         char = p.get("character") or (f'? read as "{p["char_read"]}"' if p.get("char_read") else "?")
-        return f"{name} ({char})" + (f" [{p['team']}]" if p.get("team") else "")
+        stats = (f" {p['kos']} KO/{p.get('falls', '?')} falls" if p.get("kos") is not None else "") + \
+            (f" {p['damage']:g}%" if p.get("damage") is not None else "")
+        return f"{name} ({char})" + (f" [{p['team']}]" if p.get("team") else "") + stats
     players = ", ".join(who(p) for p in game.get("players") or [])
     if not players:
         return "nothing read"

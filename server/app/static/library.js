@@ -147,7 +147,9 @@ function perspective(g, name) {
   let result = null;  // "W", "L", or null when nobody set the winner
   if (g.winner) result = (g.mode === "teams" ? g.winner.team === me.team : g.winner.player === i) ? "W" : "L";
   const kos = Number.isInteger(me.kos) && opps.length && opps.every((p) => Number.isInteger(p.kos));
-  return { g, me, opps, result, kosFor: kos ? me.kos : null, kosAgainst: kos ? opps.reduce((s, p) => s + p.kos, 0) : null };
+  const dmg = Number.isFinite(me.damage) && opps.length && opps.every((p) => Number.isFinite(p.damage));
+  return { g, me, opps, result, kosFor: kos ? me.kos : null, kosAgainst: kos ? opps.reduce((s, p) => s + p.kos, 0) : null,
+    dmgFor: dmg ? me.damage : null, dmgAgainst: dmg ? opps.reduce((s, p) => s + p.damage, 0) : null };
 }
 
 // Against: ticking only some players keeps games with any of them; unticking someone drops
@@ -170,11 +172,12 @@ function perspectives(name, f, bounds) {
 }
 
 function tally(xs) {
-  const t = { games: xs.length, w: 0, l: 0, kosFor: 0, kosAgainst: 0, kosGames: 0 };
+  const t = { games: xs.length, w: 0, l: 0, kosFor: 0, kosAgainst: 0, kosGames: 0, dmgFor: 0, dmgAgainst: 0, dmgGames: 0 };
   for (const x of xs) {
     if (x.result === "W") t.w++;
     else if (x.result === "L") t.l++;
     if (x.kosFor != null) { t.kosFor += x.kosFor; t.kosAgainst += x.kosAgainst; t.kosGames++; }
+    if (x.dmgFor != null) { t.dmgFor += x.dmgFor; t.dmgAgainst += x.dmgAgainst; t.dmgGames++; }
   }
   t.decided = t.w + t.l;
   t.rate = t.decided ? t.w / t.decided : null;
@@ -571,7 +574,11 @@ function playerStats(f, bounds, change) {
       ? tile("KOs for / against", `${t.kosFor} / ${t.kosAgainst}`,
         `${(t.kosFor / t.kosGames).toFixed(1)} / ${(t.kosAgainst / t.kosGames).toFixed(1)} per game` +
         (t.kosGames < t.games ? ` (${t.kosGames} games tracked)` : ""))
-      : tile("KOs for / against", "–", "Not tracked yet")));
+      : tile("KOs for / against", "–", "Not tracked yet"),
+    t.dmgGames
+      ? tile("Damage per game", `${Math.round(t.dmgFor / t.dmgGames)}% / ${Math.round(t.dmgAgainst / t.dmgGames)}%`,
+        "dealt / taken" + (t.dmgGames < t.games ? ` (${t.dmgGames} games tracked)` : ""))
+      : tile("Damage per game", "–", "Not tracked yet")));
 
   // Breakdowns: whichever filters aren't pinned down yet
   const groups = [];
@@ -811,7 +818,9 @@ function funEntries(q, bounds) {
       if (!q.P.all && !q.P.has(p.name || "")) continue;
       if (!q.MC.all && !q.MC.has(p.character || "")) continue;
       const x = p.name ? perspective(g, p.name) : null;
-      out.push({ g, p, x, won: x?.result === "W", decided: !!x?.result, kos: Number.isInteger(p.kos) ? p.kos : null });
+      // KOs and damage are Pro-only while they're tried out: everyone else sees "Not tracked yet".
+      out.push({ g, p, x, won: x?.result === "W", decided: !!x?.result, kos: isAdmin && Number.isInteger(p.kos) ? p.kos : null,
+        damage: isAdmin && Number.isFinite(p.damage) ? p.damage : null });
     }
   }
   return out;
@@ -832,6 +841,8 @@ function funStats(q, bounds, change) {
   const gameKeys = new Set([...games].map((g) => `${g.session_id}/${g.id}`));
   const clips = library.clips.filter((c) => gameKeys.has(`${c.session_id}/${c.game_id}`));
   const kosTracked = entries.filter((e) => e.kos != null);
+  const dmgTracked = entries.filter((e) => e.damage != null);
+  const dmgTotal = dmgTracked.reduce((s, e) => s + e.damage, 0);
   const chars = new Set(entries.map((e) => e.p.character).filter(Boolean));
   const tile = (label, value, note) => el("div", { className: "stat-tile" },
     el("span", { className: "stat-label", textContent: label }),
@@ -842,6 +853,9 @@ function funStats(q, bounds, change) {
     kosTracked.length
       ? tile("KOs", String(countOf(kosTracked, "kos")), `${(countOf(kosTracked, "kos") / new Set(kosTracked.map((e) => e.g)).size).toFixed(1)} per game`)
       : tile("KOs", "–", "Not tracked yet"),
+    dmgTracked.length
+      ? tile("Damage dealt", `${Math.round(dmgTotal).toLocaleString()}%`, `${Math.round(dmgTotal / dmgTracked.length)}% per player per game`)
+      : tile("Damage dealt", "–", "Not tracked yet"),
     tile("Characters played", String(chars.size), `of ${library.characters.length}`),
     tile("Clips", String(clips.length), clips.length ? `from ${plural(new Set(clips.map((c) => c.game_id)).size, "game")}` : ""));
 
@@ -958,6 +972,20 @@ function funQuads(q, entries, change) {
 // Top 3 characters vs the rest of the roster: one stacked bar per player. rs = games (bar length
 // = games played, so players compare) or pct (every bar full width, so habits compare).
 const TOP_SHADES = [1, 0.7, 0.45];
+let restTip = null;  // made on first use: el() comes from app.js, which loads after this file
+function showRest(seg, p, rest) {
+  const n = rest.reduce((s, [, k]) => s + k, 0);
+  restTip.replaceChildren(el("strong", { textContent: `${p.name}: the other ${plural(rest.length, "character")}` }),
+    el("span", { className: "muted small", textContent: `${plural(n, "game")} · ${Math.round((100 * n) / p.games)}% of theirs` }),
+    el("div", { className: "rt-tip-list" }, ...rest.map(([c, k]) => el("span", { className: "rt-tip-row" },
+      el("img", { src: charIcon(c), alt: "", width: 20, height: 20 }), el("span", { textContent: c }),
+      el("strong", { textContent: String(k) })))));
+  restTip.hidden = false;
+  const card = seg.closest(".rt-card"), r = card.getBoundingClientRect(), d = seg.getBoundingClientRect();
+  restTip.style.left = `${Math.max(8, Math.min(d.left - r.left + d.width / 2 - restTip.offsetWidth / 2, r.width - restTip.offsetWidth - 8))}px`;
+  const below = d.bottom - r.top + 6;
+  restTip.style.top = `${below + restTip.offsetHeight > r.height + 200 ? d.top - r.top - restTip.offsetHeight - 6 : below}px`;
+}
 function rosterChart(ps, q, change) {
   const pct = q.rs === "pct";
   const rows = [...ps].sort((a, b) => b.games - a.games);
@@ -979,7 +1007,18 @@ function rosterChart(ps, q, change) {
       seg.append(fill);
       const label = pct ? share(sg.n) : String(sg.n);
       if (sg.c) seg.append(el("img", { src: charIcon(sg.c), alt: sg.c, width: 22, height: 22 }));
-      else seg.append(el("span", { className: "rt-rest", textContent: `+${sg.rest}` }));
+      else {
+        seg.append(el("span", { className: "rt-rest", textContent: `+${sg.rest}` }));
+        seg.removeAttribute("title");
+        seg.classList.add("rt-more");
+        seg.tabIndex = 0;
+        // Hover (or tap) the "+N" slice: every other character they've played, with counts.
+        seg.addEventListener("pointerenter", () => showRest(seg, p, rest));
+        seg.addEventListener("focus", () => showRest(seg, p, rest));
+        seg.addEventListener("click", (e) => { e.stopPropagation(); showRest(seg, p, rest); });
+        seg.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") restTip.hidden = true; });
+        seg.addEventListener("blur", () => { restTip.hidden = true; });
+      }
       seg.append(el("span", { className: "rt-n", textContent: label }));
       return seg;
     }));
@@ -992,12 +1031,11 @@ function rosterChart(ps, q, change) {
       el("span", { className: "wr-val" }, el("strong", { textContent: pct ? share(top3) : String(p.games) }),
         el("span", { className: "muted small", textContent: pct ? " top 3" : " games" })));
   }));
-  return el("section", { className: "card lib-section" },
+  restTip ||= el("div", { className: "tr-tip rt-tip" });
+  restTip.hidden = true;
+  return el("section", { className: "card lib-section rt-card" }, restTip,
     el("div", { className: "row-between wrap" }, el("h3", { textContent: "Character Loyalty by Player" }),
       seg("", pct ? "pct" : "games", [["games", "Games"], ["pct", "100%"]], (v) => change({ rs: v }))),
-    el("div", { className: "rt-key muted small" },
-      ...["1st", "2nd", "3rd"].map((t, i) => el("span", {}, el("i", { style: `opacity:${TOP_SHADES[i]}` }), t)),
-      el("span", {}, el("i", { className: "rest" }), "Rest of the roster")),
     list);
 }
 
