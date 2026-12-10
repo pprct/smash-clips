@@ -106,7 +106,7 @@ function refreshButton(rerender) {
 // p / mc / vs / vc are checkbox lists: "a,b" keeps only those, and xp / xmc / xvs / xvc ("a,b")
 // leave those out. Neither set = everyone / every character.
 const STATS_DEFAULTS = { view: "fun", p: "", xp: "", mc: "", xmc: "", vs: "", xvs: "", vc: "", xvc: "", mode: "", xmode: "",
-  range: "all", from: "", to: "", show: "rate", sort: "rate", min: "0", count: "games" };
+  range: "all", from: "", to: "", show: "rate", sort: "rate", min: "0", count: "games", rs: "games" };
 // Mode is a checkbox list too (mode / xmode). "" with no xmode = the view's default (Sweat: 1v1,
 // Fun: every mode); "all" = every mode, written when Sweat's default is cleared.
 const MODE_NAMES = { "1v1": "1v1", ffa: "FFA", teams: "Teams" };
@@ -937,9 +937,7 @@ function funCharacters(q, entries, change, countSeg) {
   return section;
 }
 
-// ---------- Fun mode 2x2s: loyalty and how shared each character is ----------
-// Loyalty score: square each character's share of a player's games and add them up (100 = the
-// same character every game, 50 = two characters half and half). 1 / score = "plays like N mains".
+// ---------- Fun mode top charts: each player's top 3 characters, and how shared each character is ----------
 // Only named players with QUAD_MIN+ games count; "Other players" is several people pooled together.
 const QUAD_MIN = 5;
 function funQuads(q, entries, change) {
@@ -954,33 +952,53 @@ function funQuads(q, entries, change) {
   }
   const ps = [...people.values()].filter((p) => p.games >= QUAD_MIN);
   if (ps.length < 2) return [];  // one person (or nobody): nothing to compare
-  for (const p of ps) {
-    p.score = [...p.chars.values()].reduce((s, n) => s + (n / p.games) ** 2, 0);
-    p.top = [...p.chars].sort((a, b) => b[1] - a[1])[0][0];
-  }
-  return [loyaltyChart(ps, change), sharedChart(ps, entries, change)];
+  return [rosterChart(ps, q, change), sharedChart(ps, entries, change)];
 }
 
-// Loyalty (up) vs how many different characters (across), one dot per player.
-function loyaltyChart(ps, change) {
-  const maxRoster = Math.max(4, ...ps.map((p) => p.chars.size));
-  const yHi = Math.min(1, Math.max(0.5, Math.ceil((Math.max(...ps.map((p) => p.score)) + 0.05) * 10) / 10));
-  const rosters = ps.map((p) => p.chars.size).sort((a, b) => a - b), m = rosters.length >> 1;
-  return quadChart({
-    title: "Loyalty vs roster size",
-    quads: { tl: ["Specialist", "small pool, one clear main"], tr: ["Main + pocket roster", "tries lots, keeps coming home"],
-      bl: ["Small rotation", "a few characters, split evenly"], br: ["Explorer", "plays the whole roster"] },
-    pts: ps.map((p) => ({ x: p.chars.size, y: p.score, char: p.top, color: playerColor(p.name), name: p.name,
-      tip: [p.name, `Loyalty ${Math.round(p.score * 100)} · plays like ${(1 / p.score).toFixed(1)} mains`,
-        `${plural(p.chars.size, "character")} in ${plural(p.games, "game")}`,
-        ...[...p.chars].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([c, n]) => `${c}: ${Math.round((100 * n) / p.games)}%`)],
-      onclick: () => change(onlyThis("p", p.name)) })),
-    sx: (v) => (v - 1) / (maxRoster + 1), sy: (v) => v / yHi, big: true,
-    splitX: rosters.length % 2 ? rosters[m] : (rosters[m - 1] + rosters[m]) / 2, splitY: 1 / 3,
-    xTicks: [1, 4, 8, 12, 16, 24, 32, 48, 64, 87].filter((v) => v <= maxRoster + 1),
-    yTicks: [0, 1 / 3, yHi].map((v) => [v, String(Math.round(v * 100))]),
-    xLabel: "Different characters played →", yLabel: "Loyalty (100 = same character every game) →",
-  });
+// Top 3 characters vs the rest of the roster: one stacked bar per player. rs = games (bar length
+// = games played, so players compare) or pct (every bar full width, so habits compare).
+const TOP_SHADES = [1, 0.7, 0.45];
+function rosterChart(ps, q, change) {
+  const pct = q.rs === "pct";
+  const rows = [...ps].sort((a, b) => b.games - a.games);
+  const max = Math.max(...rows.map((p) => p.games));
+  const list = el("div", { className: "rt-list" }, ...rows.map((p) => {
+    const ranked = [...p.chars].sort((a, b) => b[1] - a[1]);
+    const top = ranked.slice(0, 3), rest = ranked.slice(3);
+    const restN = rest.reduce((s, [, n]) => s + n, 0);
+    const color = playerColor(p.name);
+    const segs = [...top.map(([c, n], i) => ({ c, n, bg: color, op: TOP_SHADES[i] })),
+      ...(restN ? [{ c: "", n: restN, bg: "#3a4150", op: 1, rest: rest.length }] : [])];
+    const share = (n) => `${Math.round((100 * n) / p.games)}%`;
+    const bar = el("span", { className: "rt-bar" }, ...segs.map((sg) => {
+      const w = (sg.n / (pct ? p.games : max)) * 100;
+      const tip = sg.c ? `${sg.c}: ${plural(sg.n, "game")} (${share(sg.n)})` : `Other ${plural(sg.rest, "character")}: ${plural(sg.n, "game")} (${share(sg.n)})`;
+      const seg = el("span", { className: "rt-seg", title: tip });
+      seg.style.width = `${w}%`;
+      const fill = el("span", { className: "rt-fill" }); fill.style.background = sg.bg; fill.style.opacity = sg.op;
+      seg.append(fill);
+      const label = pct ? share(sg.n) : String(sg.n);
+      if (sg.c) seg.append(el("img", { src: charIcon(sg.c), alt: sg.c, width: 22, height: 22 }));
+      else seg.append(el("span", { className: "rt-rest", textContent: `+${sg.rest}` }));
+      seg.append(el("span", { className: "rt-n", textContent: label }));
+      return seg;
+    }));
+    const top3 = top.reduce((s, [, n]) => s + n, 0);
+    return el("button", { className: "rt-row", onclick: () => change(onlyThis("p", p.name)),
+      title: `${p.name}: top 3 = ${share(top3)} of ${plural(p.games, "game")}` },
+      el("span", { className: "rt-name" }, el("span", { textContent: p.name }),
+        el("span", { className: "muted small", textContent: `${plural(p.chars.size, "character")}` })),
+      bar,
+      el("span", { className: "wr-val" }, el("strong", { textContent: pct ? share(top3) : String(p.games) }),
+        el("span", { className: "muted small", textContent: pct ? " top 3" : " games" })));
+  }));
+  return el("section", { className: "card lib-section" },
+    el("div", { className: "row-between wrap" }, el("h3", { textContent: "Top 3 characters vs the rest" }),
+      seg("", pct ? "pct" : "games", [["games", "Games"], ["pct", "100%"]], (v) => change({ rs: v }))),
+    el("div", { className: "rt-key muted small" },
+      ...["1st", "2nd", "3rd"].map((t, i) => el("span", {}, el("i", { style: `opacity:${TOP_SHADES[i]}` }), t)),
+      el("span", {}, el("i", { className: "rest" }), "Rest of the roster")),
+    list);
 }
 
 // Games played (across) vs how many people really play it (up). Up is the "effective number of

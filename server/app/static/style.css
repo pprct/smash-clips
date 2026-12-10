@@ -618,6 +618,34 @@ kbd { display: inline-block; min-width: 1.6em; padding: 1px 6px; border: 1px sol
   .q-ytitle span { font-size: 12px; }
 }
 
+/* Fun mode: top 3 characters vs the rest, one stacked bar per player */
+.rt-list { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; }
+.rt-row { display: grid; grid-template-columns: minmax(90px, 1fr) 4fr auto; align-items: center; gap: 12px; padding: 6px 8px;
+  background: none; border: none; border-radius: 8px; color: var(--text); text-align: left; min-height: 0; }
+.rt-row:hover { background: var(--bg); }
+.rt-name { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
+.rt-name .small { font-weight: 400; }
+.rt-bar { display: flex; height: 32px; min-width: 0; }
+.rt-seg { position: relative; flex: none; height: 100%; display: flex; align-items: center; gap: 4px; padding: 0 6px; overflow: hidden;
+  border-right: 2px solid var(--panel); box-sizing: border-box; }
+.rt-seg:last-child { border-right: none; border-radius: 0 5px 5px 0; }
+.rt-seg:first-child { border-radius: 5px 0 0 5px; }
+.rt-fill { position: absolute; inset: 0; }
+.rt-seg img, .rt-n, .rt-rest { position: relative; flex: none; }
+.rt-seg img { width: 22px; height: 22px; object-fit: contain; }
+.rt-n { font-size: 13px; font-weight: 700; color: #fff; text-shadow: 0 1px 2px #0009; font-variant-numeric: tabular-nums; }
+.rt-rest { font-size: 12px; font-weight: 700; color: var(--muted); }
+.rt-key { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 6px; }
+.rt-key span { display: inline-flex; align-items: center; gap: 6px; }
+.rt-key i { width: 12px; height: 12px; border-radius: 3px; background: var(--muted); display: inline-block; }
+.rt-key i.rest { background: #3a4150; }
+@media (max-width: 600px) {
+  .rt-row { grid-template-columns: 1fr auto; gap: 4px 8px; }
+  .rt-bar { grid-column: 1 / -1; grid-row: 2; height: 28px; }
+  .rt-seg { padding: 0 4px; gap: 3px; }
+  .rt-seg img { width: 18px; height: 18px; }
+}
+
 /* Night recap (admin only, recap.js): replaces the player and sidebar while it's on */
 .view-switch-box { align-self: center; }
 .session-head .view-switch-box:not([hidden]) { margin-left: auto; }
