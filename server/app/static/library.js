@@ -1036,9 +1036,6 @@ function rosterChart(ps, q, change) {
   return el("section", { className: "card lib-section rt-card" }, restTip,
     el("div", { className: "row-between wrap" }, el("h3", { textContent: "Character Loyalty by Player" }),
       seg("", pct ? "pct" : "games", [["games", "Games"], ["pct", "100%"]], (v) => change({ rs: v }))),
-    el("div", { className: "rt-key muted small" },
-      ...["1st", "2nd", "3rd"].map((t, i) => el("span", {}, el("i", { style: `opacity:${TOP_SHADES[i]}` }), t)),
-      el("span", {}, el("i", { className: "rest" }), "Rest of the roster")),
     list);
 }
 
