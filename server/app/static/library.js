@@ -937,9 +937,7 @@ function funCharacters(q, entries, change, countSeg) {
   return section;
 }
 
-// ---------- Fun mode 2x2s: loyalty and how shared each character is ----------
-// Loyalty score: square each character's share of a player's games and add them up (100 = the
-// same character every game, 50 = two characters half and half). 1 / score = "plays like N mains".
+// ---------- Fun mode top charts: each player's top 3 characters, and how shared each character is ----------
 // Only named players with QUAD_MIN+ games count; "Other players" is several people pooled together.
 const QUAD_MIN = 5;
 function funQuads(q, entries, change) {
@@ -954,10 +952,6 @@ function funQuads(q, entries, change) {
   }
   const ps = [...people.values()].filter((p) => p.games >= QUAD_MIN);
   if (ps.length < 2) return [];  // one person (or nobody): nothing to compare
-  for (const p of ps) {
-    p.score = [...p.chars.values()].reduce((s, n) => s + (n / p.games) ** 2, 0);
-    p.top = [...p.chars].sort((a, b) => b[1] - a[1])[0][0];
-  }
   return [rosterChart(ps, q, change), sharedChart(ps, entries, change)];
 }
 
@@ -1005,28 +999,6 @@ function rosterChart(ps, q, change) {
       ...["1st", "2nd", "3rd"].map((t, i) => el("span", {}, el("i", { style: `opacity:${TOP_SHADES[i]}` }), t)),
       el("span", {}, el("i", { className: "rest" }), "Rest of the roster")),
     list);
-}
-
-// Loyalty (up) vs how many different characters (across), one dot per player.
-function loyaltyChart(ps, change) {
-  const maxRoster = Math.max(4, ...ps.map((p) => p.chars.size));
-  const yHi = Math.min(1, Math.max(0.5, Math.ceil((Math.max(...ps.map((p) => p.score)) + 0.05) * 10) / 10));
-  const rosters = ps.map((p) => p.chars.size).sort((a, b) => a - b), m = rosters.length >> 1;
-  return quadChart({
-    title: "Loyalty vs roster size",
-    quads: { tl: ["Specialist", "small pool, one clear main"], tr: ["Main + pocket roster", "tries lots, keeps coming home"],
-      bl: ["Small rotation", "a few characters, split evenly"], br: ["Explorer", "plays the whole roster"] },
-    pts: ps.map((p) => ({ x: p.chars.size, y: p.score, char: p.top, color: playerColor(p.name), name: p.name,
-      tip: [p.name, `Loyalty ${Math.round(p.score * 100)} · plays like ${(1 / p.score).toFixed(1)} mains`,
-        `${plural(p.chars.size, "character")} in ${plural(p.games, "game")}`,
-        ...[...p.chars].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([c, n]) => `${c}: ${Math.round((100 * n) / p.games)}%`)],
-      onclick: () => change(onlyThis("p", p.name)) })),
-    sx: (v) => (v - 1) / (maxRoster + 1), sy: (v) => v / yHi, big: true,
-    splitX: rosters.length % 2 ? rosters[m] : (rosters[m - 1] + rosters[m]) / 2, splitY: 1 / 3,
-    xTicks: [1, 4, 8, 12, 16, 24, 32, 48, 64, 87].filter((v) => v <= maxRoster + 1),
-    yTicks: [0, 1 / 3, yHi].map((v) => [v, String(Math.round(v * 100))]),
-    xLabel: "Different characters played →", yLabel: "Loyalty (100 = same character every game) →",
-  });
 }
 
 // Games played (across) vs how many people really play it (up). Up is the "effective number of
