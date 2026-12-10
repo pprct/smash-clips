@@ -13,6 +13,9 @@ const MAX_PLAYERS = 4;
 let gameMeta = { characters: [], roster: [] };  // all fighters + remembered player names
 let editing = null;      // the game opened in the Games tab: { id, unlocked: {start, end} }
 let gameFilter = "all";  // "all" | "needs" (no players yet) | "stats" (KOs/damage missing, Pro); edit mode only
+// The open game stays listed while it's being filled in, even once it no longer matches the
+// filter, but only if it matched when it was opened (or the filter was picked).
+let filterKeepId = null;
 let gamesEdit = false;   // "Edit games" on: the open game shows its editor, plus filters and + Add game
 let nowGameId = null;    // the game on screen right now
 let lastPaneScroll = 0;  // when the person last scrolled the Games list themselves
@@ -61,6 +64,7 @@ function statsEditor(g, changed) {
       input.classList.toggle("missing", v == null);
       check();
       changed();
+      refreshStatsChip();
     };
     return input;
   };
@@ -305,6 +309,19 @@ function clipCounts() {
   return counts;
 }
 
+function filterMatches(g) {
+  if (gameFilter === "stats") return needsStats(g);
+  if (gameFilter === "needs") return !g.players.some((p) => p.name || p.character);
+  return true;
+}
+const statsChipText = (n) => `KOs/damage needed${n ? ` (${n})` : ""}`;
+// After typing in a number: update the filter's count without redrawing the editor.
+function refreshStatsChip() {
+  const c = document.querySelector('.games-edit-bar [data-filter="stats"]');
+  if (c) c.textContent = statsChipText(gameWindows().filter((w) => needsStats(w.g)).length);
+}
+const keepIfMatching = (g) => { filterKeepId = g && filterMatches(g) ? g.id : null; };
+
 function renderGames() {
   const box = $("gamesPanel");
   const wins = gameWindows();
@@ -315,11 +332,10 @@ function renderGames() {
   refreshPlayerLists();
 
   const rows = wins
-    .filter((w) => !gamesEdit || gameFilter === "all" || (editing && editing.id === w.g.id) ||
-      (gameFilter === "stats" ? needsStats(w.g) : !w.g.players.some((p) => p.name || p.character)))
+    .filter((w) => !gamesEdit || filterMatches(w.g) || (editing && editing.id === w.g.id && filterKeepId === w.g.id))
     .map((w) => gameRow(w, counts[w.g.id] || 0));
   const chip = (key, label) => el("button", { className: `chip${gameFilter === key ? " on" : ""}`, textContent: label,
-    onclick: () => { gameFilter = key; renderGames(); } });
+    onclick: () => { gameFilter = key; keepIfMatching(openGameObj()); renderGames(); } });
   const editBtn = el("button", { className: `small-btn edit-games${gamesEdit ? " on" : ""}`, "aria-pressed": String(gamesEdit),
     textContent: gamesEdit ? "Done editing" : "✎ Edit games",
     title: gamesEdit ? "Lock the games again" : "Fix players, characters, winners, names and times; add, reset or delete games",
@@ -330,12 +346,12 @@ function renderGames() {
     ...(gamesEdit ? [el("div", { className: "chips games-edit-bar" },
       chip("all", "All"),
       chip("needs", `Needs players${needs ? ` (${needs})` : ""}`),
-      ...(isAdmin ? [chip("stats", `KOs/damage needed${statsNeeded ? ` (${statsNeeded})` : ""}`)] : []),
+      ...(isAdmin ? [withData(chip("stats", statsChipText(statsNeeded)), { filter: "stats" })] : []),
       el("span", { className: "np-spacer" }),
       el("button", { className: "small-btn", textContent: "+ Add game", title: "Add a game starting at the current time", onclick: addGame })),
     paintStatus(el("p", { className: "save-status muted small" }))] : []),
     ...(rows.length ? [el("ul", { className: "game-list" }, ...rows)]
-      : [el("p", { className: "muted small", textContent: wins.length ? "Every game has players." :
+      : [el("p", { className: "muted small", textContent: wins.length ? (gameFilter === "stats" ? "Every game has KOs and damage." : "Every game has players.") :
           "No games yet. Games the uploader finds appear here; + Add game adds one at the current time." })]));
   renderTimelineMarkers();
   updateNowPlaying(true);
@@ -386,6 +402,7 @@ function openGame(g, seek = true) {
     // Times are locked until someone taps Edit next to them (detection is usually right);
     // in edit mode a time that isn't set yet starts unlocked, since it needs setting.
     editing = { id: g.id, unlocked: { start: gamesEdit && g.start == null, end: gamesEdit && g.end == null } };
+    keepIfMatching(g);
     renderGames();
   }
 }
