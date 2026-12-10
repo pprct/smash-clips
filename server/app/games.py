@@ -141,6 +141,8 @@ def clean(game, duration, number):
                 players[-1]["read"] = read
             if char_read:
                 players[-1]["char_read"] = char_read
+            if p.get("random") is True and char:  # picked Random; `character` is what they got
+                players[-1]["random"] = True
             if p.get("kos") not in (None, ""):  # KOs scored, kept for the Stats tab
                 kos = int(p["kos"])
                 if not 0 <= kos <= 99:

@@ -28,8 +28,9 @@ function withData(node, data) { Object.entries(data).forEach(([k, v]) => { node.
 const copy = (x) => JSON.parse(JSON.stringify(x));
 
 function playerText(p) {
-  if (p.name && p.character) return `${p.name} (${p.character})`;
-  return p.name || p.character || "?";
+  const ch = p.character && p.random ? `🎲 ${p.character}` : p.character;  // 🎲: picked Random
+  if (p.name && ch) return `${p.name} (${ch})`;
+  return p.name || ch || "?";
 }
 const teamNames = (g, team) => (g.players || []).filter((p) => p.team === team && (p.name || p.character)).map((p) => p.name || p.character).join(" & ");
 
@@ -436,7 +437,8 @@ function details(g) {
     return el("div", { className: "detail-player" },
       teams ? el("span", { className: `team-dot team-${p.team}`, "aria-label": `${p.team} team` }) : "",
       el("span", { className: "detail-name", textContent: p.name || (p.read ? `Who's this? ("${p.read}")` : "?") }),
-      el("span", { className: "muted", textContent: p.character || (p.char_read ? "Which Mii?" : "") }),
+      el("span", { className: "muted", textContent: p.character ? `${p.random ? "🎲 " : ""}${p.character}` : (p.char_read ? "Which Mii?" : ""),
+                   title: p.random ? `Picked Random, got ${p.character}` : "" }),
       won ? el("span", { className: "detail-win", textContent: "🏆", title: "Won" }) : "");
   };
   const unsure = g.players.some((p) => (!p.name && p.read) || (!p.character && p.char_read));
@@ -566,9 +568,15 @@ function editor(g) {
     const team = el("button", { className: `team-dot team-${p.team}`, hidden: !teams, title: "Tap to switch team",
       "aria-label": `Player ${k + 1}: ${p.team === "red" ? "red" : "blue"} team, tap to switch`,
       onclick: () => { p.team = p.team === "red" ? "blue" : "red"; if (g.winner?.team) g.winner = null; changed(true); } });
+    // Picked Random: the character is what Random gave them (the uploader reads this off the
+    // character select screen; tap to fix).
+    const rand = el("button", { className: `win-btn rand-btn${p.random ? " on" : ""}`, textContent: "🎲",
+      title: p.random ? "Picked Random (tap if they didn't)" : "Tap if they picked Random",
+      "aria-label": `Player ${k + 1} picked Random`, "aria-pressed": p.random ? "true" : "false",
+      onclick: () => { if (p.random) delete p.random; else p.random = true; changed(true); } });
     const remove = el("button", { className: "link", textContent: "✕", title: "Remove player", "aria-label": `Remove player ${k + 1}`,
       onclick: () => { g.players.splice(k, 1); g.winner = null; changed(true); } });
-    const row = el("div", { className: `player-row${teams ? ` team-edge team-${p.team}` : ""}` }, win, team, name, ch, remove);
+    const row = el("div", { className: `player-row${teams ? ` team-edge team-${p.team}` : ""}` }, win, team, name, ch, rand, remove);
     const charHint = unknownChar ? el("p", { className: "muted small who-hint",
       textContent: `Fighter on screen: "${p.char_read}". A Mii shows its own name there; pick which Mii fighter it is.` }) : null;
     if (!unknown) return charHint ? el("div", {}, row, charHint) : row;

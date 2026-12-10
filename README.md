@@ -271,6 +271,11 @@ with RapidOCR, from `requirements.txt`; it runs offline) and fills in the Games 
   (otherwise free-for-all). Teams go on the site's Red and Blue sides.
 - **Winner** from the victory banner ("RED TEAM", or the winner's character), else the
   results screen's "1".
+- **Random picks** (🎲) from the last character select screen before the versus screen (or
+  the online arena's "Ready to Fight" screen): a player whose card says "Random" is marked,
+  and their character is what Random gave them. Screens that were backed out of without a
+  game don't count. Tap 🎲 in the Games tab's editor to fix one. For sessions uploaded
+  before this: `python dev/backfill_random.py` (dry run; add `--save` to write).
 
 It never guesses: anything it can't read is left empty, and it only fills in what's empty (a
 game someone already edited keeps their changes). A nickname that matches nobody is left

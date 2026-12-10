@@ -18,6 +18,11 @@ its row; its picture on the versus screen (always the same plain look, whatever 
 is then compared with the samples in mii_samples/ to tell Brawler, Swordfighter and Gunner
 apart. If that isn't clear either, the character is left empty, with what was read kept as
 "char_read" so the Games tab can show it, and the rest of the game is still filled in.
+Random picks: the versus screen shows what Random gave someone, so the last character select
+screen before it (in person) or the online arena's "Ready to Fight" screen is read too, and
+players whose card there says "Random" get "random": true (their character stays what they
+got). Those screens often come up and get backed out of without a game; only the last one
+before the versus screen counts (read_ready).
 A nickname is matched to the site's roster (everyone who has played, plus the spellings
 people confirmed before); one that matches nobody is left empty, with what was read kept as
 "read" so the Games tab can ask "Who's this?".
@@ -466,6 +471,113 @@ def read_versus(path, start, chars):
     return out
 
 
+# ---------------------------------------------------------------------------
+# Random picks: the character select screen just before the versus screen
+# ---------------------------------------------------------------------------
+# A player who picks Random shows a "?" card named "Random" on the character select screen
+# (in person) or the online arena's "Ready to Fight" screen; the versus screen then shows
+# what they got. These screens can come up and be backed out of without a game, so only the
+# last one before this game's versus screen counts: it's found by walking back from the
+# versus screen and taking the first frames that show the select-screen panels.
+READY_ROWS = (530, 700)   # the panels' names and nicknames (720p)
+READY_NAME_ROWS = (540, 670)
+READY_LOOKBACK = 30       # seconds before the game's start to look back (the screen ends 6-15 s before)
+READY_FPS = 2             # the last choice stays up at least ~1 s before the screen fades
+READY_FRAMES = 3          # agreeing frames wanted, all within READY_SPAN of the last one
+READY_SPAN = 2.0
+RANDOM_KEY = "random"
+
+
+def read_ready_frame(img, chars):
+    """One frame of the panels' rows (READY_ROWS): [{random, character, read, cpu}] left to right, or None
+    if it isn't the select screen (fewer than two panel names)."""
+    toks = tokens(img)
+    top = READY_ROWS[0]
+    heads = []
+    for i, t in enumerate(toks):
+        cy = t["cy"] + top
+        if not READY_NAME_ROWS[0] <= cy <= READY_NAME_ROWS[1] or t["y1"] - t["y0"] < 25:
+            continue
+        k = key(t["text"])
+        if k == RANDOM_KEY or (len(k) >= 5 and difflib.SequenceMatcher(None, k, RANDOM_KEY).ratio() >= 0.83):
+            heads.append((t, None))
+        elif c := chars.snap(t["text"]):
+            heads.append((t, c))
+    if len(heads) < 2:
+        return None
+    heads.sort(key=lambda h: h[0]["cx"])
+    if any(b[0]["cx"] - a[0]["cx"] < 0.1 * W for a, b in zip(heads, heads[1:])):
+        return None  # two names in one panel: not the panels
+    out = []
+    for t, c in heads:
+        # The nickname box (or "CPU Lv.") is just under the name.
+        below = [u for u in toks if 15 < u["cy"] - t["cy"] < 75 and abs(u["cx"] - t["cx"]) < 0.13 * W
+                 and u is not t]
+        below.sort(key=lambda u: u["cy"])
+        cpu = any("cpu" in key(u["text"]) for u in below)
+        nick = next((u["text"].strip() for u in below if not JUNK.match(u["text"].strip())
+                     and "cpu" not in key(u["text"])), "")
+        out.append({"random": c is None, "character": c, "read": "" if cpu else nick[:40], "cpu": cpu})
+    return out
+
+
+def read_ready(path, start, chars):
+    """The last character select / Ready to Fight screen before `start`:
+    [{random, character, read, cpu}] left to right, or None if none was found."""
+    hits = []  # (time, panels), newest first
+    end = start
+    while end > start - READY_LOOKBACK and len(hits) < READY_FRAMES:
+        chunk = list(frames(path, end - 10, 10, READY_FPS, *READY_ROWS))
+        for t, img in reversed(chunk):
+            if hits and hits[0][0] - t > READY_SPAN:
+                break
+            if img.mean() < 25:  # black (between screens)
+                continue
+            panels = read_ready_frame(img, chars)
+            if panels:
+                hits.append((t, panels))
+                if len(hits) >= READY_FRAMES:
+                    break
+        if hits and (len(hits) >= READY_FRAMES or hits[-1][0] - (end - 10) > READY_SPAN):
+            break  # found the screen's end; frames further back are older choices
+        end -= 10
+    if not hits:
+        return None
+    shape = vote([tuple(p["random"] for p in panels) for _, panels in hits])
+    agree = [panels for _, panels in hits if tuple(p["random"] for p in panels) == shape]
+    if len(agree) < min(2, len(hits)):
+        return None
+    out = []
+    for k, r in enumerate(shape):
+        out.append({"random": r,
+                    "character": vote([p[k]["character"] for p in agree]),
+                    "read": vote([p[k]["read"] for p in agree]) or "",
+                    "cpu": any(p[k]["cpu"] for p in agree)})
+    return out
+
+
+def random_picks(ready, panels):
+    """Which versus panels (by index) were Random picks, from the select screen's panels.
+    Online the two screens can list people in a different order, so they're paired by
+    nickname; failing that, by position when the counts match and every nickname that
+    does pair up sits in the same place. Returns a set of indexes, or None if unsure."""
+    if not ready or not panels:
+        return None
+    reads = [loose(p.get("read") or "") for p in panels]
+    pairs = {}
+    for k, r in enumerate(ready):
+        nick = loose(r.get("read") or "")
+        idx = [j for j, x in enumerate(reads) if nick and len(nick) >= 2 and x == nick]
+        if len(idx) == 1:
+            pairs[k] = idx[0]
+    picked = [k for k, r in enumerate(ready) if r["random"]]
+    if all(k in pairs for k in picked) and len(set(pairs.values())) == len(pairs):
+        return {pairs[k] for k in picked}
+    if len(ready) == len(panels) and all(k == j for k, j in pairs.items()):
+        return set(picked)
+    return None
+
+
 BANNER_HEIGHT = 120  # the banner's letters are ~200 px tall (720p); results-screen names ~60
 # "<colour> TEAM", allowing for a misread colour word ("BEUE TEAM", "ELU TEAM", "BLU TEAY").
 TEAM_TEXT = re.compile(r"([a-z]{2,7})tea[mnwy]")
@@ -550,9 +662,11 @@ def banner_settles(banner, panels):
 
 def read_game(path, start, end, chars):
     """Everything read about one game (see fill_game for how it's used)."""
-    out = {"players": None, "banner": None, "places": None}
+    out = {"players": None, "banner": None, "places": None, "ready": None}
     if start is not None:
         out["players"] = read_versus(path, start, chars)
+        if out["players"]:
+            out["ready"] = read_ready(path, start, chars)
     # A Mii's own name can be on the victory banner and the results screen too.
     chars = chars.with_fighters(p["char_read"] for p in out["players"] or [] if p.get("char_read"))
     if end is not None:
@@ -608,6 +722,8 @@ def interpret(reading, roster):
         if not name and p["read"]:
             row["read"] = p["read"][:40]
         players.append(row)
+    for k in random_picks(reading.get("ready"), panels) or ():
+        players[k]["random"] = True
     for p in players:  # two panels read as the same person: trust neither
         if p["name"] and sum(q["name"].lower() == p["name"].lower() for q in players) > 1:
             p["read"], p["name"] = p["name"], ""
@@ -680,6 +796,9 @@ def fill_game(game, reading, roster):
             changed = True
         if match and not p.get("character") and match["character"]:
             p["character"] = match["character"]
+            changed = True
+        if match and match.get("random") and "random" not in p:
+            p["random"] = True
             changed = True
     w = got["winner"]
     if not game.get("winner") and w and game.get("mode") == got["mode"]:
