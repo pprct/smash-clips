@@ -483,8 +483,14 @@ function details(g) {
       won ? el("span", { className: "detail-win", textContent: "🏆", title: "Won" }) : "");
   };
   const unsure = g.players.some((p) => (!p.name && p.read) || (!p.character && p.char_read));
+  // Pro, once any player has numbers: a mini scoreboard (KOs, Falls, SDs, damage) in place of the plain rows.
+  const board = isAdmin && named.length && named.some(({ p }) => p.kos != null || p.damage != null);
+  const num = (v, suffix = "") => el("span", { className: `num${v === 0 ? " zero" : ""}`, textContent: v == null ? "–" : `${v}${suffix}` });
+  const scoreboard = () => el("div", { className: "scoreboard" },
+    el("span", {}), ...["KOs", "Falls", "SDs", "Dmg"].map((h) => el("span", { className: "muted small num", textContent: h })),
+    ...named.flatMap((x) => [line(x), num(x.p.kos), num(x.p.falls), num(x.p.sds), num(x.p.damage, "%")]));
   return el("div", { className: "game-details" },
-    ...(named.length ? named.map(line) : [el("p", { className: "muted small", textContent: "No players yet." })]),
+    ...(board ? [scoreboard()] : named.length ? named.map(line) : [el("p", { className: "muted small", textContent: "No players yet." })]),
     el("div", { className: "detail-foot" },
       el("span", { className: "muted small", textContent: `${modeFor(g) === "ffa" ? "Free-for-all · " : teams ? "Teams · " : ""}${timesRange(g)}` }),
       el("span", { className: "np-spacer" }),
