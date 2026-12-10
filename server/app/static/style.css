@@ -822,6 +822,12 @@ button.link.an-open.done { font-weight: 700; }
 .detail-player { display: flex; align-items: center; gap: 8px; }
 .detail-player .team-dot { width: 10px; height: 10px; min-height: 0; }
 .detail-name { font-weight: 600; }
+.scoreboard { display: grid; grid-template-columns: minmax(0, 1fr) 34px 38px 30px 48px; column-gap: 6px; row-gap: 6px; align-items: center; }
+.scoreboard .detail-player { min-width: 0; white-space: nowrap; }
+.scoreboard .detail-player > span { flex-shrink: 0; }
+.scoreboard .detail-player > .muted { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.scoreboard .num { text-align: right; font-variant-numeric: tabular-nums; }
+.scoreboard .num.zero { color: var(--muted, #8a8f98); }
 .detail-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
 
 /* ---------- logins: Discord, People tab, view-only ---------- */
