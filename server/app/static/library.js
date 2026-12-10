@@ -968,7 +968,6 @@ function loyaltyChart(ps, change) {
   const rosters = ps.map((p) => p.chars.size).sort((a, b) => a - b), m = rosters.length >> 1;
   return quadChart({
     title: "Loyalty vs roster size",
-    sub: `Up = loyalty score (100 = one character every game). Across = different characters played. Icon = their most-played character. Players with ${QUAD_MIN}+ games.`,
     quads: { tl: ["Specialist", "small pool, one clear main"], tr: ["Main + pocket roster", "tries lots, keeps coming home"],
       bl: ["Small rotation", "a few characters, split evenly"], br: ["Explorer", "plays the whole roster"] },
     pts: ps.map((p) => ({ x: p.chars.size, y: p.score, char: p.top, color: playerColor(p.name), name: p.name,
@@ -980,7 +979,7 @@ function loyaltyChart(ps, change) {
     splitX: rosters.length % 2 ? rosters[m] : (rosters[m - 1] + rosters[m]) / 2, splitY: 1 / 3,
     xTicks: [1, 4, 8, 12, 16, 24, 32, 48, 64, 87].filter((v) => v <= maxRoster + 1),
     yTicks: [0, 1 / 3, yHi].map((v) => [v, String(Math.round(v * 100))]),
-    xLabel: "Characters played →", hint: "Tap a player to see only their games.",
+    xLabel: "Different characters played →", yLabel: "Loyalty (100 = same character every game) →",
   });
 }
 
@@ -1005,7 +1004,6 @@ function sharedChart(ps, entries, change) {
   for (let v = 1; v <= yHi + 1e-9; v += tick) yTicks.push([v, String(Math.round(v * 100) / 100)]);
   return quadChart({
     title: "Character popularity vs how shared it is",
-    sub: "Up = how many people really play it: each person's share of their own games on it, so a couple of tries barely count (1 = one person's, 4 = four people use it equally). Across = games played.",
     quads: { tr: ["Crowd favourite", "popular, in several people's rotation"], br: ["Someone's main", "popular, really one person's"],
       tl: ["Group side pick", "not played much, but shared"], bl: ["Deep cut", "one person, now and then"] },
     pts: pts.sort((a, b) => b.x - a.x).map((p) => ({ ...p, color: p.y >= 1.5 ? "#9887ef" : "#3d4a66", small: true,
@@ -1015,7 +1013,7 @@ function sharedChart(ps, entries, change) {
       onclick: () => change(onlyThis("mc", p.char)) })),
     sx: (g) => 0.13 + (0.87 * Math.log(g)) / Math.log(maxG), sy: (v) => (v - yLo) / (yHi - yLo),
     splitX: 5, splitY: 1.5, xTicks: [1, 2, 5, 10, 20, 50, 100, 200, 500].filter((g) => g <= maxG * 1.05), yTicks,
-    xLabel: "Games played →", hint: "Tap a character to see only their games.",
+    xLabel: "Games played →", yLabel: "People who really play it →",
   });
 }
 
@@ -1073,9 +1071,8 @@ function quadChart(o) {
   const xAxis = el("div", { className: "cc-x" }, ...o.xTicks.map((v) => { const t = el("span", { textContent: String(v) }); t.style.left = X(o.sx(v)); return t; }));
   return el("section", { className: "card lib-section" },
     el("h3", { textContent: o.title }),
-    el("p", { className: "muted small q-sub", textContent: o.sub }),
-    el("div", { className: "cc-wrap" }, yAxis, plot, el("span"), xAxis),
-    el("p", { className: "muted small", textContent: `${o.xLabel} · Hover (or tap) for the numbers. ${o.hint}` }));
+    el("div", { className: "cc-wrap q-wrap" }, el("div", { className: "q-ytitle" }, el("span", { textContent: o.yLabel })), yAxis, plot,
+      el("span"), el("span"), xAxis, el("span"), el("span"), el("div", { className: "q-xtitle", textContent: o.xLabel })));
 }
 
 function legend(items) {

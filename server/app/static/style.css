@@ -588,7 +588,11 @@ kbd { display: inline-block; min-width: 1.6em; padding: 1px 6px; border: 1px sol
 
 /* Fun mode 2x2s (loyalty, how shared a character is): built on the Sweat chart's cc-* pieces */
 .q-plot { --q-step: 27px; overflow: hidden; }
-.q-sub { margin: 4px 0 0; }
+.cc-wrap.q-wrap { grid-template-columns: 18px 40px minmax(0, 1fr); gap: 4px 6px; }
+.q-ytitle { position: relative; }
+.q-ytitle span { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%) rotate(-90deg); white-space: nowrap;
+  font-size: 13px; color: var(--muted); }
+.q-xtitle { font-size: 13px; color: var(--muted); text-align: center; }
 .q-quad { position: absolute; max-width: 45%; font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #59627a; line-height: 1.25; pointer-events: none; }
 .q-quad small { display: block; font-size: 11.5px; font-weight: 500; letter-spacing: 0; text-transform: none; color: #4b5366; }
 .q-quad.tl { left: 10px; top: 8px; } .q-quad.tr { right: 10px; top: 8px; text-align: right; }
@@ -610,6 +614,8 @@ kbd { display: inline-block; min-width: 1.6em; padding: 1px 6px; border: 1px sol
   .cc-dot.q-dot.q-big img { width: 28px; height: 28px; }
   .q-name.q-big { transform: translate(23px, -50%); } .q-name.q-big.left { transform: translate(calc(-100% - 23px), -50%); }
   .q-quad small { display: none; }
+  .cc-wrap.q-wrap { grid-template-columns: 16px 32px minmax(0, 1fr); }
+  .q-ytitle span { font-size: 12px; }
 }
 
 /* Night recap (admin only, recap.js): replaces the player and sidebar while it's on */
