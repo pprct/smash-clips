@@ -271,6 +271,13 @@ with RapidOCR, from `requirements.txt`; it runs offline) and fills in the Games 
   (otherwise free-for-all). Teams go on the site's Red and Blue sides.
 - **Winner** from the victory banner ("RED TEAM", or the winner's character), else the
   results screen's "1".
+- **KOs, falls, self-destructs and damage dealt** from each player's results panel (the stock
+  icons under "KOs" and "Falls", or the plain numbers on the "Out at 3:36" version of the
+  screen, which has no damage). A panel disappears the moment its player presses A, so the
+  screen is read 10 times a second and each panel counts once two frames agree. Every fall
+  is someone's KO or a self-destruct, so when all panels were read the totals must add up,
+  or none of that game's numbers are used. If everyone skips the screen before it shows, the
+  game gets no stats. Panels are matched to players by nickname, else by character.
 
 It never guesses: anything it can't read is left empty, and it only fills in what's empty (a
 game someone already edited keeps their changes). A nickname that matches nobody is left
@@ -283,7 +290,17 @@ games. Quick test on a recording: `python read_games.py recording.mkv`.
 
 Tested on 36 games: a 30-game night of 1v1s and 3-player free-for-alls, and six 2v2/1v1
 games with nine people, read online. Every player, character, mode and winner came out right.
-Not handled: more than 4 players, timed battles, uneven teams, and stats like KOs.
+Not handled: more than 4 players, timed battles and uneven teams.
+
+KOs and damage, tested on 64 recorded games (Dec 1-3): 61 showed the results screen (3 were
+skipped by everyone before it appeared), and 49 had every panel read. In all 49 the KOs,
+falls and self-destructs add up, and the 10 games checked by eye against the screen were
+right on every number. Panels someone skipped within a fraction of a second are left empty
+(164 of 191 player results read). Reading the results screen adds about half a minute per
+game.
+
+Sessions uploaded before this have no KOs or damage. `python dev/backfill_stats.py` reads
+them from the recordings in storage (dry run first: it only prints; add `--save` to write).
 
 ### 6. Players and games (anyone can edit; changes save by themselves)
 - **Players tab**: who played in this session. Add people from a list of everyone who's ever
@@ -326,8 +343,10 @@ The filters are kept in the address, so a view can be bookmarked or pasted to a 
     **Show** win rate or total wins, **Sort by** win rate, wins or games, and **At least**
     N games hides small samples. With no player picked, every player is ranked. Admin only: log in at `/admin` first (the admin login lasts 7 days
     per browser).
-  KOs show once games have them (`kos` per player in `games.json`; `damage` is stored too but
-  not shown yet; there's no way to enter either on the site yet).
+  KOs and damage show once games have them (`kos`, `falls`, `sds` and `damage` per player in
+  `games.json`, filled in by the uploader from the results screen; they can't be typed in on
+  the site). For now only Pro accounts see them: the damage tiles on Stats and the "Results
+  screen" line in a game's details on the Games tab.
 - **Find**: clips or games by **character**, **player** (with a character: that player as that
   character), dates, and words in clip titles, session names and player names. Tapping a clip
   or game opens its session at that moment (`#/s/<id>?t=<seconds>`).
