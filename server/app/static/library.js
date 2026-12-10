@@ -958,6 +958,20 @@ function funQuads(q, entries, change) {
 // Top 3 characters vs the rest of the roster: one stacked bar per player. rs = games (bar length
 // = games played, so players compare) or pct (every bar full width, so habits compare).
 const TOP_SHADES = [1, 0.7, 0.45];
+let restTip = null;  // made on first use: el() comes from app.js, which loads after this file
+function showRest(seg, p, rest) {
+  const n = rest.reduce((s, [, k]) => s + k, 0);
+  restTip.replaceChildren(el("strong", { textContent: `${p.name}: the other ${plural(rest.length, "character")}` }),
+    el("span", { className: "muted small", textContent: `${plural(n, "game")} · ${Math.round((100 * n) / p.games)}% of theirs` }),
+    el("div", { className: "rt-tip-list" }, ...rest.map(([c, k]) => el("span", { className: "rt-tip-row" },
+      el("img", { src: charIcon(c), alt: "", width: 20, height: 20 }), el("span", { textContent: c }),
+      el("strong", { textContent: String(k) })))));
+  restTip.hidden = false;
+  const card = seg.closest(".rt-card"), r = card.getBoundingClientRect(), d = seg.getBoundingClientRect();
+  restTip.style.left = `${Math.max(8, Math.min(d.left - r.left + d.width / 2 - restTip.offsetWidth / 2, r.width - restTip.offsetWidth - 8))}px`;
+  const below = d.bottom - r.top + 6;
+  restTip.style.top = `${below + restTip.offsetHeight > r.height + 200 ? d.top - r.top - restTip.offsetHeight - 6 : below}px`;
+}
 function rosterChart(ps, q, change) {
   const pct = q.rs === "pct";
   const rows = [...ps].sort((a, b) => b.games - a.games);
@@ -979,7 +993,18 @@ function rosterChart(ps, q, change) {
       seg.append(fill);
       const label = pct ? share(sg.n) : String(sg.n);
       if (sg.c) seg.append(el("img", { src: charIcon(sg.c), alt: sg.c, width: 22, height: 22 }));
-      else seg.append(el("span", { className: "rt-rest", textContent: `+${sg.rest}` }));
+      else {
+        seg.append(el("span", { className: "rt-rest", textContent: `+${sg.rest}` }));
+        seg.removeAttribute("title");
+        seg.classList.add("rt-more");
+        seg.tabIndex = 0;
+        // Hover (or tap) the "+N" slice: every other character they've played, with counts.
+        seg.addEventListener("pointerenter", () => showRest(seg, p, rest));
+        seg.addEventListener("focus", () => showRest(seg, p, rest));
+        seg.addEventListener("click", (e) => { e.stopPropagation(); showRest(seg, p, rest); });
+        seg.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") restTip.hidden = true; });
+        seg.addEventListener("blur", () => { restTip.hidden = true; });
+      }
       seg.append(el("span", { className: "rt-n", textContent: label }));
       return seg;
     }));
@@ -992,7 +1017,9 @@ function rosterChart(ps, q, change) {
       el("span", { className: "wr-val" }, el("strong", { textContent: pct ? share(top3) : String(p.games) }),
         el("span", { className: "muted small", textContent: pct ? " top 3" : " games" })));
   }));
-  return el("section", { className: "card lib-section" },
+  restTip ||= el("div", { className: "tr-tip rt-tip" });
+  restTip.hidden = true;
+  return el("section", { className: "card lib-section rt-card" }, restTip,
     el("div", { className: "row-between wrap" }, el("h3", { textContent: "Character Loyalty by Player" }),
       seg("", pct ? "pct" : "games", [["games", "Games"], ["pct", "100%"]], (v) => change({ rs: v }))),
     el("div", { className: "rt-key muted small" },
