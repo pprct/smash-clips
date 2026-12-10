@@ -54,6 +54,9 @@ def main():
     for sid in ids:
         session, saved = get_json(f"sessions/{sid}/session.json"), get_json(f"sessions/{sid}/games.json")
         original = ((session or {}).get("original") or {}).get("game")
+        if not original:  # newer layout: originals are cut into pieces, but older ones may remain
+            found = s3.list_objects_v2(Bucket=bucket, Prefix=f"sessions/{sid}/original/game.").get("Contents", [])
+            original = found[0]["Key"] if found else None
         if not saved or not saved.get("games") or not original:
             print(f"{sid}: no saved games or no original recording, skipped.")
             continue
