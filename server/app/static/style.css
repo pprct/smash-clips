@@ -630,7 +630,7 @@ kbd { display: inline-block; min-width: 1.6em; padding: 1px 6px; border: 1px sol
 .rt-list { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; }
 .rt-row { display: grid; grid-template-columns: minmax(90px, 1fr) 4fr auto; align-items: center; gap: 12px; padding: 6px 8px;
   background: none; border: none; border-radius: 8px; color: var(--text); text-align: left; min-height: 0; }
-.rt-row:hover { background: var(--bg); }
+button.rt-row:hover { background: var(--bg); }
 .rt-name { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
 .rt-name .small { font-weight: 400; }
 .rt-bar { display: flex; height: 32px; min-width: 0; }

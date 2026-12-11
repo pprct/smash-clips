@@ -143,6 +143,9 @@ function pickOf(f, key) {
 const withPicks = (f) => ({ ...f, P: pickOf(f, "p"), MC: pickOf(f, "mc"), VS: pickOf(f, "vs"), VC: pickOf(f, "vc"), MO: pickOf(f, "mode") });
 const modeOk = (q, g) => q.MO.all || q.MO.has(g.mode || "");
 const onlyThis = (key, v) => ({ [key]: v, [`x${key}`]: "" });  // tapping a bar: just that one
+// Touch screens: player names don't open the single-player view (too easy to hit by accident); use the filter.
+const touch = window.matchMedia("(hover: none)");
+const openPlayer = (change, name) => (touch.matches ? null : () => change(onlyThis("p", name)));
 
 // One game seen from one player's side, or null if they weren't in it.
 function perspective(g, name) {
@@ -564,8 +567,8 @@ function leaderboard(f, bounds, change, players) {
   if (!rows.length) return [noGames()];
   return [el("section", { className: "card lib-section" },
     el("h3", { textContent: "Players" }),
-    el("p", { className: "muted small", textContent: "Pick one to see their characters, matchups and trend." }),
-    winRateBars(rows.map((r) => ({ label: r.name, sub: r.main ? `mostly ${r.main}` : "", t: r.t, onclick: () => change(onlyThis("p", r.name)) })), f, "things"))];
+    ...(touch.matches ? [] : [el("p", { className: "muted small", textContent: "Pick one to see their characters, matchups and trend." })]),
+    winRateBars(rows.map((r) => ({ label: r.name, sub: r.main ? `mostly ${r.main}` : "", t: r.t, onclick: openPlayer(change, r.name) })), f, "things"))];
 }
 
 function noGames() {
@@ -908,7 +911,7 @@ function funPlayers(q, entries, change, countSeg) {
     const games = [...g.games.values()];
     const byMode = Object.fromEntries(MODE_PARTS.map(([m]) => [m, games.filter((x) => x.mode === m).length]));
     return { label: g.name, sub: top ? `mostly ${top[0]}` : "", games: games.length, byMode,
-      kos: countOf(g.list, "kos"), onclick: q.P.single ? null : () => change(onlyThis("p", g.name)) };
+      kos: countOf(g.list, "kos"), onclick: q.P.single ? null : openPlayer(change, g.name) };
   }).sort((a, b) => b[what] - a[what] || b.games - a.games || a.label.localeCompare(b.label));
   const section = el("section", { className: "card lib-section" },
     el("div", { className: "row-between wrap" }, el("h3", { textContent: q.P.single ? `Who ${q.P.single} played with` : "Players" }), countSeg()));
@@ -925,7 +928,7 @@ function funPlayers(q, entries, change, countSeg) {
         value: String(r.games), unit: " games" };
     }
     return { segs: [[r.kos, "var(--viz)", ""]], value: String(r.kos), unit: " KOs" };
-  }, max, q.P.single ? "" : "Tap a player to see only their games."));
+  }, max, q.P.single || touch.matches ? "" : "Tap a player to see only their games."));
   return section;
 }
 
@@ -1041,7 +1044,8 @@ function rosterChart(ps, q, change) {
       return seg;
     }));
     const top3 = top.reduce((s, [, n]) => s + n, 0);
-    return el("button", { className: "rt-row", onclick: () => change(onlyThis("p", p.name)),
+    const open = openPlayer(change, p.name);
+    return el(open ? "button" : "div", { className: "rt-row", ...(open ? { onclick: open } : {}),
       title: `${p.name}: top 3 = ${share(top3)} of ${plural(p.games, "game")}` },
       el("span", { className: "rt-name" }, el("span", { textContent: p.name }),
         el("span", { className: "muted small", textContent: `${plural(p.chars.size, "character")}` })),
