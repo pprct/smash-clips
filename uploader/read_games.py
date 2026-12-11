@@ -503,7 +503,9 @@ def read_ready_frame(img, chars):
             heads.append((t, None))
         elif c := chars.snap(t["text"]):
             heads.append((t, c))
-    if len(heads) < 2:
+        elif t["y1"] - t["y0"] >= 32 and len(k) >= 2 and not JUNK.match(t["text"].strip()):
+            heads.append((t, ""))  # a Mii's own name ("1332"): a panel, not a Random pick
+    if len(heads) < 2 or all(c == "" for _, c in heads):
         return None
     heads.sort(key=lambda h: h[0]["cx"])
     if any(b[0]["cx"] - a[0]["cx"] < 0.1 * W for a, b in zip(heads, heads[1:])):
@@ -517,7 +519,7 @@ def read_ready_frame(img, chars):
         cpu = any("cpu" in key(u["text"]) for u in below)
         nick = next((u["text"].strip() for u in below if not JUNK.match(u["text"].strip())
                      and "cpu" not in key(u["text"])), "")
-        out.append({"random": c is None, "character": c, "read": "" if cpu else nick[:40], "cpu": cpu})
+        out.append({"random": c is None, "character": c or None, "read": "" if cpu else nick[:40], "cpu": cpu})
     return out
 
 
@@ -545,7 +547,7 @@ def read_ready(path, start, chars):
         return None
     shape = vote([tuple(p["random"] for p in panels) for _, panels in hits])
     agree = [panels for _, panels in hits if tuple(p["random"] for p in panels) == shape]
-    if len(agree) < min(2, len(hits)):
+    if len(agree) < 2:  # one frame can catch someone mid-pick (a cursor passing over Random)
         return None
     out = []
     for k, r in enumerate(shape):
