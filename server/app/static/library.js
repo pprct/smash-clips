@@ -21,6 +21,12 @@ async function loadLibrary(force = false) {
     library.games = library.allGames.map((g) => ({ ...g, players: (g.players || []).map((p) =>
       others.has(norm(p.name)) ? { ...p, name: OTHER_PLAYERS } : p) }));
   }
+  // Stats can count every Random pick as one "Random" character (the 🎲 toggle) instead of
+  // what Random gave them.
+  library.statsGames = library.games;
+  library.hasRandom = library.games.some((g) => (g.players || []).some((p) => p.random && p.character));
+  library.randomGames = !library.hasRandom ? library.games : library.games.map((g) => ({ ...g,
+    players: (g.players || []).map((p) => (p.random && p.character ? { ...p, character: RANDOM, got: p.character } : p)) }));
   library.clips.sort((a, b) => (b.played_at || b.created_at || "").localeCompare(a.played_at || a.created_at || ""));
   return library;
 }
@@ -29,6 +35,7 @@ const libClipGame = (c) => (c.game_id ? library.gameByKey.get(`${c.session_id}/$
 // ---------- shared bits ----------
 const norm = (s) => String(s || "").trim().toLowerCase();
 const OTHER_PLAYERS = "Other players";
+const RANDOM = "Random";  // Stats' stand-in character for every Random pick (rnd=1)
 const filled = (g) => (g.players || []).filter((p) => p.name || p.character);
 const libPct = (x) => `${Math.round(x * 100)}%`;
 const dateText = (iso) => (iso ? new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "");
@@ -102,11 +109,11 @@ function refreshButton(rerender) {
 // p = player, mc = their character ("playing as"), vs = opponent, vc = opponent's character
 // view: "fun" (totals, everyone) or "sweat" (win rates). mode "" = that view's default.
 // Sweat controls: show = rate|wins, sort = rate|wins|games, min = fewest games a row needs.
-// Fun control: count = games|kos.
+// Fun control: count = games|kos. rnd = "1": every Random pick counts as one "Random" character.
 // p / mc / vs / vc are checkbox lists: "a,b" keeps only those, and xp / xmc / xvs / xvc ("a,b")
 // leave those out. Neither set = everyone / every character.
 const STATS_DEFAULTS = { view: "fun", p: "", xp: "", mc: "", xmc: "", vs: "", xvs: "", vc: "", xvc: "", mode: "", xmode: "",
-  range: "all", from: "", to: "", show: "rate", sort: "rate", min: "0", count: "games", rs: "games" };
+  range: "all", from: "", to: "", show: "rate", sort: "rate", min: "0", count: "games", rs: "games", rnd: "" };
 // Mode is a checkbox list too (mode / xmode). "" with no xmode = the view's default (Sweat: 1v1,
 // Fun: every mode); "all" = every mode, written when Sweat's default is cleared.
 const MODE_NAMES = { "1v1": "1v1", ffa: "FFA", teams: "Teams" };
@@ -194,8 +201,14 @@ async function showStats() {
 let statsGroup = null;  // changes inside one open checkbox list make one Back step
 
 function renderStats() {
-  const pane = $("statsPane");
   const f = readStatsParams();
+  // Every count below reads library.games: with the 🎲 toggle on, Random picks show as "Random".
+  library.games = f.rnd && library.hasRandom ? library.randomGames : library.statsGames;
+  try { renderStatsWith(f); } finally { library.games = library.statsGames; }
+}
+
+function renderStatsWith(f) {
+  const pane = $("statsPane");
   if (!library.admin) f.view = "fun";  // Sweat mode is admin-only (the server leaves out winners otherwise)
   // group: the checkbox list a change came from. The first change in it is a new Back step,
   // the rest update that step, until the list is closed.
@@ -226,7 +239,12 @@ function renderStats() {
         multiPick("Against", q.VS, facets.vs, change, "Anyone"),
         multiPick(q.VS.single ? `${q.VS.single} playing` : "Their character", q.VC, facets.vc, change, "Any character")]),
       multiPick("Mode", q.MO, facets.modes, change, "All modes", (v) => MODE_NAMES[v] || v),
-      rangePick(f, change, facets.dated)));
+      rangePick(f, change, facets.dated),
+      ...(library.hasRandom ? [el("button", { className: `rnd-toggle${f.rnd ? " on" : ""}`, "aria-pressed": String(!!f.rnd),
+        textContent: "🎲 Combine Random",
+        title: f.rnd ? "Random picks count as one \"Random\" character. Tap to count what Random gave them instead."
+          : "Random picks count as what Random gave them. Tap to count them all as one \"Random\" character.",
+        onclick: () => change({ rnd: f.rnd ? "" : "1", mc: "", xmc: "", vc: "", xvc: "" }) })] : [])));
 
   const filtered = ["p", "xp", "mc", "xmc", "vs", "xvs", "vc", "xvc", "mode", "xmode", "from", "to"].some((k) => f[k]) || f.range !== "all";
   const head = el("div", { className: "row-between" },
