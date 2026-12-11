@@ -244,6 +244,7 @@ button.link.expand { color: var(--muted); padding: 8px 4px; }
 .who-hint .link { padding: 0; }
 .win-btn { opacity: .35; padding: 6px 8px; }
 .win-btn.on { opacity: 1; border-color: #f2c744; background: #3a3214; }
+.rand-btn.on { border-color: #8fb8ff; background: #1c2a44; }
 /* Teams: a coloured edge on each player row, and a dot to switch sides. No team names. */
 .team-edge { border-left: 4px solid var(--team); padding-left: 6px; }
 .team-red { --team: #e5534b; } .team-blue { --team: #4493f8; }

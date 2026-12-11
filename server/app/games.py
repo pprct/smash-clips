@@ -143,6 +143,8 @@ def clean(game, duration, number):
                 players[-1]["read"] = read
             if char_read:
                 players[-1]["char_read"] = char_read
+            if p.get("random") is True and char:  # picked Random; `character` is what they got
+                players[-1]["random"] = True
             # KOs scored, times KO'd ("falls") and self-destructs, from the results screen
             for field, what in (("kos", "KOs"), ("falls", "Falls"), ("sds", "Self-destructs")):
                 if p.get(field) not in (None, ""):

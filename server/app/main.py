@@ -1030,7 +1030,7 @@ def _remember_players(games, names=()):
         for p in players:
             entry = roster["players"].setdefault(spelling.setdefault(p["name"].lower(), p["name"]), {})
             entry["last_seen"] = now
-            if p["character"]:
+            if p["character"] and not p.get("random"):  # what Random gave them isn't their pick
                 entry["last_character"] = p["character"]
             # The uploader read this name differently on screen: remember that spelling, so
             # it's matched to this player automatically next time.
