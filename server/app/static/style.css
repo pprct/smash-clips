@@ -861,3 +861,5 @@ body.viewer .public-btn, body.viewer .other-toggle, body.viewer .clip-game-btn, 
 body.viewer #playersPanel input, body.viewer #playersPanel button { display: none !important; }
 #peoplePane .people-pro { border-color: var(--accent); }
 .people-level .small-btn.on { background: var(--text); color: var(--bg); border-color: var(--text); font-weight: 700; opacity: 1; }
+.rnd-toggle { white-space: nowrap; justify-self: start; align-self: end; }
+.rnd-toggle.on { border-color: #8fb8ff; background: #1c2a44; }
