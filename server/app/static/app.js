@@ -777,7 +777,8 @@ async function clipDoneToast(c) {
 }
 
 // ---------- Clips tab ----------
-let clipView = "newest";  // "newest" | "game" (the game on screen) | "order" (by time in the video)
+// Newest first. A game's "N clips" link narrows the list to that game (✕ shows them all again).
+let clipView = "newest";  // kept for older callers; the list is always newest first
 let clipGameId = null;    // set from a game's "N clips" link: only that game's clips
 
 function showClipsOf(g) {
@@ -790,19 +791,11 @@ function renderClips(highlightId) {
   const all = session.clips || [];
   $("clipCount").textContent = all.length || "";
   let list = [...all];
-  const onlyGame = clipGameId ?? (clipView === "game" ? nowGameId : null);
-  if (clipGameId || clipView === "game") list = list.filter((c) => gameForClip(c)?.game.id === onlyGame);
-  if (clipView === "order") list.sort((a, b) => a.start - b.start);
-
-  const chip = (key, label) => el("button", { className: `chip${!clipGameId && clipView === key ? " on" : ""}`, textContent: label,
-    onclick: () => { clipView = key; clipGameId = null; renderClips(); } });
-  const chips = [chip("newest", "Newest"), chip("game", "This game"), chip("order", "In order")];
-  if (clipGameId) {
-    const g = gameList().find((x) => x.id === clipGameId);
-    chips.push(el("button", { className: "chip on", title: "Show all clips", textContent: `${g ? gameName(g) : "Game"} ✕`,
-      onclick: () => { clipGameId = null; renderClips(); } }));
-  }
-  $("clipChips").replaceChildren(...chips);
+  if (clipGameId) list = list.filter((c) => gameForClip(c)?.game.id === clipGameId);
+  const g = clipGameId && gameList().find((x) => x.id === clipGameId);
+  $("clipChips").replaceChildren(...(clipGameId ? [el("button", { className: "chip on", title: "Show all clips",
+    textContent: `${g ? gameName(g) : "Game"} ✕`, onclick: () => { clipGameId = null; renderClips(); } })] : []));
+  $("clipChips").hidden = !clipGameId;
 
   $("clipList").replaceChildren(...list.map((c) => clipCard(c, c.id === highlightId)));
   $("noClips").hidden = list.length > 0;
@@ -819,57 +812,68 @@ function ago(iso) {
   return new Date(iso).toLocaleDateString();
 }
 
+// Who may flip a clip's Private box: Pros for any clip, Discord users for clips they made.
+const canSetPrivate = (c) => !c.public_by_setting && (isAdmin || (!!myLogin.user && c.by === myLogin.user.id));
+
 function clipCard(c, isNew) {
   const shareUrl = new URL(c.share_url, location.origin).href;
-  const copyBtn = el("button", { className: "link small", textContent: "Copy link" });
-  copyBtn.onclick = async () => {
-    try { await navigator.clipboard.writeText(shareUrl); copyBtn.textContent = "Copied!"; }
-    catch { prompt("Copy this link:", shareUrl); }
-    setTimeout(() => { copyBtn.textContent = "Copy link"; }, 1500);
-  };
   // Tapping the picture plays the clip right here in the main player.
   const playHere = () => { main.currentTime = c.start; stopAt = c.end; main.play(); };
   const thumb = el("button", { className: "clip-thumb", title: "Play here", "aria-label": `Play ${c.title} here`, onclick: playHere },
     ...(c.thumb_url ? [el("img", { src: c.thumb_url, alt: "", loading: "lazy" })] : []),
     el("span", { className: "thumb-play", "aria-hidden": "true", textContent: "▶" }),
     el("span", { className: "thumb-len", textContent: fmt(c.duration, false) }));
-  const publicBtn = el("button", {
-    className: "link small public-btn", textContent: c.public ? "Make private" : "Make public",
-    title: c.public ? "Only people with the site password can open the link"
-                    : "Anyone with the link can watch, no password needed",
-    disabled: c.public_by_setting,  // PUBLIC_CLIP_LINKS=true makes every clip public
-  });
-  publicBtn.onclick = async () => {
-    if (!c.public && !confirm(`Make "${c.title}" public?\n\nAnyone with its link will be able to watch and download it, ` +
-                              "no password needed. You can make it private again later.")) return;
-    publicBtn.disabled = true;
+
+  const mayEdit = canSetPrivate(c);
+  const priv = el("input", { type: "checkbox", checked: !c.public, disabled: !mayEdit });
+  priv.onchange = async () => {
+    priv.disabled = true;
     try {
-      const res = await api(`/api/clips/${c.id}/public`, { method: "PUT", body: JSON.stringify({ public: !c.public }) });
+      const res = await api(`/api/clips/${c.id}/public`, { method: "PUT", body: JSON.stringify({ public: !priv.checked }) });
       c.public = res.public;
-      renderClips();
-    } catch (err) { showError(err.message); publicBtn.disabled = false; }
+    } catch (err) { showError(err.message); priv.checked = !c.public; }
+    priv.disabled = false;
   };
+  const privLabel = el("label", { className: `clip-private${mayEdit ? "" : " locked"}`,
+    title: mayEdit ? "Private: requires a smash-clips password to open the link"
+                   : `Only ${c.by_name || "whoever clipped it"} or a Pro can change this` }, priv, " Private");
+
   const done = analysisFor("clip", c.id);  // this clip already has a notebook
+  const shareBtn = el("button", { className: "small-btn clip-share", textContent: "Share", "aria-haspopup": "menu" });
+  shareBtn.onclick = (e) => {
+    e.stopPropagation();
+    const open = document.querySelector(".share-menu");
+    open?.remove();
+    if (open?.dataset.clip === c.id) return;  // second click closes it
+    const copy = el("button", { textContent: "Copy link" });
+    copy.onclick = async () => {
+      try { await navigator.clipboard.writeText(shareUrl); copy.textContent = "Link copied ✓"; }
+      catch { prompt("Copy this link:", shareUrl); }
+      setTimeout(() => menu.remove(), 900);
+    };
+    const menu = el("div", { className: "share-menu", role: "menu" },
+      copy,
+      el("a", { href: c.download_url, textContent: "Download", onclick: () => menu.remove() }),
+      el("button", { className: "an-open", textContent: done ? "Open analysis" : "Analyze",
+        onclick: () => { menu.remove(); main.pause(); main.currentTime = c.start; analyzeTarget({ clip: c.id, clipObj: c }); } }));
+    menu.dataset.clip = c.id;
+    shareBtn.after(menu);
+    menu.style.left = `${shareBtn.offsetLeft}px`;
+  };
+
   const found = gameForClip(c);
   const gameLine = found ? `${gameName(found.game)}${matchupText(found.game) ? ` · ${matchupText(found.game)}` : ""}` : "";
   return el("li", { className: `clip-card${isNew ? " new" : ""}` },
     thumb,
     el("div", { className: "clip-info" },
       el("strong", { textContent: c.title },
-        ...(c.public ? [el("span", { className: "badge-public", textContent: "Public" })] : []),
         ...(done ? [el("span", { className: "badge-analyzed", title: `${done.title}: ${done.entries} entr${done.entries === 1 ? "y" : "ies"}${done.private ? " (private)" : ""}`,
           textContent: `${done.private ? "🔒 " : ""}Analyzed${done.entries ? ` · ${done.entries}` : ""}` })] : [])),
       ...(gameLine ? [el("span", { className: "small clip-game-line", textContent: gameLine })] : []),
-      el("span", { className: "muted small", textContent: [fmt(c.start, false), ago(c.created_at)].filter(Boolean).join(" · ") }),
-      el("span", { className: "clip-actions" },
-        el("a", { href: c.share_url, target: "_blank", rel: "noopener", className: "small", textContent: "Watch" }),
-        el("a", { href: c.download_url, className: "small", textContent: "Download" }),
-        copyBtn,
-        publicBtn,
-        el("button", { className: "link small an-open", textContent: done ? "Open analysis" : "Analyze",
-          title: done ? `Open "${done.title}"` : "Snap and annotate moments from this clip, with notes",
-          onclick: () => { main.pause(); main.currentTime = c.start; analyzeTarget({ clip: c.id, clipObj: c }); } }))));
+      el("span", { className: "muted small", textContent: [fmt(c.start, false), c.by_name && `clipped by ${c.by_name}`, ago(c.created_at)].filter(Boolean).join(" · ") }),
+      el("span", { className: "clip-actions" }, privLabel, shareBtn)));
 }
+document.addEventListener("click", (e) => { if (!e.target.closest(".share-menu")) document.querySelector(".share-menu")?.remove(); });
 
 $("logoutBtn").onclick = async () => {
   await fetch("/logout", { method: "POST" });

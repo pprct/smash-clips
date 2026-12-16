@@ -928,3 +928,16 @@ body.viewer #playersPanel input, body.viewer #playersPanel button { display: non
 .save-dialog h2 { margin: 0; font-size: 18px; }
 .save-private { display: flex; align-items: center; gap: 8px; font-size: 14px; cursor: pointer; }
 .save-btns { display: flex; justify-content: flex-end; gap: 8px; }
+
+/* Clip card: Private box + Share menu */
+.clip-card .clip-actions { position: relative; gap: 10px; margin-top: 6px; }
+.clip-private { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; cursor: pointer; }
+.clip-private.locked { color: var(--muted); cursor: default; }
+.clip-share { min-height: 30px; padding: 2px 12px; font-size: 14px; }
+.share-menu { position: absolute; top: calc(100% + 4px); left: 0; z-index: 20; display: flex; flex-direction: column;
+  min-width: 160px; padding: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+  box-shadow: 0 10px 30px rgb(0 0 0 / .5); }
+.share-menu > * { display: block; width: 100%; box-sizing: border-box; font: inherit; text-align: left; background: none; border: none; color: var(--text); text-decoration: none;
+  padding: 8px 10px; border-radius: 6px; font-size: 14px; min-height: 0; }
+.share-menu > *:hover { background: var(--line); }
+.clip-card .clip-actions .share-menu > * { padding: 8px 10px; }
