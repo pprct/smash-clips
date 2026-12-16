@@ -88,9 +88,39 @@ function matchupText(g) {
   }
   return ps.map(({ p, i }) => playerText(p) + (g.winner?.player === i ? " 🏆" : "")).join(g.mode === "ffa" ? " · " : " vs ");
 }
+// The same, with character icons in place of character names: "Sam [Kirby icon] 🏆 vs Mark [Pikachu icon]".
+function charImg(p) {
+  const img = el("img", { className: "char-ic", src: charIcon(p.character), alt: p.character,
+    title: p.random ? `Picked Random, got ${p.character}` : p.character });
+  img.onerror = () => img.replaceWith(el("span", { className: "muted", textContent: `(${p.character})` }));
+  return img;
+}
+function playerNode(p) {
+  const name = p.name || (p.character ? "" : "?");
+  return el("span", { className: "mu-player" }, ...(name ? [name] : []), ...(p.character ? [charImg(p)] : []));
+}
 function matchup(g) {
-  const text = matchupText(g);
-  return text ? el("span", { textContent: text }) : el("span", { className: "muted", textContent: "No players yet" });
+  const ps = (g.players || []).map((p, i) => ({ p, i })).filter(({ p }) => p.name || p.character);
+  if (!ps.length) return el("span", { className: "muted", textContent: "No players yet" });
+  const trophy = () => el("span", { className: "mu-win", textContent: "🏆", title: "Won" });
+  const sep = (t) => el("span", { className: "mu-sep", textContent: t });
+  const parts = [];
+  if (g.mode === "teams") {
+    ["red", "blue"].forEach((t, k) => {
+      if (k) parts.push(sep("vs"));
+      const team = ps.filter(({ p }) => p.team === t);
+      if (!team.length) parts.push("?");
+      team.forEach(({ p }, j) => { if (j) parts.push(sep("&")); parts.push(playerNode(p)); });
+      if (g.winner?.team === t) parts.push(trophy());
+    });
+  } else {
+    ps.forEach(({ p, i }, k) => {
+      if (k) parts.push(sep(g.mode === "ffa" ? "·" : "vs"));
+      parts.push(playerNode(p));
+      if (g.winner?.player === i) parts.push(trophy());
+    });
+  }
+  return el("span", { className: "matchup" }, ...parts);
 }
 function winnerText(g) {
   if (g.winner?.team) return `${teamNames(g, g.winner.team) || "Team"} won`;
@@ -160,23 +190,15 @@ function gameAtTime(t) {
 
 // ---------- "Now playing" bar ----------
 function updateNowPlaying(force = false) {
-  const bar = $("nowPlaying");
-  if (!session || !gameList().length) { bar.hidden = true; nowGameId = null; return; }
-  bar.hidden = false;
+  const hasGames = !!session && gameList().length > 0;
+  $("npPrev").hidden = $("npNext").hidden = !hasGames;
+  $("shareWrap").hidden = !session || clipMode;
+  if (!hasGames) { $("npMatch").replaceChildren(); nowGameId = null; return; }
   const w = gameAtTime(main.currentTime);
   const id = w ? w.g.id : null;
-  if (w) $("npIn").textContent = `· ${fmt(Math.max(0, main.currentTime - (w.g.start ?? w.lo)), false)} in`;
   if (id === nowGameId && !force) return;
   nowGameId = id;
-  $("npShare").hidden = !w;
-  if (w) {
-    $("npGame").textContent = gameName(w.g);
-    $("npMatch").textContent = matchupText(w.g);
-  } else {
-    $("npGame").textContent = "Between games";
-    $("npMatch").textContent = "";
-    $("npIn").textContent = "";
-  }
+  $("npMatch").replaceChildren(...(w ? [matchup(w.g)] : []));
   document.querySelectorAll(".game-row").forEach((r) => r.classList.toggle("now", r.dataset.id === id));
   // Keep the Games list on the game on screen, unless the person is scrolling it themselves.
   const pane = $("gamesPane");
@@ -337,8 +359,8 @@ function renderGames() {
     .map((w) => gameRow(w, counts[w.g.id] || 0));
   const chip = (key, label) => el("button", { className: `chip${gameFilter === key ? " on" : ""}`, textContent: label,
     onclick: () => { gameFilter = key; keepIfMatching(openGameObj()); renderGames(); } });
-  const editBtn = el("button", { className: `small-btn edit-games${gamesEdit ? " on" : ""}`, "aria-pressed": String(gamesEdit),
-    textContent: gamesEdit ? "Done editing" : "✎ Edit games",
+  const editBtn = el("button", { className: `edit-games${gamesEdit ? " on" : ""}`, "aria-pressed": String(gamesEdit),
+    textContent: gamesEdit ? "Done editing" : "Edit games",
     title: gamesEdit ? "Lock the games again" : "Fix players, characters, winners, names and times; add, reset or delete games",
     onclick: () => setGamesEdit(!gamesEdit) });
   box.replaceChildren(
@@ -480,12 +502,20 @@ function modeFor(g) {
   return n <= 2 ? "1v1" : n === 3 ? "ffa" : (g.fourMode === "ffa" || (g.fourMode == null && g.mode === "ffa") ? "ffa" : "teams");
 }
 
+// Copies this game's link (share sheet on phones).
+function shareGameButton(g) {
+  const btn = el("button", { className: "icon-btn game-share", type: "button", title: "Copy this game's link", "aria-label": "Share this game",
+    onclick: () => { const w = gameWindows().find((x) => x.g.id === g.id); if (w) shareGame(w); } });
+  btn.innerHTML = SHARE_ICON;
+  return btn;
+}
+
 function clipGameButton(g) {
   const done = wholeGameClip(g);
   return done
-    ? el("button", { className: "small-btn clipped", textContent: "✓ Game already clipped", title: `Show "${done.title}"`,
+    ? el("button", { className: "text-link clipped", textContent: "✓ Game already clipped", title: `Show "${done.title}"`,
                      onclick: () => { clipGameId = g.id; clipView = "newest"; showTab("clips"); renderClips(done.id); } })
-    : el("button", { className: "small-btn clip-game-btn", textContent: "✂ Clip game", title: "Set In/Out to this whole game", onclick: () => clipGame(g) });
+    : el("button", { className: "text-link clip-game-btn", textContent: "✂ Clip game", title: "Set In/Out to this whole game", onclick: () => clipGame(g) });
 }
 
 // The open game while the Games tab is locked: who played what, who won, and Clip game.
@@ -514,6 +544,7 @@ function details(g) {
       el("span", { className: "muted small", textContent: `${modeFor(g) === "ffa" ? "Free-for-all · " : teams ? "Teams · " : ""}${timesRange(g)}` }),
       el("span", { className: "np-spacer" }),
       ...(unsure || !named.length ? [el("button", { className: "link small fill-in-btn", textContent: "Fill in…", onclick: () => setGamesEdit(true) })] : []),
+      shareGameButton(g),
       clipGameButton(g)));
 }
 
