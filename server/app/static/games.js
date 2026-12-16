@@ -172,6 +172,12 @@ function viewSegments(len) {
   else segs[segs.length - 1].hi = len;
   return segs;
 }
+// The game named under the player (‹ Game N ›) at time t: same segments as the timeline, so its
+// lead-in and win screen count, and the Games tab's green number always matches the label.
+function shownGame(t) {
+  const seg = viewSegments(totalTime()).find((x) => x.lo <= t && t < x.hi);
+  return seg && seg.kind === "game" ? seg : gameAtTime(t);
+}
 const gameNumber = (g) => gameWindows().find((w) => w.g.id === g.id)?.number ?? 0;
 const gameName = (g) => g.name || `Game ${gameNumber(g)}`;
 
@@ -195,7 +201,7 @@ function updateNowPlaying(force = false) {
   $("npPrev").hidden = $("npNext").hidden = !hasGames;
   $("shareWrap").hidden = !session || clipMode;
   if (!hasGames) { $("npMatch").replaceChildren(); nowGameId = null; return; }
-  const w = gameAtTime(main.currentTime);
+  const w = shownGame(main.currentTime);
   const id = w ? w.g.id : null;
   if (id === nowGameId && !force) return;
   nowGameId = id;
