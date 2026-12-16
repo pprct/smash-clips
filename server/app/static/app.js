@@ -204,11 +204,11 @@ $("shareBtn").innerHTML = SHARE_ICON;
 $("shareBtn").onclick = (e) => {
   e.stopPropagation();
   const open = $("shareMenu").hidden;
-  $("shareGameBtn").hidden = !(session && shownGame(main.currentTime));
+  $("shareGameBtn").hidden = !(session && shownGame(nowTime()));
   $("shareMenu").hidden = !open;
   $("shareBtn").setAttribute("aria-expanded", String(open));
 };
-$("shareGameBtn").onclick = () => { closeShareMenu(); const w = session && shownGame(main.currentTime); if (w) shareGame(w); };
+$("shareGameBtn").onclick = () => { closeShareMenu(); const w = session && shownGame(nowTime()); if (w) shareGame(w); };
 $("shareSessionBtn").onclick = () => { closeShareMenu(); if (session) shareLink(`/s/${session.id}`, session.title, "Session link copied"); };
 document.addEventListener("click", (e) => { if (!$("shareMenu").hidden && !e.target.closest("#shareWrap")) closeShareMenu(); });
 $("npNext").onclick = () => jumpGame(1);
@@ -564,7 +564,7 @@ function renderViewBar() {
 // Re-scales the timeline when the playhead moves into another game (never mid-drag).
 function refreshView(force = false) {
   if (drag || !session) return;
-  const v = computeView(main.currentTime);
+  const v = computeView(nowTime());
   if (!force && v.key === view.key) return;
   renderTimelineMarkers();
   renderTimeline();
@@ -606,7 +606,7 @@ function renderTimeline() {
 }
 
 function renderTimelineMarkers() {
-  if (!drag) { view = computeView(main.currentTime); renderViewBar(); }
+  if (!drag) { view = computeView(nowTime()); renderViewBar(); }
   const hotkeys = (session?.markers || []).filter((m) => m.kind !== "game_start" && m.kind !== "game_end" && inView(m.time));
   $("tlMarkers").replaceChildren(
     ...hotkeys.map((mk) => el("div", { className: "tl-marker kind-marker", title: `${mk.label} (${fmt(mk.time, false)})`,
