@@ -706,6 +706,7 @@ function renderTimeline() {
   if (!range.hidden) {
     range.style.left = `${pct(inPoint)}%`;
     range.style.width = `${pct(outPoint) - pct(inPoint)}%`;
+    range.dataset.len = fmt(outPoint - inPoint, false);  // shown above the frame
   }
 }
 
