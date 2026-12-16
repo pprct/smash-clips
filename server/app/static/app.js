@@ -763,13 +763,11 @@ async function clipDoneToast(c) {
   let copied = false;
   try { await navigator.clipboard.writeText(url); copied = true; } catch { /* Copy link button instead */ }
   const close = () => toast.remove();
-  const copyBtn = el("button", { className: "small-btn", textContent: copied ? "Copied ✓" : "Copy link" });
-  copyBtn.onclick = async () => { try { await navigator.clipboard.writeText(url); copyBtn.textContent = "Copied ✓"; } catch { prompt("Copy this link:", url); } };
+  const copyBtn = el("button", { className: "small-btn", textContent: copied ? "Link copied ✓" : "Copy link" });
+  copyBtn.onclick = async () => { try { await navigator.clipboard.writeText(url); copyBtn.textContent = "Link copied ✓"; } catch { prompt("Copy this link:", url); } };
   const toast = el("div", { className: "toast clip-toast", role: "status" },
     c.thumb_url ? el("img", { src: c.thumb_url, alt: "" }) : "",
-    el("div", { className: "clip-toast-text" },
-      el("strong", { textContent: "Clip saved" }),
-      el("span", { className: "muted small", textContent: copied ? "Link copied" : c.title })),
+    el("strong", { className: "clip-toast-text", textContent: "Clip saved" }),
     copyBtn,
     el("a", { className: "small-btn", href: c.download_url, textContent: "Download" }),
     el("button", { className: "small-btn", textContent: "Show", onclick: () => { showTab("clips"); renderClips(c.id); $("clipsPane").scrollTop = 0; close(); } }),
