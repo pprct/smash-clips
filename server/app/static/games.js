@@ -78,7 +78,7 @@ function statsEditor(g, changed) {
 }
 const teamNames = (g, team) => (g.players || []).filter((p) => p.team === team && (p.name || p.character)).map((p) => p.name || p.character).join(" & ");
 
-// "Sam (Kirby) vs Mark (Pikachu)", "Sam & Ana vs Mark & Joe", with a trophy for the winner.
+// "Sam (Kirby) vs Mark (Pikachu)", "Sam & Ana vs Mark & Joe", with a trophy for the winner (plain-text places).
 function matchupText(g) {
   // Rows not filled in yet (no name, no character) don't count.
   const ps = (g.players || []).map((p, i) => ({ p, i })).filter(({ p }) => p.name || p.character);
@@ -95,14 +95,14 @@ function charImg(p) {
   img.onerror = () => img.replaceWith(el("span", { className: "muted", textContent: `(${p.character})` }));
   return img;
 }
-function playerNode(p) {
+function playerNode(p, won = false) {
   const name = p.name || (p.character ? "" : "?");
-  return el("span", { className: "mu-player" }, ...(name ? [name] : []), ...(p.character ? [charImg(p)] : []));
+  return el("span", { className: `mu-player${won ? " mu-won" : ""}`, title: won ? "Won" : "" },
+    ...(name ? [el("span", { className: "mu-name", textContent: name })] : []), ...(p.character ? [charImg(p)] : []));
 }
 function matchup(g) {
   const ps = (g.players || []).map((p, i) => ({ p, i })).filter(({ p }) => p.name || p.character);
   if (!ps.length) return el("span", { className: "muted", textContent: "No players yet" });
-  const trophy = () => el("span", { className: "mu-win", textContent: "🏆", title: "Won" });
   const sep = (t) => el("span", { className: "mu-sep", textContent: t });
   const parts = [];
   if (g.mode === "teams") {
@@ -110,14 +110,12 @@ function matchup(g) {
       if (k) parts.push(sep("vs"));
       const team = ps.filter(({ p }) => p.team === t);
       if (!team.length) parts.push("?");
-      team.forEach(({ p }, j) => { if (j) parts.push(sep("&")); parts.push(playerNode(p)); });
-      if (g.winner?.team === t) parts.push(trophy());
+      team.forEach(({ p }, j) => { if (j) parts.push(sep("&")); parts.push(playerNode(p, g.winner?.team === t)); });
     });
   } else {
     ps.forEach(({ p, i }, k) => {
       if (k) parts.push(sep(g.mode === "ffa" ? "·" : "vs"));
-      parts.push(playerNode(p));
-      if (g.winner?.player === i) parts.push(trophy());
+      parts.push(playerNode(p, g.winner?.player === i));
     });
   }
   return el("span", { className: "matchup" }, ...parts);
@@ -526,10 +524,10 @@ function details(g) {
     const won = teams ? g.winner?.team === p.team : g.winner?.player === k;
     return el("div", { className: "detail-player" },
       teams ? el("span", { className: `team-dot team-${p.team}`, "aria-label": `${p.team} team` }) : "",
-      el("span", { className: "detail-name", textContent: p.name || (p.read ? `Who's this? ("${p.read}")` : "?") }),
+      el("span", { className: `detail-name${won ? " mu-won-name" : ""}`, title: won ? "Won" : "", textContent: p.name || (p.read ? `Who's this? ("${p.read}")` : "?") }),
       el("span", { className: "muted", textContent: p.character ? `${p.random ? "🎲 " : ""}${p.character}` : (p.char_read ? "Which Mii?" : ""),
                    title: p.random ? `Picked Random, got ${p.character}` : "" }),
-      won ? el("span", { className: "detail-win", textContent: "🏆", title: "Won" }) : "");
+      "");
   };
   const unsure = g.players.some((p) => (!p.name && p.read) || (!p.character && p.char_read));
   // Pro, once any player has numbers: a mini scoreboard (KOs, Falls, SDs, damage) in place of the plain rows.

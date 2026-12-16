@@ -967,3 +967,9 @@ body.viewer #playersPanel input, body.viewer #playersPanel button { display: non
 .game-share { margin-right: 14px; }
 .view-recap { color: var(--muted); text-decoration: none; font-size: 15px; }
 .view-recap:hover { color: var(--text); }
+/* Clip mode: Cancel / Save clip are text links the same size as ✂ Clip, so the row doesn't move */
+.tl-bar .save-clip, .tl-bar .clip-cancel { padding: 0; min-height: 0; border: none; background: none; }
+.tl-bar .save-clip { color: #ff8f88; }
+.tl-bar .save-clip:hover { color: #ffb3ae; }
+/* The winner's name in gold (no trophy) */
+.mu-won .mu-name, .detail-name.mu-won-name { color: #f2c94c; font-weight: 700; }
