@@ -572,22 +572,21 @@ def read_ready(path, start, chars):
 
 def read_ready_end(path, last, chars):
     """The select screen's final frames around `last` (its newest frame seen at READY_FPS), read
-    at READY_END_FPS: the newest READY_END_FRAMES panel readings if they agree on who is
-    Random and on the number of panels, else None."""
-    seen = []  # (brightness, panels), oldest first
+    at READY_END_FPS: the panels in its newest READY_END_FRAMES frames if every one of them
+    was read and they agree on who is Random, else None. (A newest frame that couldn't be read
+    could be hiding the real last choice, so it's never skipped.)"""
+    seen = []  # (brightness, panels or None), oldest first
     for _, img in frames(path, last - 0.5, 1.5, READY_END_FPS, *READY_ROWS):
         bright = img.mean()
-        if bright < 25:
-            continue
-        panels = read_ready_frame(img, chars)
-        if panels:
-            seen.append((bright, panels))
+        if bright >= 25:  # not black (between screens)
+            seen.append((bright, read_ready_frame(img, chars)))
     if not seen:
         return None
     top = max(b for b, _ in seen)
     tail = [panels for b, panels in seen if b >= READY_END_FADE * top][-READY_END_FRAMES:]
-    shapes = {tuple(p["random"] for p in panels) for panels in tail}
-    if len(tail) < READY_END_FRAMES or len(shapes) != 1:
+    if len(tail) < READY_END_FRAMES or not all(tail):
+        return None
+    if len({tuple(p["random"] for p in panels) for panels in tail}) != 1:
         return None
     return tail
 
