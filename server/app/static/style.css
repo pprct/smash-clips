@@ -183,7 +183,7 @@ button.link.small { font-size: 14px; padding: 0 4px; min-height: 0; color: #7fb4
 .progress div { height: 100%; width: 0; background: var(--ok); transition: width .4s; }
 
 /* Clip list */
-.clip-list { display: flex; flex-direction: column; gap: 10px; }
+.clip-list { display: flex; flex-direction: column; }
 .clip-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .clip-actions a { padding: 8px 6px; }
 .badge-public {
@@ -316,7 +316,7 @@ main.session { max-width: none; }
 .side-tabs .count { color: var(--muted); font-weight: 500; margin-left: 4px; }
 
 /* Clip cards */
-.clip-card { display: flex; gap: 12px; padding: 10px 4px; border-radius: 10px; }  /* flat rows: no box */
+.clip-card { display: flex; gap: 12px; padding: 12px 4px; border-bottom: 1px solid var(--line); }  /* flat rows, a light line between */
 .clip-card.new { animation: just-made 4s ease-out forwards; }  /* brief glow on a clip you just made, then fades */
 @keyframes just-made { 0%, 40% { background: color-mix(in srgb, var(--ok) 12%, transparent); } 100% { background: transparent; } }
 .clip-thumb { position: relative; flex: none; width: 132px; aspect-ratio: 16 / 9; padding: 0; min-height: 0;
@@ -331,12 +331,11 @@ main.session { max-width: none; }
 .clip-card .clip-actions a, .clip-card .clip-actions .link { padding: 4px 0; min-height: 0; }
 
 /* Game rows */
-.game-list { display: flex; flex-direction: column; gap: 8px; }
-.game-row { padding: 4px 8px 4px 4px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+.game-list { display: flex; flex-direction: column; }
+.game-row { padding: 6px 8px 6px 0; border-bottom: 1px solid var(--line); }  /* flat rows like the clips */
 .game-head { display: flex; align-items: center; gap: 8px; }
-.game-row.open { border-color: var(--accent); }
-.game-editor { padding: 4px 6px 8px 8px; border-top: 1px solid var(--line); margin-top: 4px; }
-.game-row.now { border-color: #3fb950; box-shadow: inset 3px 0 0 #3fb950; }
+.game-row.open .game-num { box-shadow: 0 0 0 2px var(--accent); }
+.game-editor { padding: 4px 6px 8px 8px; margin-top: 4px; }
 .row-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; text-align: left;
   background: none; border: none; padding: 6px; }
 .game-num { flex: none; width: 28px; height: 28px; border-radius: 6px; background: #22252f; color: var(--muted);
@@ -836,7 +835,7 @@ button.link.an-open.done { font-weight: 700; }
 .games-top + .game-list, .games-top + p { margin-top: 8px; }
 .game-row { padding-right: 4px; }
 .game-row .row-open { cursor: pointer; }
-.game-details { padding: 8px 8px 8px 44px; border-top: 1px solid var(--line); margin-top: 4px; display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
+.game-details { padding: 8px 8px 8px 44px; margin-top: 0; display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
 .detail-player { display: flex; align-items: center; gap: 8px; }
 .detail-player .team-dot { width: 10px; height: 10px; min-height: 0; }
 .detail-name { font-weight: 600; }
@@ -943,3 +942,4 @@ body.viewer #playersPanel input, body.viewer #playersPanel button { display: non
   padding: 8px 10px; border-radius: 6px; font-size: 14px; min-height: 0; }
 .share-menu > *:hover { background: var(--line); }
 .clip-card .clip-actions .share-menu > * { padding: 8px 10px; }
+.clip-card:last-child, .game-row:last-child { border-bottom: none; }

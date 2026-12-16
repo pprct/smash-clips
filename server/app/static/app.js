@@ -717,7 +717,7 @@ async function saveClip(title, makePublic) {
     });
     if (makePublic && clip) {
       try {
-        const res = await api(`/api/clips/${clip.id}/public`, { method: "PUT", body: JSON.stringify({ public: true }) });
+        const res = await api(`/api/clips/${clip.id}/public`, { method: "PUT", body: JSON.stringify({ public: true, session_id: clip.session_id }) });
         clip.public = res.public;
         renderClips(clip.id);
       } catch (err) { showError(`Saved, but couldn't make it public: ${err.message}`); }
@@ -832,7 +832,7 @@ function clipCard(c, isNew) {
   priv.onchange = async () => {
     priv.disabled = true;
     try {
-      const res = await api(`/api/clips/${c.id}/public`, { method: "PUT", body: JSON.stringify({ public: !priv.checked }) });
+      const res = await api(`/api/clips/${c.id}/public`, { method: "PUT", body: JSON.stringify({ public: !priv.checked, session_id: c.session_id }) });
       c.public = res.public;
     } catch (err) { showError(err.message); priv.checked = !c.public; }
     priv.disabled = false;
