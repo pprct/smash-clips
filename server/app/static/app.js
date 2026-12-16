@@ -236,7 +236,7 @@ function exitClipMode() {
   $("clipToggle").hidden = false;
   $("saveClipBtn").hidden = true;
   $("cancelClipBtn").hidden = true;
-  if (!clipSaving) $("saveClipBtn").textContent = "✂ Save clip";
+  if (!clipSaving) $("saveClipBtn").textContent = "Save clip";
   updateInOut();
 }
 function autoInOut() {
@@ -336,16 +336,18 @@ document.querySelectorAll("[data-nudge]").forEach((b) => {
 });
 
 function togglePlay() { main.paused ? main.play() : main.pause(); }
-function updatePlayButton() { $("playPauseBtn").innerHTML = main.paused ? "&#9654; Play" : "&#10074;&#10074; Pause"; }
+// In clip mode, playing (the video's own ▶ too) plays just the clip.
+main.addEventListener("play", () => {
+  if (!clipMode || stopAt != null || inPoint == null || outPoint == null) return;
+  if (main.currentTime < inPoint || main.currentTime >= outPoint - 0.05) main.currentTime = inPoint;
+  stopAt = outPoint;
+});
 // In clip mode, Play plays just the clip.
 function playOrPause() {
   if (clipMode && main.paused) return playClip();
   stopAt = null;
   togglePlay();
 }
-$("playPauseBtn").onclick = playOrPause;
-main.addEventListener("play", updatePlayButton);
-main.addEventListener("pause", updatePlayButton);
 
 
 // ---------- keyboard shortcuts ----------
@@ -730,7 +732,7 @@ async function saveClip(title, makePublic) {
     showError(err.message);
     clipSaving = false;
     btn.style.removeProperty("--done");
-    btn.textContent = "✂ Save clip";
+    btn.textContent = "Save clip";
     $("cancelClipBtn").hidden = !clipMode;
     updateInOut();
   }

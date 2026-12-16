@@ -95,7 +95,15 @@
         <!-- Timeline: games as bands, clips as dots, In/Out range with draggable handles -->
         <div class="tl-bar">
           <span id="tlLabel" class="tl-label"></span>
-          <button id="wholeBtn" class="small-btn" type="button" hidden aria-pressed="false">Whole session</button>
+          <span class="tl-actions">
+            <button id="wholeBtn" class="small-btn" type="button" hidden aria-pressed="false">Whole session</button>
+            <!-- Clip mode: ✂ Clip shows the clip frame on the timeline; Cancel / Save clip replace it.
+                 Play, skipping and frame steps: the video's own controls and the keyboard (?) -->
+            <button id="clipToggle" class="clip-toggle" type="button" title="Make a clip (I / O)">&#9986; Clip</button>
+            <button id="cancelClipBtn" class="clip-cancel" type="button" title="Esc" hidden>Cancel</button>
+            <button id="saveClipBtn" class="save-clip" type="button" hidden>Save clip</button>
+            <a href="#" id="keysLink" class="keys-link" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts">?</a>
+          </span>
         </div>
         <div id="timeline" class="timeline">
           <div id="tlTrack" class="tl-track">
@@ -108,20 +116,6 @@
           <div id="tlHover" class="tl-hover" hidden></div>
         </div>
 
-        <div class="nudge">
-          <button data-nudge="-5" class="wide-only" title="Shortcut: J">&minus;5s</button>
-          <button data-nudge="-1" title="Shortcut: ←">&minus;1s</button>
-          <button data-frames="-1" title="Shortcut: ,">&minus;1 frame</button>
-          <button id="playPauseBtn" class="play" title="Shortcut: Space or K">&#9654; Play</button>
-          <button data-frames="1" title="Shortcut: .">+1 frame</button>
-          <button data-nudge="1" title="Shortcut: →">+1s</button>
-          <button data-nudge="5" class="wide-only" title="Shortcut: L">+5s</button>
-          <!-- Clip mode: ✂ Clip shows the clip frame on the timeline; Save clip / Cancel replace it -->
-          <button id="clipToggle" class="clip-toggle" type="button" title="Make a clip (I / O)">&#9986;<span class="clip-word"> Clip</span></button>
-          <button id="saveClipBtn" class="save-clip" type="button" hidden>&#9986; Save clip</button>
-          <button id="cancelClipBtn" type="button" title="Esc" hidden>Cancel</button>
-          <a href="#" id="keysLink" class="keys-link" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts">?</a>
-        </div>
       </div>
 
       <p id="formError" class="error" hidden></p>

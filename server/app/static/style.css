@@ -362,13 +362,7 @@ main.session { max-width: none; }
   .np-match { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 14px; }
   .now-playing strong { white-space: nowrap; font-size: 14px; }
   .now-playing button { flex: none; min-height: 36px; width: 36px; padding: 0; }
-  .player-sticky .nudge { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
-  .player-sticky .nudge button { padding: 6px 2px; font-size: 13px; min-height: 40px; flex: none; }
-  .player-sticky .nudge .play { min-width: 0; }
-  /* Phone: ✂ is a sixth, narrow column; no "?" (no keyboard) */
-  .player-sticky .nudge { grid-template-columns: repeat(5, minmax(0, 1fr)) 44px; }
-  .player-sticky .nudge .clip-toggle, .player-sticky .nudge .save-clip { margin: 0; }
-  .clip-word, .keys-link { display: none; }
+  .keys-link { display: none; }  /* no keyboard */
 }
 /* Phone/tablet: let the pinned player stick for the whole page (its wrapper would otherwise
    end after the controls and take the player with it). */
@@ -943,3 +937,12 @@ body.viewer #playersPanel input, body.viewer #playersPanel button { display: non
 .share-menu > *:hover { background: var(--line); }
 .clip-card .clip-actions .share-menu > * { padding: 8px 10px; }
 .clip-card:last-child, .game-row:last-child { border-bottom: none; }
+
+/* Clip actions sit on the timeline's label row: no row of player buttons */
+.tl-actions { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+.tl-bar .clip-toggle, .tl-bar .save-clip, .tl-bar .clip-cancel { margin: 0; min-height: 34px; padding: 4px 12px; font-size: 15px; border-radius: 8px; }
+.tl-bar .clip-toggle { background: none; border: none; color: #ff8f88; font-weight: 700; }
+.tl-bar .clip-toggle:hover { color: #ffb3ae; }
+.tl-bar .clip-cancel { background: none; border: none; color: var(--muted); }
+.tl-bar .clip-cancel:hover { color: var(--text); }
+.tl-bar .keys-link { margin-left: 4px; }
