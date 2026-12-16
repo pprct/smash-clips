@@ -615,8 +615,8 @@ try { setSideHidden(localStorage.getItem(SIDE_KEY) === "1"); } catch { setSideHi
 $("sideBtn").onclick = toggleSide;
 
 // ---------- timeline under the video ----------
-// Shows the In→Out range, the playhead and markers. Click/drag to seek; drag the IN/OUT
-// handles to adjust them (the video follows, so you see the exact frame).
+// Shows the In→Out frame, the playhead and markers. Click/drag to seek; drag the frame's end
+// tabs to trim, or the frame itself to slide the clip (the video follows, so you see the frame).
 const track = $("tlTrack");
 const minGap = 0.05; // In and Out never cross
 
@@ -720,10 +720,20 @@ function renderTimelineMarkers() {
     ...analysisTimelineElements());
 }
 
-let drag = null;   // "seek" | "in" | "out" | "pair" (handles overlap: first move decides)
+let drag = null;   // "seek" | "in" | "out" | "pair" (handles overlap: first move decides) | "grab" / "move"
 let dragStartX = 0;
+let grabbed = null; // pressed inside the In→Out frame: {t, inP, outP}. A drag slides the frame, a click seeks.
 function dragTo(clientX) {
   let t = timeAt(clientX);
+  if (drag === "move") {  // slide the whole frame, same length, kept inside this view
+    const lo = Math.max(0, Math.min(view.lo, grabbed.inP)), hi = Math.min(totalTime(), Math.max(view.hi, grabbed.outP));
+    const dt = Math.min(hi - grabbed.outP, Math.max(lo - grabbed.inP, t - grabbed.t));
+    inPoint = grabbed.inP + dt;
+    outPoint = grabbed.outP + dt;
+    main.currentTime = inPoint;
+    updateInOut();
+    return;
+  }
   if (drag === "in") {
     if (outPoint != null) t = Math.min(t, outPoint - minGap);
     inPoint = Math.max(0, t);
@@ -746,6 +756,10 @@ $("timeline").addEventListener("pointerdown", (e) => {
   const gflag = e.target.closest(".tl-ghandle");  // S/E flag of the game being edited
   const handle = e.target.closest(".tl-handle");
   drag = gflag ? `g${gflag.dataset.which}` : handle === $("tlIn") ? "in" : handle === $("tlOut") ? "out" : "seek";
+  if (drag === "seek" && e.target === $("tlRange")) {
+    drag = "grab";
+    grabbed = { t: timeAt(e.clientX), inP: inPoint, outP: outPoint };
+  }
   const w = track.getBoundingClientRect().width;
   if (!gflag && handle && inPoint != null && outPoint != null && Math.abs(pct(outPoint) - pct(inPoint)) * w / 100 < 16) {
     drag = "pair"; // In and Out are on top of each other: drag left = In, right = Out
@@ -754,12 +768,13 @@ $("timeline").addEventListener("pointerdown", (e) => {
   main.pause();
   try { $("timeline").setPointerCapture(e.pointerId); } catch { /* keeps working without capture */ }
   $("timeline").classList.add("dragging");
-  if (drag !== "pair") dragTo(e.clientX);
+  if (drag !== "pair" && drag !== "grab") dragTo(e.clientX);
   e.preventDefault();
 });
 $("timeline").addEventListener("pointermove", (e) => {
   if (drag === "pair" && Math.abs(e.clientX - dragStartX) > 2) drag = e.clientX < dragStartX ? "in" : "out";
-  if (drag && drag !== "pair") dragTo(e.clientX);
+  if (drag === "grab" && Math.abs(e.clientX - dragStartX) > 3) drag = "move";
+  if (drag && drag !== "pair" && drag !== "grab") dragTo(e.clientX);
   if (!totalTime() || e.pointerType === "touch" && !drag) return;
   const hover = $("tlHover");
   const r = track.getBoundingClientRect();
@@ -767,8 +782,10 @@ $("timeline").addEventListener("pointermove", (e) => {
   hover.textContent = fmt(timeAt(e.clientX));
   hover.style.left = `${Math.min(r.width - 30, Math.max(30, e.clientX - r.left))}px`;
 });
-function endDrag() {
+function endDrag(e) {
   if (drag === "gstart" || drag === "gend") gameDragEnded();  // save the game's new time
+  if (drag === "grab" && e.type === "pointerup") { drag = "seek"; dragTo(e.clientX); }  // a click in the frame seeks
+  grabbed = null;
   drag = null;
   refreshView();
   $("timeline").classList.remove("dragging");

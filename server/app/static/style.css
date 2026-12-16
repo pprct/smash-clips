@@ -128,6 +128,7 @@ button.link.small { font-size: 14px; padding: 0 4px; min-height: 0; color: #7fb4
   position: absolute; top: -8px; bottom: -8px; box-sizing: border-box;
   background: color-mix(in srgb, var(--accent) 22%, transparent);
   border: 3px solid var(--accent); border-left-width: 14px; border-right-width: 14px; border-radius: 7px;
+  cursor: grab;  /* drag to slide the whole clip */
 }
 .tl-range::after {
   content: attr(data-len); position: absolute; left: 50%; top: -26px; transform: translateX(-50%);
