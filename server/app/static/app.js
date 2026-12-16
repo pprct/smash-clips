@@ -8,7 +8,7 @@ const frame = $("frame");
 let session = null;   // current session (from /api/sessions/<id>)
 let inPoint = null;   // seconds
 let outPoint = null;
-let stopAt = null;    // used by "Play In→Out"
+let stopAt = null;    // playback pauses here (playing just the clip)
 
 // ---------- helpers ----------
 async function api(path, options = {}) {
@@ -66,7 +66,6 @@ function showHome() {
   let tab = (location.hash.match(/^#\/(stats|find|storage|people)\b/) || [])[1] || "sessions";
   if ((tab === "storage" || tab === "people") && !isAdmin) tab = "sessions";
   main.clear();
-  clearCams();
   exitAnalysis(true);
   $("sessionView").hidden = true;
   $("listView").hidden = false;
@@ -125,7 +124,7 @@ async function openSession(id, jumpTo = null) {
   $("sessionView").hidden = false;
   document.body.classList.add("in-session");
   showError("");
-  $("jobStatus").hidden = true;
+  exitClipMode();
   session = await api(`/api/sessions/${id}`);
   $("sessionTitle").textContent = session.title;
   document.title = `${session.title} · Smash Clips`;
@@ -138,17 +137,6 @@ async function openSession(id, jumpTo = null) {
   const g = session.game || { width: 16, height: 9 };
   frame.style.setProperty("--ratio", `${g.width} / ${g.height}`);
   frame.style.setProperty("--r", g.width / g.height);
-  setupCams();
-  // Game-only sessions (no webcams, one audio track): nothing to choose, so the page is just
-  // In/Out + Make clip. Everything is included, and the server copies the video (fast path).
-  const simple = cams.length === 0 && session.audio_names.length <= 1;
-  $("sources").hidden = simple;
-  $("audioNote").hidden = session.audio_names.length <= 1;
-  if (simple) {
-    $("optGame").checked = true;
-    ["optAudioGame", "optAudioMic", "optAudioDiscord"].forEach((id) => { $(id).checked = true; });
-  }
-  updateGameVisibility();
   document.querySelectorAll("[data-audio]").forEach((label) => {
     label.hidden = !session.audio_names.includes(label.dataset.audio);
   });
@@ -220,149 +208,37 @@ function renderMarkers() {
   box.hidden = !others.length;
 }
 
-// ---------- webcams: placed on the frame, draggable/resizable, synced to the main video ----------
-// Positions are fractions of the game frame: x, y = top-left corner, w = width. The same
-// numbers are sent with the clip, so what you see is what the clip gets.
-let cams = [];  // {id, label, offset, aspect, wrap, video, cb}, in drawing order (last = on top)
-let layout = {}; // id -> {x, y, w}
-const layoutKey = () => `smashclips.layout.${session.id}`;
-
-function clearCams() {
-  cams.forEach((c) => { c.video.removeAttribute("src"); c.video.load(); c.wrap.remove(); });
-  cams = [];
-  $("camChecks").replaceChildren();
-}
-
-function loadLayout() {
-  try { return JSON.parse(localStorage.getItem(layoutKey())) || {}; } catch { return {}; }
-}
-function saveLayout() {
-  try {
-    localStorage.setItem(layoutKey(), JSON.stringify({
-      pos: layout, on: Object.fromEntries(cams.map((c) => [c.id, c.cb.checked])), order: cams.map((c) => c.id),
-    }));
-  } catch { /* private mode etc.: layout just isn't remembered */ }
-}
-
-function setupCams(reset = false) {
-  clearCams();
-  const saved = reset ? {} : loadLayout();
-  const defaults = Object.fromEntries((session.default_layout || []).map((p) => [p.id, p]));
-  let list = (session.webcams || []).filter((c) => c.preview_url);
-  if (saved.order) list.sort((a, b) => saved.order.indexOf(a.id) - saved.order.indexOf(b.id));
-  for (const c of list) {
-    const video = el("video", { muted: true, playsInline: true, preload: "auto", src: c.preview_url });
-    video.muted = true;
-    const handle = el("div", { className: "cam-resize", title: "Drag to resize" });
-    const wrap = el("div", { className: "cam", title: `${c.label}: drag to move` },
-      video, el("span", { className: "cam-label", textContent: c.label }), handle);
-    wrap.style.aspectRatio = `${c.width || 16} / ${c.height || 9}`;
-    frame.append(wrap);
-    const cb = el("input", { type: "checkbox", checked: saved.on?.[c.id] ?? true });
-    cb.onchange = () => { applyCams(); saveLayout(); };
-    $("camChecks").append(el("label", {}, cb, ` ${c.label}${/webcam/i.test(c.label) ? "" : " cam"}`));
-    const cam = { ...c, aspect: (c.height || 9) / (c.width || 16), wrap, video, cb };
-    cams.push(cam);
-    layout[c.id] = saved.pos?.[c.id] || defaults[c.id] || { x: 0.02, y: 0.02, w: 0.2 };
-    enableDrag(cam, handle);
-  }
-  $("camHelp").hidden = cams.length === 0;
-  applyCams();
-  syncCams(true);
-}
-$("resetLayoutBtn").onclick = () => {
-  try { localStorage.removeItem(layoutKey()); } catch { /* ignore */ }
-  setupCams(true);
-};
-
-function frameRatio() { const r = frame.getBoundingClientRect(); return r.width / r.height || 16 / 9; }
-
-function applyCams() {
-  cams.forEach((c, i) => {
-    const p = layout[c.id];
-    c.wrap.hidden = !c.cb.checked;
-    c.wrap.style.left = `${p.x * 100}%`;
-    c.wrap.style.top = `${p.y * 100}%`;
-    c.wrap.style.width = `${p.w * 100}%`;
-    c.wrap.style.zIndex = 2 + i;
-  });
-}
-
-function enableDrag(cam, handle) {
-  let start = null;
-  cam.wrap.addEventListener("pointerdown", (e) => {
-    const box = frame.getBoundingClientRect();
-    start = { mode: e.target === handle ? "resize" : "move", px: e.clientX, py: e.clientY,
-              box, ...layout[cam.id] };
-    cams.push(...cams.splice(cams.indexOf(cam), 1)); // bring to front (drawn last = on top)
-    applyCams();
-    try { cam.wrap.setPointerCapture(e.pointerId); } catch { /* keeps working without capture */ }
-    cam.wrap.classList.add("dragging");
-    e.preventDefault();
-    e.stopPropagation();
-  });
-  cam.wrap.addEventListener("pointermove", (e) => {
-    if (!start) return;
-    const dx = (e.clientX - start.px) / start.box.width;
-    const dy = (e.clientY - start.py) / start.box.height;
-    const p = layout[cam.id];
-    if (start.mode === "move") {
-      const h = start.w * cam.aspect * frameRatio(); // height as a fraction of the frame
-      p.x = Math.min(1 - 0.05, Math.max(-start.w + 0.05, start.x + dx)); // keep a bit on screen
-      p.y = Math.min(1 - 0.05, Math.max(-h + 0.05, start.y + dy));
-    } else {
-      p.w = Math.min(1, Math.max(0.06, start.w + dx));
-    }
-    applyCams();
-  });
-  const end = () => {
-    if (!start) return;
-    start = null;
-    cam.wrap.classList.remove("dragging");
-    saveLayout();
-  };
-  cam.wrap.addEventListener("pointerup", end);
-  cam.wrap.addEventListener("pointercancel", end);
-}
-
-function syncCams(force = false) {
-  for (const c of cams) {
-    const t = main.currentTime - (c.offset || 0); // webcam time = game time - offset
-    const inRange = t >= 0 && (!c.video.duration || t <= c.video.duration);
-    c.video.style.visibility = inRange ? "visible" : "hidden";
-    if (!inRange) { c.video.pause(); continue; }
-    if (force || Math.abs(c.video.currentTime - t) > 0.3) c.video.currentTime = t;
-    if (main.paused !== c.video.paused) main.paused ? c.video.pause() : c.video.play().catch(() => {});
-  }
-}
-
-function updateGameVisibility() { frame.classList.toggle("no-game", !$("optGame").checked); }
-$("optGame").addEventListener("change", updateGameVisibility);
-
-main.addEventListener("play", () => syncCams(true));
-main.addEventListener("pause", () => { cams.forEach((c) => c.video.pause()); syncCams(true); });
-main.addEventListener("seeked", () => syncCams(true));
-main.addEventListener("ratechange", () => { cams.forEach((c) => { c.video.playbackRate = main.playbackRate; }); });
 main.addEventListener("timeupdate", () => {
   stopAtGameEnd();
-  syncCams();
   updateNowPlaying();
   if (stopAt != null && main.currentTime >= stopAt) { main.pause(); stopAt = null; }
 });
 
-// ---------- In / Out ----------
-// The In/Out card is tucked away until the ✂ Clip button (or I / O, or Clip game) opens it.
-const CLIP_KEY = "smashclips.clipControls";  // remembered per browser
-function setClipControls(open, remember = true) {
-  $("clipControls").hidden = !open;
-  $("clipToggle").setAttribute("aria-pressed", String(open));
-  $("clipToggle").title = open ? "Hide the clip controls" : "Show the clip controls (In / Out, Make clip)";
-  if (remember) try { localStorage.setItem(CLIP_KEY, open ? "1" : ""); } catch { /* not remembered */ }
-}
-try { setClipControls(localStorage.getItem(CLIP_KEY) === "1", false); } catch { setClipControls(false, false); }
-// Opening the card drops In at the playhead and Out 15 s later
-// (or at the end of the game on screen, if that comes first).
+// ---------- clip mode ----------
+// ✂ Clip (or I / O, or Clip game) shows the clip frame on the timeline: In at the playhead, Out
+// 15 s later or at the end of the game on screen. Drag the frame or its ends, then Save clip.
+// Cancel (Esc) takes the frame away.
 const AUTO_CLIP_SECONDS = 15;
+let clipMode = false;
+let clipSaving = false;
+function enterClipMode() {
+  if (clipMode) return;
+  clipMode = true;
+  $("clipToggle").hidden = true;
+  $("saveClipBtn").hidden = false;
+  $("cancelClipBtn").hidden = false;
+  showError("");
+}
+function exitClipMode() {
+  clipMode = false;
+  inPoint = outPoint = null;
+  if (stopAt != null) stopAt = null;
+  $("clipToggle").hidden = false;
+  $("saveClipBtn").hidden = true;
+  $("cancelClipBtn").hidden = true;
+  if (!clipSaving) $("saveClipBtn").textContent = "✂ Save clip";
+  updateInOut();
+}
 function autoInOut() {
   const t = main.currentTime;
   const w = gameAtTime(t);
@@ -371,39 +247,34 @@ function autoInOut() {
   outPoint = Math.max(t + 0.5, Math.min(t + AUTO_CLIP_SECONDS, end));
   updateInOut();
 }
-$("clipToggle").onclick = () => {
-  const open = $("clipControls").hidden;
-  setClipControls(open);
-  if (open) autoInOut();
-};
+$("clipToggle").onclick = () => { enterClipMode(); autoInOut(); };
+$("cancelClipBtn").onclick = exitClipMode;
 
 function updateInOut() {
-  $("inTime").textContent = fmt(inPoint);
-  $("outTime").textContent = fmt(outPoint);
   const ok = inPoint != null && outPoint != null && outPoint > inPoint;
-  $("clipLen").textContent = ok ? fmt(outPoint - inPoint) : "--";
-  $("makeClipBtn").disabled = !ok;
-  $("playRangeBtn").disabled = !ok;
+  $("saveClipBtn").disabled = !ok || clipSaving;
   renderTimeline();
-  $("clipTitle").placeholder = `Clip title (optional): ${defaultClipTitle(inPoint ?? main.currentTime)}`;
 }
 
 function setIn() {
-  setClipControls(true);
+  if (!clipMode) { enterClipMode(); autoInOut(); }
   inPoint = main.currentTime;
-  if (outPoint != null && outPoint <= inPoint) outPoint = null;
+  if (outPoint != null && outPoint <= inPoint) outPoint = Math.min(totalTime(), inPoint + AUTO_CLIP_SECONDS);
   updateInOut();
 }
 function setOut() {
-  setClipControls(true);
+  if (!clipMode) { enterClipMode(); autoInOut(); }
   outPoint = main.currentTime;
-  if (inPoint != null && inPoint >= outPoint) inPoint = null;
+  if (inPoint != null && inPoint >= outPoint) inPoint = Math.max(0, outPoint - AUTO_CLIP_SECONDS);
   updateInOut();
 }
-$("setInBtn").onclick = setIn;
-$("setOutBtn").onclick = setOut;
-$("inTime").onclick = () => { if (inPoint != null) main.currentTime = inPoint; };
-$("outTime").onclick = () => { if (outPoint != null) main.currentTime = outPoint; };
+// Plays just the clip (Play in clip mode, or P).
+function playClip() {
+  if (inPoint == null || outPoint == null) return;
+  if (main.currentTime < inPoint || main.currentTime >= outPoint - 0.05) main.currentTime = inPoint;
+  stopAt = outPoint;
+  main.play();
+}
 
 // ---------- main video source: HD original or light preview ----------
 // HD plays the original recording: exactly what clips contain (1080p60 for OBS recordings).
@@ -466,15 +337,16 @@ document.querySelectorAll("[data-nudge]").forEach((b) => {
 
 function togglePlay() { main.paused ? main.play() : main.pause(); }
 function updatePlayButton() { $("playPauseBtn").innerHTML = main.paused ? "&#9654; Play" : "&#10074;&#10074; Pause"; }
-$("playPauseBtn").onclick = () => { stopAt = null; togglePlay(); };
+// In clip mode, Play plays just the clip.
+function playOrPause() {
+  if (clipMode && main.paused) return playClip();
+  stopAt = null;
+  togglePlay();
+}
+$("playPauseBtn").onclick = playOrPause;
 main.addEventListener("play", updatePlayButton);
 main.addEventListener("pause", updatePlayButton);
 
-$("playRangeBtn").onclick = () => {
-  main.currentTime = inPoint;
-  stopAt = outPoint;
-  main.play();
-};
 
 // ---------- keyboard shortcuts ----------
 // YouTube-style J/K/L. Letters D, A, E, T, N, C (and Esc, Ctrl+Z) stay free for the analysis room.
@@ -494,9 +366,10 @@ const SHORTCUTS = [
     ["W", "Timeline: one game / whole session (while editing games)"],
   ]],
   ["Clips", [
-    ["I / O", "Set In / Out"],
-    ["Shift+I / Shift+O", "Jump to In / Out"],
-    ["P", "Play In \u2192 Out"],
+    ["I / O", "Set the clip's start / end"],
+    ["Shift+I / Shift+O", "Jump to the clip's start / end"],
+    ["P", "Play the clip"],
+    ["Esc", "Cancel the clip"],
   ]],
   ["Analysis", [
     ["S / G / N", "Snap a still / a GIF / a note only"],
@@ -568,8 +441,8 @@ window.addEventListener("keydown", (e) => {
     case " ":
       // A focused button already "clicks" on Space; don't also toggle play.
       if (e.target.matches("button, a, summary, input")) return;
-      stopAt = null; togglePlay(); break;
-    case "k": stopAt = null; togglePlay(); break;
+      playOrPause(); break;
+    case "k": playOrPause(); break;
     case "j": seekBy(-5); break;
     case "l": seekBy(5); break;
     case "ArrowLeft": seekBy(-1); break;
@@ -586,7 +459,8 @@ window.addEventListener("keydown", (e) => {
     case "m": main.muted = !main.muted; flashKey(main.muted ? "Muted" : "Sound on"); break;
     case "i": if (e.shiftKey) { if (inPoint != null) main.currentTime = inPoint; } else setIn(); break;
     case "o": if (e.shiftKey) { if (outPoint != null) main.currentTime = outPoint; } else setOut(); break;
-    case "p": if (inPoint != null && outPoint != null) $("playRangeBtn").click(); break;
+    case "p": playClip(); break;
+    case "Escape": if (clipMode && !analyzing()) exitClipMode(); else handled = false; break;
     case "?": showShortcuts(); break;
     case "b": if (wideLayout.matches) toggleSide(); else handled = false; break;
     default: handled = false;
@@ -803,59 +677,79 @@ main.addEventListener("seeked", () => updateNowPlaying());
   requestAnimationFrame(smoothPlayhead);
 })();
 
-// ---------- make a clip ----------
-$("makeClipBtn").onclick = async () => {
-  showError("");
-  const audio = [];
-  if ($("optAudioGame").checked && session.audio_names.includes("game")) audio.push("game");
-  if ($("optAudioMic").checked && session.audio_names.includes("mic")) audio.push("mic");
-  if ($("optAudioDiscord").checked && session.audio_names.includes("discord")) audio.push("discord");
-  const body = {
-    start: inPoint, end: outPoint, title: $("clipTitle").value.trim(),
-    game_video: $("optGame").checked,
-    cams: cams.filter((c) => c.cb.checked).map((c) => ({ id: c.id, ...layout[c.id] })), // drawing order
-    audio,
-  };
-  if (!body.game_video && !body.cams.length && audio.length === 0) return showError("Pick at least one thing to include.");
+// ---------- save a clip ----------
+// Clips are the game video with the game's own audio track (or the only track there is).
+$("saveClipBtn").onclick = () => {
+  if (inPoint == null || outPoint == null || clipSaving) return;
   if (outPoint - inPoint > session.max_clip_seconds) return showError(`Clips can be at most ${session.max_clip_seconds} seconds.`);
+  main.pause();
+  const title = $("clipTitle");
+  title.value = defaultClipTitle(inPoint);
+  $("clipPrivate").checked = true;
+  $("clipPrivate").closest("label").hidden = (session.clips || []).some((c) => c.public_by_setting);  // PUBLIC_CLIP_LINKS: all public
+  $("saveDialog").showModal();
+  title.focus();
+  title.select();
+};
+$("clipTitle").addEventListener("keydown", (e) => {  // Enter saves (the form's first button is Cancel)
+  if (e.key === "Enter") { e.preventDefault(); $("saveDialog").close("save"); }
+});
+$("saveDialog").addEventListener("close", () => {
+  if ($("saveDialog").returnValue === "save") saveClip($("clipTitle").value.trim(), !$("clipPrivate").checked);
+});
 
-  $("makeClipBtn").disabled = true;
+async function saveClip(title, makePublic) {
+  showError("");
+  const names = session.audio_names || [];
+  const body = {
+    start: inPoint, end: outPoint, title, game_video: true, cams: [],
+    audio: names.includes("game") ? ["game"] : names,
+  };
+  const btn = $("saveClipBtn");
+  clipSaving = true;
+  $("cancelClipBtn").hidden = true;
+  updateInOut();
   try {
     const { job_id } = await api(`/api/sessions/${session.id}/clips`, { method: "POST", body: JSON.stringify(body) });
-    await watchJob(job_id, session.id);
+    const clip = await watchJob(job_id, session.id, (pct, status) => {
+      btn.textContent = status === "queued" ? "Waiting…" : `Saving… ${pct}%`;
+      btn.style.setProperty("--done", `${pct}%`);
+    });
+    if (makePublic && clip) {
+      try {
+        const res = await api(`/api/clips/${clip.id}/public`, { method: "PUT", body: JSON.stringify({ public: true }) });
+        clip.public = res.public;
+        renderClips(clip.id);
+      } catch (err) { showError(`Saved, but couldn't make it public: ${err.message}`); }
+    }
+    clipSaving = false;
+    btn.style.removeProperty("--done");
+    exitClipMode();
+    if (clip) clipDoneToast(clip);
   } catch (err) {
     showError(err.message);
-  } finally {
+    clipSaving = false;
+    btn.style.removeProperty("--done");
+    btn.textContent = "✂ Save clip";
+    $("cancelClipBtn").hidden = !clipMode;
     updateInOut();
   }
-};
+}
 
-async function watchJob(jobId, sessionId) {
-  $("jobStatus").hidden = false;
+async function watchJob(jobId, sessionId, onProgress) {
   for (;;) {
     const job = await api(`/api/jobs/${jobId}`);
     const pct = Math.round(job.progress * 100);
-    $("jobBar").style.width = `${pct}%`;
-    $("jobText").textContent = {
-      queued: "Waiting for another clip to finish…",
-      encoding: `Cutting clip… ${pct}%`,
-      uploading: "Saving…",
-      done: "Done!",
-      error: "Failed",
-    }[job.status] || job.status;
+    onProgress(job.status === "uploading" ? 100 : pct, job.status);
     if (job.status === "error") throw new Error(job.error);
     if (job.status === "done") {
-      if (session && session.id === sessionId) {
-        session.clips.unshift(job.clip);
-        $("clipTitle").value = "";  // next clip starts untitled, not with this one's name
-        renderGames();  // e.g. "Game already clipped"
-        clipView = "newest";
-        clipGameId = null;
-        renderClips(job.clip.id);
-        clipDoneToast(job.clip);
-      }
-      setTimeout(() => { $("jobStatus").hidden = true; }, 2000);
-      return;
+      if (!session || session.id !== sessionId) return null;
+      session.clips.unshift(job.clip);
+      renderGames();  // e.g. "Game already clipped"
+      clipView = "newest";
+      clipGameId = null;
+      renderClips(job.clip.id);
+      return job.clip;
     }
     await new Promise((r) => setTimeout(r, 1000));
   }
@@ -914,7 +808,7 @@ function renderClips(highlightId) {
 
   $("clipList").replaceChildren(...list.map((c) => clipCard(c, c.id === highlightId)));
   $("noClips").hidden = list.length > 0;
-  $("noClips").textContent = all.length ? "No clips here yet." : "No clips yet. Set In and Out, then Make clip.";
+  $("noClips").textContent = all.length ? "No clips here yet." : "No clips yet. Press ✂ Clip under the video.";
   renderTimelineMarkers();
 }
 
@@ -936,7 +830,7 @@ function clipCard(c, isNew) {
     setTimeout(() => { copyBtn.textContent = "Copy link"; }, 1500);
   };
   // Tapping the picture plays the clip right here in the main player.
-  const playHere = () => { inPoint = c.start; outPoint = c.end; updateInOut(); main.currentTime = c.start; stopAt = c.end; main.play(); };
+  const playHere = () => { main.currentTime = c.start; stopAt = c.end; main.play(); };
   const thumb = el("button", { className: "clip-thumb", title: "Play here", "aria-label": `Play ${c.title} here`, onclick: playHere },
     ...(c.thumb_url ? [el("img", { src: c.thumb_url, alt: "", loading: "lazy" })] : []),
     el("span", { className: "thumb-play", "aria-hidden": "true", textContent: "▶" }),

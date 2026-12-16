@@ -359,6 +359,6 @@ function recapGate(box) {
       ? el("a", { className: "primary-link", href: "/auth/discord", textContent: "Log in with Discord" })
       : el("button", { className: "primary", textContent: "✂ Clip this night", onclick: () => {
         setRecap(false);
-        if ($("clipControls").hidden) $("clipToggle").click();
+        if (!clipMode) $("clipToggle").click();
       } })));
 }

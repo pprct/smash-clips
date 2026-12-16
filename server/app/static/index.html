@@ -116,49 +116,29 @@
           <button data-frames="1" title="Shortcut: .">+1 frame</button>
           <button data-nudge="1" title="Shortcut: →">+1s</button>
           <button data-nudge="5" class="wide-only" title="Shortcut: L">+5s</button>
-          <!-- Shows / hides the In/Out card below (remembered per browser; I or O opens it) -->
-          <button id="clipToggle" class="clip-toggle" type="button" aria-pressed="false" aria-controls="clipControls"
-                  title="Show the clip controls (In / Out, Make clip)">&#9986;<span class="clip-word"> Clip</span></button>
+          <!-- Clip mode: ✂ Clip shows the clip frame on the timeline; Save clip / Cancel replace it -->
+          <button id="clipToggle" class="clip-toggle" type="button" title="Make a clip (I / O)">&#9986;<span class="clip-word"> Clip</span></button>
+          <button id="saveClipBtn" class="save-clip" type="button" hidden>&#9986; Save clip</button>
+          <button id="cancelClipBtn" type="button" title="Esc" hidden>Cancel</button>
           <a href="#" id="keysLink" class="keys-link" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts">?</a>
         </div>
       </div>
 
-      <section id="clipControls" class="card controls" hidden>
-        <div class="inout">
-          <div>
-            <button id="setInBtn" class="primary" title="Shortcut: I">Set In</button>
-            <span class="time" id="inTime">--</span>
-          </div>
-          <div>
-            <button id="setOutBtn" class="primary" title="Shortcut: O">Set Out</button>
-            <span class="time" id="outTime">--</span>
-          </div>
-          <div class="muted">Length: <span id="clipLen">--</span></div>
-          <button id="playRangeBtn" title="Shortcut: P">&#9654; Play In&rarr;Out</button>
-        </div>
+      <p id="formError" class="error" hidden></p>
 
-        <div class="make">
-          <input id="clipTitle" type="text" maxlength="100" placeholder="Clip title (optional)">
-          <button id="makeClipBtn" class="primary big">Make clip</button>
-        </div>
-        <div id="jobStatus" class="job" hidden>
-          <div class="progress"><div id="jobBar"></div></div>
-          <span id="jobText"></span>
-        </div>
-        <p id="formError" class="error" hidden></p>
-
-        <fieldset id="sources" class="sources">
-          <legend>Include in clip</legend>
-          <label><input type="checkbox" id="optGame" checked> Game video</label>
-          <span id="camChecks" class="cam-checks"></span>
-          <label data-audio="game"><input type="checkbox" id="optAudioGame" checked> Game audio</label>
-          <label data-audio="mic"><input type="checkbox" id="optAudioMic" checked> My mic</label>
-          <label data-audio="discord"><input type="checkbox" id="optAudioDiscord" checked> Discord audio</label>
-        </fieldset>
-        <p id="camHelp" class="muted small" hidden>Drag a webcam to move it, drag its corner to resize. The clip uses
-          exactly this layout. <button id="resetLayoutBtn" class="link small">Reset layout</button></p>
-        <p id="audioNote" class="muted small">The preview always plays all audio mixed together; the clip uses only what's checked.</p>
-      </section>
+      <!-- Save clip: the name (default = the session and game) and who can open it -->
+      <dialog id="saveDialog" class="card save-dialog">
+        <form method="dialog">
+          <h2>Save clip</h2>
+          <input id="clipTitle" type="text" maxlength="100" aria-label="Clip name">
+          <label class="save-private"><input type="checkbox" id="clipPrivate" checked> Private
+            <span class="muted">· requires a smash-clips password to use</span></label>
+          <div class="save-btns">
+            <button value="cancel" formnovalidate>Cancel</button>
+            <button value="save" class="primary">Save</button>
+          </div>
+        </form>
+      </dialog>
 
       <div id="markers" class="markers" hidden></div>
 
@@ -178,7 +158,7 @@
       <div id="clipsPane" class="side-pane" role="tabpanel">
         <div id="clipChips" class="chips"></div>
         <ul id="clipList" class="clip-list"></ul>
-        <p id="noClips" class="muted small">No clips yet. Set In and Out, then Make clip.</p>
+        <p id="noClips" class="muted small">No clips yet. Press ✂ Clip under the video.</p>
       </div>
       <div id="gamesPane" class="side-pane" role="tabpanel" hidden>
         <section id="gamesPanel" class="games-panel"></section>
