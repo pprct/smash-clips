@@ -229,7 +229,7 @@ function jumpGame(dir) {
       target = wins.filter((w) => startOf(w) < from - 0.5).pop();
     }
   }
-  if (target) main.currentTime = startOf(target);
+  if (target) { main.currentTime = startOf(target); updateNowPlaying(true); refreshView(); }
 }
 
 // ---------- saving: every change saves by itself, a moment later ----------
@@ -427,6 +427,7 @@ function gameRow(w, clipCount) {
 
 function openGame(g, seek = true) {
   if (seek) main.currentTime = g.start ?? gameWindows().find((w) => w.g.id === g.id)?.lo ?? 0;
+  if (seek) { updateNowPlaying(true); refreshView(); }
   if (!editing || editing.id !== g.id) {
     if (g.fourMode == null) g.fourMode = g.players.length === MAX_PLAYERS && g.mode === "ffa" ? "ffa" : "teams";
     // Times are locked until someone taps Edit next to them (detection is usually right);
