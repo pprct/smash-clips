@@ -846,6 +846,7 @@ async function watchJob(jobId, sessionId) {
 // A finished clip: its link is copied straight away; the toast offers the next steps.
 async function clipDoneToast(c) {
   document.querySelector(".clip-toast")?.remove();
+  if (myLogin.user) myLogin.recap_unlocked = true;  // a clip of your own opens recaps
   const url = new URL(c.share_url, location.origin).href;
   let copied = false;
   try { await navigator.clipboard.writeText(url); copied = true; } catch { /* Copy link button instead */ }

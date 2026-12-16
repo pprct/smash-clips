@@ -150,8 +150,16 @@ def me(request: Request):
     # is true (each of those is also checked on the server). "user" is the Discord account.
     user = _user(request)
     return JSONResponse({"admin": _is_admin(request), "level": _level(request), "user": acc.public_view(user) if user else None,
-                         "discord": auth.discord_enabled(settings)},
+                         "discord": auth.discord_enabled(settings), "recap_unlocked": _recap_unlocked(request)},
                         headers={"Cache-Control": "no-store"})
+
+
+def _recap_unlocked(request):
+    """Session recaps open once you've made a clip (any session, any time). Pro always."""
+    if _is_admin(request):
+        return True
+    user = _user(request)
+    return bool(user and _library_data()["clips_by"].get(user["id"]))
 
 
 # ---------------------------------------------------------------------------
@@ -511,7 +519,7 @@ def _fmt_time(sec):
 
 
 @app.post("/api/sessions/{sid}/clips")
-async def create_clip(sid: str, req: ClipRequest):
+async def create_clip(sid: str, req: ClipRequest, request: Request):
     session = await asyncio.to_thread(_load_session, sid)
     duration = session.get("duration") or 0
     if req.end <= req.start:
@@ -541,7 +549,8 @@ async def create_clip(sid: str, req: ClipRequest):
     job_id = secrets.token_urlsafe(8)
     JOBS[job_id] = {"id": job_id, "status": "queued", "progress": 0.0, "error": None,
                     "clip": None, "created": time.time()}
-    asyncio.create_task(_run_job(JOBS[job_id], session, req))
+    user = _user(request)  # who made it: Stats' Most active card and the recap unlock count it
+    asyncio.create_task(_run_job(JOBS[job_id], session, req, user["id"] if user else None))
     return {"job_id": job_id}
 
 
@@ -553,7 +562,7 @@ def get_job(job_id: str):
     return job
 
 
-async def _run_job(job, session, req):
+async def _run_job(job, session, req, by=None):
     global _slots
     if _slots is None:
         _slots = asyncio.Semaphore(settings.max_parallel_clips)
@@ -616,6 +625,8 @@ async def _run_job(job, session, req):
             "thumb": bool(thumb), "key": key, "filename": name, "size": out.stat().st_size, "mode": job.get("mode"),
             "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         }
+        if by:
+            meta["by"] = by  # the Discord account that made it
         await asyncio.to_thread(storage.put_json, f"sessions/{session['id']}/clips/{clip_id}.json", meta)
         job.update(status="done", progress=1.0, clip=_clip_view(meta))
         _forget_library()
@@ -1043,7 +1054,7 @@ class GamesBody(BaseModel):
 
 
 @app.put("/api/sessions/{sid}/games")
-def save_games(sid: str, body: GamesBody):
+def save_games(sid: str, body: GamesBody, request: Request):
     session = _load_session(sid)
     try:
         cleaned = [gm.clean(g, session.get("duration"), i + 1) for i, g in enumerate(body.games)]
@@ -1064,8 +1075,10 @@ def save_games(sid: str, body: GamesBody):
         # Anyone named in a game is one of the session's players, even if the list missed them.
         players = gm.clean_session_players([*(body_players if body_players is not None else current["players"]),
                                             *(p["name"] for g in cleaned for p in g["players"])])
-        data = {"version": current["version"] + 1, "games": cleaned, "players": players,
-                "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+        now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        user = _user(request)
+        data = {"version": current["version"] + 1, "games": cleaned, "players": players, "updated_at": now,
+                "edit_log": _log_edit(current.get("edit_log") or [], user["id"] if user else None, now)}
         storage.put_json(f"sessions/{sid}/games.json", data)
         storage.put_json(f"sessions/{sid}/games-history/{data['version']}.json", data)
     _keep_game_footage(session, cleaned)
@@ -1073,6 +1086,25 @@ def save_games(sid: str, body: GamesBody):
     _remember_players(cleaned, players)
     _forget_library()
     return {"games": data["games"], "games_version": data["version"], "players": data["players"]}
+
+
+EDIT_STRETCH = timedelta(minutes=30)
+
+
+def _log_edit(log_, by, now):
+    """Who edited this session's games and when, as [[account id, time], ...]. Saves by the same
+    person less than 30 minutes apart are one edit (Most active counts edits, not saves)."""
+    log_ = [e for e in log_ if isinstance(e, list) and len(e) == 2]
+    if not by:
+        return log_
+    mine = [e for e in log_ if e[0] == by]
+    try:
+        if mine and datetime.fromisoformat(now) - datetime.fromisoformat(mine[-1][1]) < EDIT_STRETCH:
+            mine[-1][1] = now  # same stretch: move its end along
+            return log_
+    except ValueError:
+        pass
+    return [*log_, [by, now]]
 
 
 def _keep_game_footage(session, games):
@@ -1148,7 +1180,8 @@ def _played_at(session, seconds):
 
 def _session_library(s, public_ids, spelling=None):
     sid = s["id"]
-    games = _load_games(sid, s)["games"]
+    games_data = _load_games(sid, s)
+    games = games_data["games"]
     numbers = {w[0]["id"]: i + 1 for i, w in enumerate(gm.game_windows(games))}
     clips = [storage.get_json(k) for k in storage.list_keys(f"sessions/{sid}/clips/") if k.endswith(".json")]
     session_info = {"session_id": sid, "session_title": s.get("title") or sid}
@@ -1172,11 +1205,29 @@ def _session_library(s, public_ids, spelling=None):
                          | session_info | {"game_id": g["id"] if g else None, "played_at": _played_at(s, c.get("start"))})
         if g:
             out_games[g["id"]]["clip_ids"].append(c["id"])
-    return list(out_games.values()), out_clips
+    events = [("clips", c.get("by"), c.get("created_at")) for c in clips if c]
+    events += [("edits", by, at) for by, at in games_data.get("edit_log") or []]
+    for k in storage.list_keys(f"sessions/{sid}/analysis/"):
+        if k.endswith(".json") and k.count("/") == 3:
+            nb = storage.get_json(k) or {}
+            events.append(("analyses", nb.get("owner"), nb.get("created_at")))
+    return list(out_games.values()), out_clips, [e for e in events if e[1] and e[2]]
 
 
-@app.get("/api/library")
-def library(request: Request, refresh: bool = False):
+def _activity(events):
+    """Most active (Stats, Fun mode): each account's clips, game edits and analyses, as lists of
+    times so the page can count any window. Everyone with an account is listed, even at zero."""
+    users = acc.load(storage)["users"]
+    out = {uid: {"name": u.get("player") or u.get("display") or u.get("username") or "?",
+                 "avatar": acc.public_view(u)["avatar"], "clips": [], "edits": [], "analyses": []}
+           for uid, u in users.items()}
+    for kind, by, at in events:
+        if by in out:
+            out[by][kind].append(at)
+    return list(out.values())
+
+
+def _library_data(refresh=False):
     with _library_lock:
         if refresh or not _library["data"] or time.time() - _library["at"] >= LIBRARY_SECONDS:
             sessions = _all_sessions(force=refresh)
@@ -1184,10 +1235,17 @@ def library(request: Request, refresh: bool = False):
             spelling = _spellings()
             with ThreadPoolExecutor(8) as pool:
                 parts = list(pool.map(lambda s: _session_library(s, public_ids, spelling), sessions))
-            data = {"games": [g for gs, _ in parts for g in gs], "clips": [c for _, cs in parts for c in cs],
-                    "characters": gm.CHARACTERS, "other_players": _other_players()}
+            events = [e for _, _, es in parts for e in es]
+            data = {"games": [g for gs, _, _ in parts for g in gs], "clips": [c for _, cs, _ in parts for c in cs],
+                    "characters": gm.CHARACTERS, "other_players": _other_players(), "activity": _activity(events),
+                    "clips_by": dict(Counter(by for kind, by, _ in events if kind == "clips"))}
             _library.update(at=time.time(), data=data)
-        data = _library["data"]
+        return _library["data"]
+
+
+@app.get("/api/library")
+def library(request: Request, refresh: bool = False):
+    data = {k: v for k, v in _library_data(refresh).items() if k != "clips_by"}
     if _is_admin(request):
         return {**data, "admin": True}
     # Sweat mode (win rates) is admin-only: without the admin login, the full list of games

@@ -271,7 +271,7 @@ function renderStatsWith(f) {
       textContent: "No games with players yet. Open a session and fill in its Games tab: players, characters and who won." }));
     return;
   }
-  const body = fun ? funStats(q, bounds, change)
+  const body = fun ? [...funStats(q, bounds, change), funMostActive()]
     : [charChart(q, bounds, change), sweatControls(q, change), ...(q.P.single ? playerStats(q, bounds, change) : leaderboard(q, bounds, change, knownPlayers()))];
   pane.replaceChildren(head, filters, ...body, ...(foot ? [foot] : []));
   if (pickFocus) {  // keep the keyboard where it was in an open checkbox list
@@ -969,6 +969,44 @@ function funCharacters(q, entries, change, countSeg) {
     segs: r.parts.map((x) => [x.n, x.name === "Others" ? OTHERS_COLOR : playerColor(x.name), `${x.name}: ${x.n}${unit}`]),
     value: String(r.total), unit,
   }), max, "Tap a character to see only their games."));
+  return section;
+}
+
+// ---------- Most active: site activity (clips, game edits, analyses), never results ----------
+// Ignores the filters above it. Counts come from the server's `activity`: every account, with
+// the times of each clip it made, each game-editing stretch, and each analysis it started.
+let maWindow = "30";  // "30" (days) | "all"
+function funMostActive() {
+  const section = el("section", { className: "card lib-section ma-card" });
+  const draw = () => {
+    const since = maWindow === "all" ? "" : new Date(Date.now() - 30 * 86400e3).toISOString();
+    const n = (list) => list.filter((t) => t >= since).length;
+    const rows = (library.activity || []).map((a) => ({ ...a, c: n(a.clips), e: n(a.edits), an: n(a.analyses) }))
+      .map((r) => ({ ...r, total: r.c + r.e + r.an }))
+      .sort((a, b) => b.total - a.total || b.c - a.c || a.name.localeCompare(b.name));
+    const max = Math.max(1, ...rows.map((r) => r.total));
+    const me = norm(myLogin.user?.player || "");
+    const head = el("div", { className: "row-between wrap" }, el("h3", { textContent: "Most active" }),
+      seg("", maWindow, [["30", "30 days"], ["all", "All time"]], (v) => { maWindow = v; draw(); }));
+    const num = (v) => el("span", { className: `ma-n${v ? "" : " zero"}`, textContent: String(v) });
+    const list = el("div", { className: "ma-list" },
+      el("span", {}), el("span", {}), el("span", { className: "ma-hbar" }),
+      el("span", { className: "ma-h", textContent: "Clips" }), el("span", { className: "ma-h", textContent: "Edits" }),
+      el("span", { className: "ma-h", textContent: "Analyses" }),
+      ...rows.flatMap((r, i) => {
+        const bar = el("i");
+        bar.style.width = `${(r.total / max) * 100}%`;
+        return [
+          el("span", { className: "ma-rank", textContent: r.total ? String(i + 1) : "" }),
+          el("span", { className: `ma-name${me && norm(r.name) === me ? " ma-me" : ""}` },
+            r.avatar ? el("img", { className: "ma-avatar", src: r.avatar, alt: "", loading: "lazy" }) : el("i", { className: "ma-avatar" }),
+            el("span", { textContent: r.name })),
+          el("span", { className: "ma-bar", title: `${r.name}: ${r.c} clips, ${r.e} game edits, ${r.an} analyses` }, bar),
+          num(r.c), num(r.e), num(r.an)];
+      }));
+    section.replaceChildren(head, list);
+  };
+  draw();
   return section;
 }
 

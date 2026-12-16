@@ -192,6 +192,7 @@ async function renderRecap() {
   if (!d.wins.length) {
     parts.push(el("p", { className: "muted", textContent: gameWindows().length ? "No games of the ticked types." : "No games in this session yet." }));
     box.replaceChildren(...parts);
+    recapGate(box);
     return;
   }
 
@@ -269,4 +270,25 @@ async function renderRecap() {
   parts.push(el("div", { className: "recap-pair" }, clipCardEl, factsCard));
 
   box.replaceChildren(...parts);
+  recapGate(box);
+}
+
+// ---------- the gate: recaps open once you've made a clip (any session, any time; Pro always) ----------
+// The server says so in /api/me's recap_unlocked. Until then the recap is blurred behind a card
+// that takes you to the session with the clip controls open.
+function recapGate(box) {
+  const locked = !myLogin.recap_unlocked;
+  box.classList.toggle("locked", locked);
+  if (!locked) return;
+  const viewer = myLogin.level === "viewer";
+  box.append(el("div", { className: "recap-lock", role: "dialog", "aria-label": "Recap locked" },
+    el("div", { className: "recap-lock-icon", textContent: "✂", "aria-hidden": "true" }),
+    el("h3", { textContent: "Make a clip to unlock recaps" }),
+    el("p", { className: "muted small", textContent: "Any clip, any session." }),
+    viewer
+      ? el("a", { className: "primary-link", href: "/auth/discord", textContent: "Log in with Discord" })
+      : el("button", { className: "primary", textContent: "✂ Clip this night", onclick: () => {
+        setRecap(false);
+        if ($("clipControls").hidden) $("clipToggle").click();
+      } })));
 }
