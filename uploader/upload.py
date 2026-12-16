@@ -785,6 +785,8 @@ def main():
     p.add_argument("--preview-fps", type=int, default=30)
     p.add_argument("--env", type=Path, default=here / "uploader.env", help="Settings file (default: uploader.env)")
     p.add_argument("--check", action="store_true", help="Only read the files and report what was found (fast)")
+    p.add_argument("--no-update", action="store_true",
+                   help="Don't pull the latest uploader code from GitHub before running")
     p.add_argument("--redetect", metavar="SESSION_ID",
                    help="Don't upload anything: find games in --game again and replace the game markers of "
                         "this already-uploaded session (the id is in the site's address: #/s/<id>)")
@@ -820,6 +822,13 @@ def main():
     p.add_argument("--temp-dir", type=Path,
                    help="Where to put previews/remuxes while working (default: the recording's folder)")
     args = p.parse_args()
+    if not args.no_update:
+        import self_update
+        changed, note = self_update.update()  # the latest uploader code from GitHub
+        if changed:
+            self_update.restart(note, wait=True)
+        if note:
+            print(note)
 
     if not (args.check or args.dry_run):
         try:

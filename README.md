@@ -148,6 +148,12 @@ pip install -r requirements.txt
 ```
 Copy `uploader.env.example` to `uploader.env` and fill in the storage keys.
 
+The uploader keeps itself up to date: each time the window opens (or `upload.py` runs from the
+command line) it pulls the latest code from GitHub with `git pull --ff-only`, reinstalls the
+requirements if they changed, and restarts itself if anything new came down. With no internet,
+or local changes in the folder that a pull would clash with, it says so and carries on. To
+skip it: `--no-update`, or set `SMASH_CLIPS_NO_UPDATE=1`.
+
 ### 2. After each session: the upload window
 Double-click **`Smash Clips Uploader.pyw`** (in `uploader/`). The first time, pick your OBS
 recordings folder; it's remembered. Then:

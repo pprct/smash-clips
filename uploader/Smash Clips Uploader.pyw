@@ -18,6 +18,8 @@ from datetime import datetime
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
+import self_update
+
 HERE = Path(__file__).resolve().parent
 UPLOAD_SCRIPT = HERE / "upload.py"
 SETTINGS_FILE = HERE / "uploader_gui.json"
@@ -425,6 +427,7 @@ class App:
         self.stage.configure(text="Checking files…" if mode == "check" else "Starting…")
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
         env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1")
+        env[self_update.SKIP] = "1"  # the window already updated when it opened
         try:
             self.proc = subprocess.Popen(args, cwd=HERE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                          stdin=subprocess.DEVNULL, creationflags=flags, env=env,
@@ -559,12 +562,17 @@ class App:
 
 
 def main():
+    changed, update_note = self_update.update()  # the latest code from GitHub
+    if changed:
+        self_update.restart(update_note, wait=False)
     root = tk.Tk()
     try:
         ttk.Style().theme_use("vista" if os.name == "nt" else "clam")
     except tk.TclError:
         pass
-    App(root)
+    app = App(root)
+    if update_note:
+        app.write(update_note)
     root.mainloop()
 
 
