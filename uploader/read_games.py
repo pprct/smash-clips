@@ -754,13 +754,27 @@ def read_number(crops):
     return None
 
 
+def sd_number(n):
+    """Self-destructs as read: a logo behind the digit (DK's) can add a digit in front ("20"
+    for 0). Nobody self-destructs ten times in a game, so only the last digit counts."""
+    return n % 10 if n is not None and n >= 10 else n
+
+
+ICON_PITCH = 32.5  # px from one stock icon to the next (720p, every layout)
+ICON_WIDTH = 20
+
+
 def count_icons(band):
-    """Stock icons in one row of a panel: runs of columns that stand out from the row's colour."""
+    """Stock icons in one row of a panel: they sit in a row from the left edge, one every
+    ICON_PITCH px. Found as runs of columns that stand out from the row's colour. The
+    "ready" sparkles that sweep over a panel as it goes stand out too, but they're thin:
+    counting goes slot by slot from the first icon and stops at the first mostly empty slot."""
     if band.size == 0:
         return None
     bg = np.median(band.reshape(-1, 3), axis=0)
     differs = np.abs(band.astype(int) - bg).sum(axis=2) > 90
-    cols = list(differs.sum(axis=0) >= max(3, band.shape[0] * 0.25)) + [False]
+    per_col = differs.sum(axis=0)
+    cols = list(per_col >= max(3, band.shape[0] * 0.25)) + [False]
     runs, start = [], None
     for x, on in enumerate(cols):
         if on and start is None:
@@ -771,7 +785,30 @@ def count_icons(band):
             else:
                 runs.append((start, x))
             start = None
-    return sum(1 for a, b in runs if b - a >= 6)
+    # Dim icons (dark on a dark panel) are no denser than a sparkle, but they stand alone, with
+    # empty gaps either side; a sparkle runs on.
+    h, base = band.shape[0], np.median(per_col)
+
+    def icon_at(x):
+        slot = per_col[max(0, x - 4):x + ICON_WIDTH + 4]
+        core = per_col[x + 1:x + ICON_WIDTH - 3]
+        gaps = np.concatenate([per_col[max(0, x - 5):max(0, x - 2)], per_col[x + ICON_WIDTH + 1:x + ICON_WIDTH + 4]])
+        solid = (slot >= h * 0.4).sum() >= 6  # a bright icon is solid for 6+ columns
+        alone = (len(core) > 0 and core.mean() >= base + h * 0.15 and len(gaps) == 6
+                 and gaps.max() <= base + h * 0.12)
+        return solid or alone
+
+    def icon_near(x):
+        """Where the icon about at x starts, or None (icons drift a few px off the pitch)."""
+        return next((x + d for d in (0, 1, -1, 2, -2, 3, -3, 4) if x + d >= 0 and icon_at(x + d)), None)
+
+    # The first icon starts one of the first runs near the left edge.
+    x = next((a for a, b in runs if b - a >= 6 and a <= 45 and icon_at(a)), None)
+    count = 0
+    while x is not None:
+        count += 1
+        x = icon_near(int(round(x + ICON_PITCH)))
+    return count
 
 
 def panel_header(toks, lo, hi, chars):
@@ -799,6 +836,11 @@ def read_stats_frame(img, n, chars, toks=None):
         for t in toks:
             if lo - 5 <= t["x0"] < lo + width / 2 and (name := stat_label(t["text"])) and name not in labels:
                 labels[name] = t
+        if "kos" not in labels and {"falls", "sd"} <= set(labels):
+            # The panel's header can still cover the "KOs" label for a frame or two while its
+            # icons show: the KOs row is the same height as the Falls row, right above it.
+            f, sd = labels["falls"], labels["sd"]
+            labels["kos"] = dict(f, y0=f["y0"] - (sd["y0"] - f["y0"]), y1=f["y1"] - (sd["y0"] - f["y0"]))
         if not {"kos", "falls", "sd", "given"} <= set(labels):
             continue
         ys = [labels[name]["y0"] for name in ("kos", "falls", "sd", "given")]
@@ -818,7 +860,7 @@ def read_stats_frame(img, n, chars, toks=None):
         character, read = panel_header(toks, lo, lo + width, chars)
         out[k] = {"character": character, "read": read,
                   "kos": count_icons(between("kos", "falls")), "falls": count_icons(between("falls", "sd")),
-                  "sds": read_number([sd_row[:, x1 - 74:x1 - 4], sd_row[:, x1 - 56:x1 - 8]]),
+                  "sds": sd_number(read_number([sd_row[:, x1 - 74:x1 - 4], sd_row[:, x1 - 56:x1 - 8]])),
                   "damage": int(damage) if damage else
                   read_number([img[top + 1:bottom - 1, x1 - 140:x1 - 30]])}
     return out or read_stats_numbers(img, n, chars, toks)
@@ -840,35 +882,93 @@ def read_stats_numbers(img, n, chars, toks):
                            for r in ("kos", "falls", "sds"))
         if None in (kos, falls, sds):
             continue  # "READY FOR THE NEXT BATTLE"
+        sds = sd_number(sds)
         character, read = panel_header(toks, lo, hi, chars)
         out[k] = {"character": character, "read": read, "kos": kos, "falls": falls, "sds": sds, "damage": None}
     return out
 
 
 def find_results(path, end):
-    """When the results panels first show after `end` (their "KOs" and "Falls"), or None."""
+    """About when the results panels show after `end`, or None: the first look (3 a second)
+    that has two of their row labels, or "READY FOR THE NEXT BATTLE" (which replaces a panel
+    as soon as its player presses A, and stays up). Panels can be gone in a fifth of a second,
+    so this is only where read_stats starts going through every frame."""
     for t, img in frames(path, end + 6, 30, 3, 300, 640):
-        found = {stat_label(x["text"]) for x in tokens(img)}
-        if "kos" in found and "falls" in found:
+        toks = tokens(img)
+        if len({stat_label(x["text"]) for x in toks} - {None}) >= 2:
+            return t
+        text = " ".join(key(x["text"]) for x in toks)
+        if "readyfor" in text or "nextbattle" in text:
             return t
     return None
 
 
+def slot_names(toks, lo, hi):
+    """Text in one panel's column that could be its nickname: kept so a panel whose own frames
+    didn't show its name can be matched by the frames around them (it slides in name first)."""
+    return [t["text"].strip() for t in toks if lo <= t["cx"] < hi and 2 <= len(key(t["text"])) <= 20
+            and not stat_label(t["text"]) and not JUNK.match(t["text"].strip())
+            and not re.search(r"ready|battle|replay|damage|destruct|%", t["text"], re.I)]
+
+
+def agreed(seen, k, field):
+    """Whether two of the frames read so far agree on panel k's `field`."""
+    values = [s[k][field] for s in seen if k in s and s[k][field] is not None]
+    return bool(values) and Counter(values).most_common(1)[0][1] >= 2
+
+
 def read_stats(path, end, n, chars):
-    """Each results panel's stats, left to right: [{character, read, kos, falls, sds, damage}
-    or None for a panel that went before it could be read], or None without a results screen.
-    A number counts once two frames agree on it."""
-    if not stats_panels(n)[0] or (first := find_results(path, end)) is None:
+    """Each results panel's stats, left to right: [{character, read, names, kos, falls, sds,
+    damage} or None for a panel that went before it could be read], or None without a
+    results screen. The screen is read 10 times a second, as it always was; only if a panel
+    is still missing numbers is it read again frame by frame (some panels show for just 2 or
+    3 frames of a 60 fps recording).
+    A number counts once two frames agree. A panel whose player pressed A straight away may
+    get only a frame or two: then its last frame is used, but its KOs and falls are marked
+    "guessed" (a panel's first frame can still have sparkles that look like a stock icon), and
+    fill_stats only keeps guesses when the game's totals add up exactly."""
+    lefts, width = stats_panels(n)
+    if not lefts or (first := find_results(path, end)) is None:
         return None
-    seen = []
-    for t, img in frames(path, first - 0.7, 4, 10):
-        seen.append(read_stats_frame(img, n, chars))
-        # The screen often opens on the "numbers" version and turns into the "icons" one (with
-        # damage) a second later. Done once every panel has had its damage read twice, has
-        # gone, or never showed up.
-        if all(sum(s.get(k, {}).get("damage") is not None for s in seen) >= 2 or
-               (len(seen) >= 3 and t > first + 0.3 and not any(k in s for s in seen[-3:])) for k in range(n)):
-            break
+
+    names = [Counter() for _ in range(n)]
+
+    def scan(start, length, fps, gone, earlier=()):
+        """[(time, read_stats_frame result)] from `start`, plus `earlier` reads."""
+        timed, last = list(earlier), None
+        for t, img in frames(path, start, length, fps):
+            if last is not None and np.array_equal(img, last):
+                continue  # a 30 fps recording: the same frame twice mustn't count as two that agree
+            last = img
+            toks = tokens(img)
+            timed.append((t, read_stats_frame(img, n, chars, toks)))
+            for k, lo in enumerate(lefts):
+                names[k].update(set(slot_names(toks, lo, lo + width)))
+            # The screen often opens on the "numbers" version and turns into the "icons" one
+            # (with damage) a second later. Done once every panel has had every number read
+            # twice, or has come and gone (`gone` frames without it), or hasn't shown up by
+            # 1.5 s after the first look.
+            seen = [r for _, r in timed]
+            if all(all(agreed(seen, k, f) for f in STAT_FIELDS) or
+                   (any(k in s for s in seen) and len(seen) >= gone and not any(k in s for s in seen[-gone:])) or
+                   (t > first + 1.5 and not any(k in s for s in seen)) for k in range(n)):
+                break
+        return timed
+
+    timed = scan(first - 0.7, 4, 10, 3)
+    seen = [r for _, r in timed]
+    missing = [k for k in range(n) if not all(agreed(seen, k, f) for f in STAT_FIELDS)]
+    if missing:
+        # Frame by frame, but only where those panels can be: around the looks that saw them,
+        # or (never seen) in the second around the first look.
+        spans = []
+        for k in missing:
+            ts = [t for t, r in timed if k in r]
+            # a panel seen for long (on the "numbers" version) only needs its last 0.6 s
+            spans.append((max(min(ts), max(ts) - 0.6) - 0.15, max(ts) + 0.15) if ts else (first - 0.4, first + 0.8))
+        lo_t, hi_t = min(a for a, _ in spans), max(b for _, b in spans)
+        timed = scan(lo_t, hi_t - lo_t, 60, 12, [(t, r) for t, r in timed if not lo_t <= t <= hi_t])
+        seen = [r for _, r in timed]
     out = []
     for k in range(n):
         reads = [s[k] for s in seen if k in s]
@@ -876,10 +976,19 @@ def read_stats(path, end, n, chars):
             out.append(None)
             continue
         panel = {f: vote([r[f] for r in reads]) for f in ("character", "read")}
+        panel["names"] = [x for x, _ in names[k].most_common(6)]
         for f in ("kos", "falls", "sds", "damage"):  # vote() skips 0s, so not used here
-            counts = Counter(r[f] for r in reads if r[f] is not None).most_common(1)
-            panel[f] = counts[0][0] if counts and counts[0][1] >= 2 else None
-        if None in (panel["kos"], panel["falls"]):
+            values = [r[f] for r in reads if r[f] is not None]
+            counts = Counter(values).most_common(1)
+            if counts and counts[0][1] >= 2:
+                panel[f] = counts[0][0]
+            elif values and len(reads) <= 3:
+                panel[f] = values[-1]
+                if f in ("kos", "falls"):
+                    panel["guessed"] = True
+            else:
+                panel[f] = None
+        if all(panel[f] is None for f in STAT_FIELDS):
             out.append(None)
         else:
             out.append(panel)
@@ -1031,35 +1140,83 @@ STAT_FIELDS = ("kos", "falls", "sds", "damage")
 
 
 def stats_add_up(stats):
-    """Every fall is someone's KO or a self-destruct, so with every panel read the totals must
-    agree; if they don't, something was misread and none of the game's stats are used."""
-    if not stats or None in stats:
+    """Every fall is someone's KO or a self-destruct, so KOs + SDs = falls over all panels.
+    Only used on games with numbers guessed from a single frame: the screen itself doesn't
+    always add up (Dec 15 game 5), so numbers two frames agree on are trusted as they are.
+    True when it can't be checked (a panel without KOs or falls)."""
+    if not stats or any(p is None or p.get("kos") is None or p.get("falls") is None for p in stats):
         return True
-    return sum(p["falls"] for p in stats) == sum(p["kos"] for p in stats) + sum(p["sds"] or 0 for p in stats)
+    return sum(p["falls"] for p in stats) == sum(p["kos"] for p in stats) + sum(p.get("sds") or 0 for p in stats)
+
+
+def drop_guesses(stats):
+    """The stats without KOs and falls that were guessed from a single frame."""
+    return [dict(p, kos=None, falls=None, guessed=False) if p and p.get("guessed") else p for p in stats]
+
+
+PORT = re.compile(r"^(p[1-4]|[1-4]p)(?=.)", re.I)
+
+
+def panel_names(stats, roster):
+    """The roster name each results panel belongs to (or None): its nickname as read (also
+    without a "P4" stuck to the front), else the likeliest text seen in its column around the
+    screen, if no other panel has that name."""
+    def first_match(texts):
+        for read in texts:
+            for r in (read, PORT.sub("", read)):
+                if r and (name := match_name(r, roster)):
+                    return name
+        return None
+    own = [first_match([p.get("read") or ""]) if p else None for p in stats]
+    out = list(own)
+    for k, p in enumerate(stats):
+        if p and not own[k]:
+            guess = first_match(p.get("names") or [])
+            out[k] = guess if guess and guess.lower() not in {x.lower() for x in own if x} else None
+    names = [x.lower() for x in out if x]
+    return [x if x and names.count(x.lower()) == 1 else None for x in out]
+
+
+def sides_add_up(stats, rows):
+    """With two sides (a 1v1, or two teams), one side's KOs + the other side's SDs are the
+    other side's falls. Like stats_add_up, only used to check single-frame guesses."""
+    if any(p is None or r is None or p.get("kos") is None or p.get("falls") is None for p, r in zip(stats, rows)):
+        return True
+    side = [(r.get("team") or "") if len(rows) > 2 else id(r) for r in rows]
+    if len(set(side)) != 2 or "" in side:
+        return True
+    a, b = set(side)
+    total = lambda s_, f: sum(p.get(f) or 0 for p, x in zip(stats, side) if x == s_)
+    return all(total(them, "falls") == total(us, "kos") + total(them, "sds") for us, them in ((a, b), (b, a)))
 
 
 def fill_stats(game, stats, roster):
     """Put each results panel's KOs, falls, SDs and damage on its player in `game`, matched by
     the panel's nickname, else by a character only one player has. Never overwrites a number
-    that's already there. Returns True if anything was filled in."""
-    if not stats or not stats_add_up(stats):
+    that's already there. Returns True if anything was filled in.
+    KOs and falls guessed from a single frame are only kept if the game's numbers add up
+    exactly (stats_add_up, sides_add_up)."""
+    if not stats:
         return False
     players = game.get("players") or []
+    rows = []
+    for panel, name in zip(stats, panel_names(stats, roster)):
+        found = [p for p in players if panel and name and (p.get("name") or "").lower() == name.lower()]
+        if panel and not found and panel.get("character"):
+            found = [p for p in players if p.get("character") == panel["character"]]
+            if len(found) != 1 or [q["character"] for q in stats if q].count(panel["character"]) != 1:
+                found = []
+        rows.append(found[0] if len(found) == 1 else None)
+
+    if any(p and p.get("guessed") for p in stats) and not (stats_add_up(stats) and sides_add_up(stats, rows)):
+        stats = drop_guesses(stats)
     changed = False
-    for panel in stats:
-        if not panel:
-            continue
-        name = match_name(panel["read"], roster) if panel.get("read") else None
-        rows = [p for p in players if name and (p.get("name") or "").lower() == name.lower()]
-        if not rows and panel.get("character"):
-            rows = [p for p in players if p.get("character") == panel["character"]]
-            if len(rows) != 1 or [q["character"] for q in stats if q].count(panel["character"]) != 1:
-                rows = []
-        if len(rows) != 1:
+    for panel, row in zip(stats, rows):
+        if not panel or row is None:
             continue
         for f in STAT_FIELDS:
-            if panel.get(f) is not None and rows[0].get(f) in (None, ""):
-                rows[0][f] = panel[f]
+            if panel.get(f) is not None and row.get(f) in (None, ""):
+                row[f] = panel[f]
                 changed = True
     return changed
 
