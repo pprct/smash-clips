@@ -8,7 +8,7 @@ const frame = $("frame");
 let session = null;   // current session (from /api/sessions/<id>)
 let inPoint = null;   // seconds
 let outPoint = null;
-let stopAt = null;    // used by "Play In→Out"
+let stopAt = null;    // playback pauses here (playing just the clip)
 
 // ---------- helpers ----------
 async function api(path, options = {}) {
@@ -66,7 +66,6 @@ function showHome() {
   let tab = (location.hash.match(/^#\/(stats|find|storage|people)\b/) || [])[1] || "sessions";
   if ((tab === "storage" || tab === "people") && !isAdmin) tab = "sessions";
   main.clear();
-  clearCams();
   exitAnalysis(true);
   $("sessionView").hidden = true;
   $("listView").hidden = false;
@@ -125,7 +124,7 @@ async function openSession(id, jumpTo = null) {
   $("sessionView").hidden = false;
   document.body.classList.add("in-session");
   showError("");
-  $("jobStatus").hidden = true;
+  exitClipMode();
   session = await api(`/api/sessions/${id}`);
   $("sessionTitle").textContent = session.title;
   document.title = `${session.title} · Smash Clips`;
@@ -138,17 +137,6 @@ async function openSession(id, jumpTo = null) {
   const g = session.game || { width: 16, height: 9 };
   frame.style.setProperty("--ratio", `${g.width} / ${g.height}`);
   frame.style.setProperty("--r", g.width / g.height);
-  setupCams();
-  // Game-only sessions (no webcams, one audio track): nothing to choose, so the page is just
-  // In/Out + Make clip. Everything is included, and the server copies the video (fast path).
-  const simple = cams.length === 0 && session.audio_names.length <= 1;
-  $("sources").hidden = simple;
-  $("audioNote").hidden = session.audio_names.length <= 1;
-  if (simple) {
-    $("optGame").checked = true;
-    ["optAudioGame", "optAudioMic", "optAudioDiscord"].forEach((id) => { $(id).checked = true; });
-  }
-  updateGameVisibility();
   document.querySelectorAll("[data-audio]").forEach((label) => {
     label.hidden = !session.audio_names.includes(label.dataset.audio);
   });
@@ -187,8 +175,11 @@ $("tabClips").onclick = () => showTab("clips");
 $("tabGames").onclick = () => showTab("games");
 $("tabPlayers").onclick = () => showTab("players");
 $("npPrev").onclick = () => jumpGame(-1);
+const SHARE_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" ' +
+  'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 5l7 6-7 6v-3.5c-5 0-8.5 1.5-11 5 1-5 4-9.5 11-10.5z"/></svg>';
 // Share links: /s/<id> and /s/<id>/<game number> show a preview (title, players, a still) in chats.
-async function shareLink(btn, path, title) {
+// Phones get the share sheet; elsewhere the link is copied and a toast says so.
+async function shareLink(path, title, copiedText = "Link copied") {
   const url = new URL(path, location.origin).href;
   if (navigator.share && matchMedia("(pointer: coarse)").matches) {
     try { await navigator.share({ url, title }); } catch { /* closed the share sheet */ }
@@ -196,14 +187,30 @@ async function shareLink(btn, path, title) {
   }
   try { await navigator.clipboard.writeText(url); }
   catch { prompt("Copy this link:", url); return; }
-  btn.classList.add("copied"); btn.textContent = "✓";
-  setTimeout(() => { btn.classList.remove("copied"); btn.textContent = "🔗"; }, 1500);
+  linkToast(copiedText);
 }
-$("shareSession").onclick = (e) => session && shareLink(e.currentTarget, `/s/${session.id}`, session.title);
-$("npShare").onclick = (e) => {
-  const w = session && gameAtTime(main.currentTime);
-  if (w) shareLink(e.currentTarget, `/s/${session.id}/${w.number}`, `${gameName(w.g)} · ${session.title}`);
+let linkToastTimer = 0;
+function linkToast(text) {
+  document.querySelectorAll(".link-toast").forEach((t) => t.remove());
+  const t = el("div", { className: "toast link-toast", role: "status" }, el("span", { className: "ok-tick", textContent: "✓ " }), text);
+  document.body.append(t);
+  clearTimeout(linkToastTimer);
+  linkToastTimer = setTimeout(() => t.remove(), 2200);
+}
+const shareGame = (w) => shareLink(`/s/${session.id}/${w.number}`, `${gameName(w.g)} · ${session.title}`, "Game link copied");
+// The share icon by ✂ Clip: a menu with this game (when one is on screen) or the whole session.
+function closeShareMenu() { $("shareMenu").hidden = true; $("shareBtn").setAttribute("aria-expanded", "false"); }
+$("shareBtn").innerHTML = SHARE_ICON;
+$("shareBtn").onclick = (e) => {
+  e.stopPropagation();
+  const open = $("shareMenu").hidden;
+  $("shareGameBtn").hidden = !(session && shownGame(nowTime()));
+  $("shareMenu").hidden = !open;
+  $("shareBtn").setAttribute("aria-expanded", String(open));
 };
+$("shareGameBtn").onclick = () => { closeShareMenu(); const w = session && shownGame(nowTime()); if (w) shareGame(w); };
+$("shareSessionBtn").onclick = () => { closeShareMenu(); if (session) shareLink(`/s/${session.id}`, session.title, "Session link copied"); };
+document.addEventListener("click", (e) => { if (!$("shareMenu").hidden && !e.target.closest("#shareWrap")) closeShareMenu(); });
 $("npNext").onclick = () => jumpGame(1);
 $("gamesPane").addEventListener("wheel", () => { lastPaneScroll = Date.now(); }, { passive: true });
 $("gamesPane").addEventListener("touchmove", () => { lastPaneScroll = Date.now(); }, { passive: true });
@@ -220,149 +227,40 @@ function renderMarkers() {
   box.hidden = !others.length;
 }
 
-// ---------- webcams: placed on the frame, draggable/resizable, synced to the main video ----------
-// Positions are fractions of the game frame: x, y = top-left corner, w = width. The same
-// numbers are sent with the clip, so what you see is what the clip gets.
-let cams = [];  // {id, label, offset, aspect, wrap, video, cb}, in drawing order (last = on top)
-let layout = {}; // id -> {x, y, w}
-const layoutKey = () => `smashclips.layout.${session.id}`;
-
-function clearCams() {
-  cams.forEach((c) => { c.video.removeAttribute("src"); c.video.load(); c.wrap.remove(); });
-  cams = [];
-  $("camChecks").replaceChildren();
-}
-
-function loadLayout() {
-  try { return JSON.parse(localStorage.getItem(layoutKey())) || {}; } catch { return {}; }
-}
-function saveLayout() {
-  try {
-    localStorage.setItem(layoutKey(), JSON.stringify({
-      pos: layout, on: Object.fromEntries(cams.map((c) => [c.id, c.cb.checked])), order: cams.map((c) => c.id),
-    }));
-  } catch { /* private mode etc.: layout just isn't remembered */ }
-}
-
-function setupCams(reset = false) {
-  clearCams();
-  const saved = reset ? {} : loadLayout();
-  const defaults = Object.fromEntries((session.default_layout || []).map((p) => [p.id, p]));
-  let list = (session.webcams || []).filter((c) => c.preview_url);
-  if (saved.order) list.sort((a, b) => saved.order.indexOf(a.id) - saved.order.indexOf(b.id));
-  for (const c of list) {
-    const video = el("video", { muted: true, playsInline: true, preload: "auto", src: c.preview_url });
-    video.muted = true;
-    const handle = el("div", { className: "cam-resize", title: "Drag to resize" });
-    const wrap = el("div", { className: "cam", title: `${c.label}: drag to move` },
-      video, el("span", { className: "cam-label", textContent: c.label }), handle);
-    wrap.style.aspectRatio = `${c.width || 16} / ${c.height || 9}`;
-    frame.append(wrap);
-    const cb = el("input", { type: "checkbox", checked: saved.on?.[c.id] ?? true });
-    cb.onchange = () => { applyCams(); saveLayout(); };
-    $("camChecks").append(el("label", {}, cb, ` ${c.label}${/webcam/i.test(c.label) ? "" : " cam"}`));
-    const cam = { ...c, aspect: (c.height || 9) / (c.width || 16), wrap, video, cb };
-    cams.push(cam);
-    layout[c.id] = saved.pos?.[c.id] || defaults[c.id] || { x: 0.02, y: 0.02, w: 0.2 };
-    enableDrag(cam, handle);
-  }
-  $("camHelp").hidden = cams.length === 0;
-  applyCams();
-  syncCams(true);
-}
-$("resetLayoutBtn").onclick = () => {
-  try { localStorage.removeItem(layoutKey()); } catch { /* ignore */ }
-  setupCams(true);
-};
-
-function frameRatio() { const r = frame.getBoundingClientRect(); return r.width / r.height || 16 / 9; }
-
-function applyCams() {
-  cams.forEach((c, i) => {
-    const p = layout[c.id];
-    c.wrap.hidden = !c.cb.checked;
-    c.wrap.style.left = `${p.x * 100}%`;
-    c.wrap.style.top = `${p.y * 100}%`;
-    c.wrap.style.width = `${p.w * 100}%`;
-    c.wrap.style.zIndex = 2 + i;
-  });
-}
-
-function enableDrag(cam, handle) {
-  let start = null;
-  cam.wrap.addEventListener("pointerdown", (e) => {
-    const box = frame.getBoundingClientRect();
-    start = { mode: e.target === handle ? "resize" : "move", px: e.clientX, py: e.clientY,
-              box, ...layout[cam.id] };
-    cams.push(...cams.splice(cams.indexOf(cam), 1)); // bring to front (drawn last = on top)
-    applyCams();
-    try { cam.wrap.setPointerCapture(e.pointerId); } catch { /* keeps working without capture */ }
-    cam.wrap.classList.add("dragging");
-    e.preventDefault();
-    e.stopPropagation();
-  });
-  cam.wrap.addEventListener("pointermove", (e) => {
-    if (!start) return;
-    const dx = (e.clientX - start.px) / start.box.width;
-    const dy = (e.clientY - start.py) / start.box.height;
-    const p = layout[cam.id];
-    if (start.mode === "move") {
-      const h = start.w * cam.aspect * frameRatio(); // height as a fraction of the frame
-      p.x = Math.min(1 - 0.05, Math.max(-start.w + 0.05, start.x + dx)); // keep a bit on screen
-      p.y = Math.min(1 - 0.05, Math.max(-h + 0.05, start.y + dy));
-    } else {
-      p.w = Math.min(1, Math.max(0.06, start.w + dx));
-    }
-    applyCams();
-  });
-  const end = () => {
-    if (!start) return;
-    start = null;
-    cam.wrap.classList.remove("dragging");
-    saveLayout();
-  };
-  cam.wrap.addEventListener("pointerup", end);
-  cam.wrap.addEventListener("pointercancel", end);
-}
-
-function syncCams(force = false) {
-  for (const c of cams) {
-    const t = main.currentTime - (c.offset || 0); // webcam time = game time - offset
-    const inRange = t >= 0 && (!c.video.duration || t <= c.video.duration);
-    c.video.style.visibility = inRange ? "visible" : "hidden";
-    if (!inRange) { c.video.pause(); continue; }
-    if (force || Math.abs(c.video.currentTime - t) > 0.3) c.video.currentTime = t;
-    if (main.paused !== c.video.paused) main.paused ? c.video.pause() : c.video.play().catch(() => {});
-  }
-}
-
-function updateGameVisibility() { frame.classList.toggle("no-game", !$("optGame").checked); }
-$("optGame").addEventListener("change", updateGameVisibility);
-
-main.addEventListener("play", () => syncCams(true));
-main.addEventListener("pause", () => { cams.forEach((c) => c.video.pause()); syncCams(true); });
-main.addEventListener("seeked", () => syncCams(true));
-main.addEventListener("ratechange", () => { cams.forEach((c) => { c.video.playbackRate = main.playbackRate; }); });
 main.addEventListener("timeupdate", () => {
   stopAtGameEnd();
-  syncCams();
   updateNowPlaying();
   if (stopAt != null && main.currentTime >= stopAt) { main.pause(); stopAt = null; }
 });
 
-// ---------- In / Out ----------
-// The In/Out card is tucked away until the ✂ Clip button (or I / O, or Clip game) opens it.
-const CLIP_KEY = "smashclips.clipControls";  // remembered per browser
-function setClipControls(open, remember = true) {
-  $("clipControls").hidden = !open;
-  $("clipToggle").setAttribute("aria-pressed", String(open));
-  $("clipToggle").title = open ? "Hide the clip controls" : "Show the clip controls (In / Out, Make clip)";
-  if (remember) try { localStorage.setItem(CLIP_KEY, open ? "1" : ""); } catch { /* not remembered */ }
-}
-try { setClipControls(localStorage.getItem(CLIP_KEY) === "1", false); } catch { setClipControls(false, false); }
-// Opening the card drops In at the playhead and Out 15 s later
-// (or at the end of the game on screen, if that comes first).
+// ---------- clip mode ----------
+// ✂ Clip (or I / O, or Clip game) shows the clip frame on the timeline: In at the playhead, Out
+// 15 s later or at the end of the game on screen. Drag the frame or its ends, then Save clip.
+// Cancel (Esc) takes the frame away.
 const AUTO_CLIP_SECONDS = 15;
+let clipMode = false;
+let clipSaving = false;
+function enterClipMode() {
+  if (clipMode) return;
+  clipMode = true;
+  $("clipToggle").hidden = true;
+  $("shareWrap").hidden = true;
+  closeShareMenu();
+  $("saveClipBtn").hidden = false;
+  $("cancelClipBtn").hidden = false;
+  showError("");
+}
+function exitClipMode() {
+  clipMode = false;
+  inPoint = outPoint = null;
+  if (stopAt != null) stopAt = null;
+  $("clipToggle").hidden = false;
+  $("shareWrap").hidden = !session;
+  $("saveClipBtn").hidden = true;
+  $("cancelClipBtn").hidden = true;
+  if (!clipSaving) $("saveClipBtn").textContent = "Save clip";
+  updateInOut();
+}
 function autoInOut() {
   const t = main.currentTime;
   const w = gameAtTime(t);
@@ -371,39 +269,34 @@ function autoInOut() {
   outPoint = Math.max(t + 0.5, Math.min(t + AUTO_CLIP_SECONDS, end));
   updateInOut();
 }
-$("clipToggle").onclick = () => {
-  const open = $("clipControls").hidden;
-  setClipControls(open);
-  if (open) autoInOut();
-};
+$("clipToggle").onclick = () => { enterClipMode(); autoInOut(); };
+$("cancelClipBtn").onclick = exitClipMode;
 
 function updateInOut() {
-  $("inTime").textContent = fmt(inPoint);
-  $("outTime").textContent = fmt(outPoint);
   const ok = inPoint != null && outPoint != null && outPoint > inPoint;
-  $("clipLen").textContent = ok ? fmt(outPoint - inPoint) : "--";
-  $("makeClipBtn").disabled = !ok;
-  $("playRangeBtn").disabled = !ok;
+  $("saveClipBtn").disabled = !ok || clipSaving;
   renderTimeline();
-  $("clipTitle").placeholder = `Clip title (optional): ${defaultClipTitle(inPoint ?? main.currentTime)}`;
 }
 
 function setIn() {
-  setClipControls(true);
+  if (!clipMode) { enterClipMode(); autoInOut(); }
   inPoint = main.currentTime;
-  if (outPoint != null && outPoint <= inPoint) outPoint = null;
+  if (outPoint != null && outPoint <= inPoint) outPoint = Math.min(totalTime(), inPoint + AUTO_CLIP_SECONDS);
   updateInOut();
 }
 function setOut() {
-  setClipControls(true);
+  if (!clipMode) { enterClipMode(); autoInOut(); }
   outPoint = main.currentTime;
-  if (inPoint != null && inPoint >= outPoint) inPoint = null;
+  if (inPoint != null && inPoint >= outPoint) inPoint = Math.max(0, outPoint - AUTO_CLIP_SECONDS);
   updateInOut();
 }
-$("setInBtn").onclick = setIn;
-$("setOutBtn").onclick = setOut;
-$("inTime").onclick = () => { if (inPoint != null) main.currentTime = inPoint; };
-$("outTime").onclick = () => { if (outPoint != null) main.currentTime = outPoint; };
+// Plays just the clip (Play in clip mode, or P).
+function playClip() {
+  if (inPoint == null || outPoint == null) return;
+  if (main.currentTime < inPoint || main.currentTime >= outPoint - 0.05) main.currentTime = inPoint;
+  stopAt = outPoint;
+  main.play();
+}
 
 // ---------- main video source: HD original or light preview ----------
 // HD plays the original recording: exactly what clips contain (1080p60 for OBS recordings).
@@ -465,16 +358,19 @@ document.querySelectorAll("[data-nudge]").forEach((b) => {
 });
 
 function togglePlay() { main.paused ? main.play() : main.pause(); }
-function updatePlayButton() { $("playPauseBtn").innerHTML = main.paused ? "&#9654; Play" : "&#10074;&#10074; Pause"; }
-$("playPauseBtn").onclick = () => { stopAt = null; togglePlay(); };
-main.addEventListener("play", updatePlayButton);
-main.addEventListener("pause", updatePlayButton);
-
-$("playRangeBtn").onclick = () => {
-  main.currentTime = inPoint;
+// In clip mode, playing (the video's own ▶ too) plays just the clip.
+main.addEventListener("play", () => {
+  if (!clipMode || stopAt != null || inPoint == null || outPoint == null) return;
+  if (main.currentTime < inPoint || main.currentTime >= outPoint - 0.05) main.currentTime = inPoint;
   stopAt = outPoint;
-  main.play();
-};
+});
+// In clip mode, Play plays just the clip.
+function playOrPause() {
+  if (clipMode && main.paused) return playClip();
+  stopAt = null;
+  togglePlay();
+}
+
 
 // ---------- keyboard shortcuts ----------
 // YouTube-style J/K/L. Letters D, A, E, T, N, C (and Esc, Ctrl+Z) stay free for the analysis room.
@@ -494,9 +390,10 @@ const SHORTCUTS = [
     ["W", "Timeline: one game / whole session (while editing games)"],
   ]],
   ["Clips", [
-    ["I / O", "Set In / Out"],
-    ["Shift+I / Shift+O", "Jump to In / Out"],
-    ["P", "Play In \u2192 Out"],
+    ["I / O", "Set the clip's start / end"],
+    ["Shift+I / Shift+O", "Jump to the clip's start / end"],
+    ["P", "Play the clip"],
+    ["Esc", "Cancel the clip"],
   ]],
   ["Analysis", [
     ["S / G / N", "Snap a still / a GIF / a note only"],
@@ -568,8 +465,8 @@ window.addEventListener("keydown", (e) => {
     case " ":
       // A focused button already "clicks" on Space; don't also toggle play.
       if (e.target.matches("button, a, summary, input")) return;
-      stopAt = null; togglePlay(); break;
-    case "k": stopAt = null; togglePlay(); break;
+      playOrPause(); break;
+    case "k": playOrPause(); break;
     case "j": seekBy(-5); break;
     case "l": seekBy(5); break;
     case "ArrowLeft": seekBy(-1); break;
@@ -586,7 +483,8 @@ window.addEventListener("keydown", (e) => {
     case "m": main.muted = !main.muted; flashKey(main.muted ? "Muted" : "Sound on"); break;
     case "i": if (e.shiftKey) { if (inPoint != null) main.currentTime = inPoint; } else setIn(); break;
     case "o": if (e.shiftKey) { if (outPoint != null) main.currentTime = outPoint; } else setOut(); break;
-    case "p": if (inPoint != null && outPoint != null) $("playRangeBtn").click(); break;
+    case "p": playClip(); break;
+    case "Escape": if (clipMode && !analyzing()) exitClipMode(); else handled = false; break;
     case "?": showShortcuts(); break;
     case "b": if (wideLayout.matches) toggleSide(); else handled = false; break;
     default: handled = false;
@@ -653,12 +551,9 @@ function computeView(t) {
 function renderViewBar() {
   const label = $("tlLabel");
   if (view.kind === "game") {
-    const g = view.g;
-    label.replaceChildren(el("strong", { textContent: gameName(g) }),
-      el("span", { className: "muted", textContent: g.start != null && g.end != null ? ` · ${fmt(g.end - g.start, false)}` : "" }));
+    label.replaceChildren(el("strong", { textContent: gameName(view.g) }));
   } else {
-    label.replaceChildren(el("strong", { textContent: view.kind === "between" ? "Between games" : "Whole session" }),
-      el("span", { className: "muted", textContent: ` · ${fmt(view.hi - view.lo, false)}` }));
+    label.replaceChildren(el("strong", { textContent: view.kind === "between" ? "Between games" : "Whole session" }));
   }
   const b = $("wholeBtn");
   b.hidden = !session || !gameList().length || !gamesEdit;  // Whole session: only while editing games
@@ -669,7 +564,7 @@ function renderViewBar() {
 // Re-scales the timeline when the playhead moves into another game (never mid-drag).
 function refreshView(force = false) {
   if (drag || !session) return;
-  const v = computeView(main.currentTime);
+  const v = computeView(nowTime());
   if (!force && v.key === view.key) return;
   renderTimelineMarkers();
   renderTimeline();
@@ -711,7 +606,7 @@ function renderTimeline() {
 }
 
 function renderTimelineMarkers() {
-  if (!drag) { view = computeView(main.currentTime); renderViewBar(); }
+  if (!drag) { view = computeView(nowTime()); renderViewBar(); }
   const hotkeys = (session?.markers || []).filter((m) => m.kind !== "game_start" && m.kind !== "game_end" && inView(m.time));
   $("tlMarkers").replaceChildren(
     ...hotkeys.map((mk) => el("div", { className: "tl-marker kind-marker", title: `${mk.label} (${fmt(mk.time, false)})`,
@@ -794,7 +689,7 @@ $("timeline").addEventListener("pointerup", endDrag);
 $("timeline").addEventListener("pointercancel", endDrag);
 $("timeline").addEventListener("pointerleave", () => { if (!drag) $("tlHover").hidden = true; });
 
-main.addEventListener("loadedmetadata", () => { renderTimelineMarkers(); renderTimeline(); });
+main.addEventListener("loadedmetadata", () => { renderTimelineMarkers(); renderTimeline(); updateNowPlaying(true); });
 main.addEventListener("timeupdate", () => { refreshView(); renderTimeline(); });
 main.addEventListener("seeking", () => { refreshView(); renderTimeline(); });
 main.addEventListener("seeked", () => updateNowPlaying());
@@ -803,59 +698,79 @@ main.addEventListener("seeked", () => updateNowPlaying());
   requestAnimationFrame(smoothPlayhead);
 })();
 
-// ---------- make a clip ----------
-$("makeClipBtn").onclick = async () => {
-  showError("");
-  const audio = [];
-  if ($("optAudioGame").checked && session.audio_names.includes("game")) audio.push("game");
-  if ($("optAudioMic").checked && session.audio_names.includes("mic")) audio.push("mic");
-  if ($("optAudioDiscord").checked && session.audio_names.includes("discord")) audio.push("discord");
-  const body = {
-    start: inPoint, end: outPoint, title: $("clipTitle").value.trim(),
-    game_video: $("optGame").checked,
-    cams: cams.filter((c) => c.cb.checked).map((c) => ({ id: c.id, ...layout[c.id] })), // drawing order
-    audio,
-  };
-  if (!body.game_video && !body.cams.length && audio.length === 0) return showError("Pick at least one thing to include.");
+// ---------- save a clip ----------
+// Clips are the game video with the game's own audio track (or the only track there is).
+$("saveClipBtn").onclick = () => {
+  if (inPoint == null || outPoint == null || clipSaving) return;
   if (outPoint - inPoint > session.max_clip_seconds) return showError(`Clips can be at most ${session.max_clip_seconds} seconds.`);
+  main.pause();
+  const title = $("clipTitle");
+  title.value = defaultClipTitle(inPoint);
+  $("clipPrivate").checked = true;
+  $("clipPrivate").closest("label").hidden = (session.clips || []).some((c) => c.public_by_setting);  // PUBLIC_CLIP_LINKS: all public
+  $("saveDialog").showModal();
+  title.focus();
+  title.select();
+};
+$("clipTitle").addEventListener("keydown", (e) => {  // Enter saves (the form's first button is Cancel)
+  if (e.key === "Enter") { e.preventDefault(); $("saveDialog").close("save"); }
+});
+$("saveDialog").addEventListener("close", () => {
+  if ($("saveDialog").returnValue === "save") saveClip($("clipTitle").value.trim(), !$("clipPrivate").checked);
+});
 
-  $("makeClipBtn").disabled = true;
+async function saveClip(title, makePublic) {
+  showError("");
+  const names = session.audio_names || [];
+  const body = {
+    start: inPoint, end: outPoint, title, game_video: true, cams: [],
+    audio: names.includes("game") ? ["game"] : names,
+  };
+  const btn = $("saveClipBtn");
+  clipSaving = true;
+  $("cancelClipBtn").hidden = true;
+  updateInOut();
   try {
     const { job_id } = await api(`/api/sessions/${session.id}/clips`, { method: "POST", body: JSON.stringify(body) });
-    await watchJob(job_id, session.id);
+    const clip = await watchJob(job_id, session.id, (pct, status) => {
+      btn.textContent = status === "queued" ? "Waiting…" : `Saving… ${pct}%`;
+      btn.style.setProperty("--done", `${pct}%`);
+    });
+    if (makePublic && clip) {
+      try {
+        const res = await api(`/api/clips/${clip.id}/public`, { method: "PUT", body: JSON.stringify({ public: true, session_id: clip.session_id }) });
+        clip.public = res.public;
+        renderClips(clip.id);
+      } catch (err) { showError(`Saved, but couldn't make it public: ${err.message}`); }
+    }
+    clipSaving = false;
+    btn.style.removeProperty("--done");
+    exitClipMode();
+    if (clip) clipDoneToast(clip);
   } catch (err) {
     showError(err.message);
-  } finally {
+    clipSaving = false;
+    btn.style.removeProperty("--done");
+    btn.textContent = "Save clip";
+    $("cancelClipBtn").hidden = !clipMode;
     updateInOut();
   }
-};
+}
 
-async function watchJob(jobId, sessionId) {
-  $("jobStatus").hidden = false;
+async function watchJob(jobId, sessionId, onProgress) {
   for (;;) {
     const job = await api(`/api/jobs/${jobId}`);
     const pct = Math.round(job.progress * 100);
-    $("jobBar").style.width = `${pct}%`;
-    $("jobText").textContent = {
-      queued: "Waiting for another clip to finish…",
-      encoding: `Cutting clip… ${pct}%`,
-      uploading: "Saving…",
-      done: "Done!",
-      error: "Failed",
-    }[job.status] || job.status;
+    onProgress(job.status === "uploading" ? 100 : pct, job.status);
     if (job.status === "error") throw new Error(job.error);
     if (job.status === "done") {
-      if (session && session.id === sessionId) {
-        session.clips.unshift(job.clip);
-        $("clipTitle").value = "";  // next clip starts untitled, not with this one's name
-        renderGames();  // e.g. "Game already clipped"
-        clipView = "newest";
-        clipGameId = null;
-        renderClips(job.clip.id);
-        clipDoneToast(job.clip);
-      }
-      setTimeout(() => { $("jobStatus").hidden = true; }, 2000);
-      return;
+      if (!session || session.id !== sessionId) return null;
+      session.clips.unshift(job.clip);
+      renderGames();  // e.g. "Game already clipped"
+      clipView = "newest";
+      clipGameId = null;
+      renderClips(job.clip.id);
+      return job.clip;
     }
     await new Promise((r) => setTimeout(r, 1000));
   }
@@ -869,13 +784,11 @@ async function clipDoneToast(c) {
   let copied = false;
   try { await navigator.clipboard.writeText(url); copied = true; } catch { /* Copy link button instead */ }
   const close = () => toast.remove();
-  const copyBtn = el("button", { className: "small-btn", textContent: copied ? "Copied ✓" : "Copy link" });
-  copyBtn.onclick = async () => { try { await navigator.clipboard.writeText(url); copyBtn.textContent = "Copied ✓"; } catch { prompt("Copy this link:", url); } };
+  const copyBtn = el("button", { className: "small-btn", textContent: copied ? "Link copied ✓" : "Copy link" });
+  copyBtn.onclick = async () => { try { await navigator.clipboard.writeText(url); copyBtn.textContent = "Link copied ✓"; } catch { prompt("Copy this link:", url); } };
   const toast = el("div", { className: "toast clip-toast", role: "status" },
     c.thumb_url ? el("img", { src: c.thumb_url, alt: "" }) : "",
-    el("div", { className: "clip-toast-text" },
-      el("strong", { textContent: "Clip saved" }),
-      el("span", { className: "muted small", textContent: copied ? "Link copied" : c.title })),
+    el("strong", { className: "clip-toast-text", textContent: "Clip saved" }),
     copyBtn,
     el("a", { className: "small-btn", href: c.download_url, textContent: "Download" }),
     el("button", { className: "small-btn", textContent: "Show", onclick: () => { showTab("clips"); renderClips(c.id); $("clipsPane").scrollTop = 0; close(); } }),
@@ -885,7 +798,8 @@ async function clipDoneToast(c) {
 }
 
 // ---------- Clips tab ----------
-let clipView = "newest";  // "newest" | "game" (the game on screen) | "order" (by time in the video)
+// Newest first. A game's "N clips" link narrows the list to that game (✕ shows them all again).
+let clipView = "newest";  // kept for older callers; the list is always newest first
 let clipGameId = null;    // set from a game's "N clips" link: only that game's clips
 
 function showClipsOf(g) {
@@ -898,23 +812,15 @@ function renderClips(highlightId) {
   const all = session.clips || [];
   $("clipCount").textContent = all.length || "";
   let list = [...all];
-  const onlyGame = clipGameId ?? (clipView === "game" ? nowGameId : null);
-  if (clipGameId || clipView === "game") list = list.filter((c) => gameForClip(c)?.game.id === onlyGame);
-  if (clipView === "order") list.sort((a, b) => a.start - b.start);
-
-  const chip = (key, label) => el("button", { className: `chip${!clipGameId && clipView === key ? " on" : ""}`, textContent: label,
-    onclick: () => { clipView = key; clipGameId = null; renderClips(); } });
-  const chips = [chip("newest", "Newest"), chip("game", "This game"), chip("order", "In order")];
-  if (clipGameId) {
-    const g = gameList().find((x) => x.id === clipGameId);
-    chips.push(el("button", { className: "chip on", title: "Show all clips", textContent: `${g ? gameName(g) : "Game"} ✕`,
-      onclick: () => { clipGameId = null; renderClips(); } }));
-  }
-  $("clipChips").replaceChildren(...chips);
+  if (clipGameId) list = list.filter((c) => gameForClip(c)?.game.id === clipGameId);
+  const g = clipGameId && gameList().find((x) => x.id === clipGameId);
+  $("clipChips").replaceChildren(...(clipGameId ? [el("button", { className: "chip on", title: "Show all clips",
+    textContent: `${g ? gameName(g) : "Game"} ✕`, onclick: () => { clipGameId = null; renderClips(); } })] : []));
+  $("clipChips").hidden = !clipGameId;
 
   $("clipList").replaceChildren(...list.map((c) => clipCard(c, c.id === highlightId)));
   $("noClips").hidden = list.length > 0;
-  $("noClips").textContent = all.length ? "No clips here yet." : "No clips yet. Set In and Out, then Make clip.";
+  $("noClips").textContent = all.length ? "No clips here yet." : "No clips yet. Press ✂ Clip under the video.";
   renderTimelineMarkers();
 }
 
@@ -927,57 +833,70 @@ function ago(iso) {
   return new Date(iso).toLocaleDateString();
 }
 
+
+// Who may flip a clip's Private box: Pros for any clip, Discord users for clips they made.
+const canSetPrivate = (c) => !c.public_by_setting && (isAdmin || (!!myLogin.user && c.by === myLogin.user.id));
+
 function clipCard(c, isNew) {
   const shareUrl = new URL(c.share_url, location.origin).href;
-  const copyBtn = el("button", { className: "link small", textContent: "Copy link" });
-  copyBtn.onclick = async () => {
-    try { await navigator.clipboard.writeText(shareUrl); copyBtn.textContent = "Copied!"; }
-    catch { prompt("Copy this link:", shareUrl); }
-    setTimeout(() => { copyBtn.textContent = "Copy link"; }, 1500);
-  };
   // Tapping the picture plays the clip right here in the main player.
-  const playHere = () => { inPoint = c.start; outPoint = c.end; updateInOut(); main.currentTime = c.start; stopAt = c.end; main.play(); };
+  const playHere = () => { main.currentTime = c.start; stopAt = c.end; main.play(); };
   const thumb = el("button", { className: "clip-thumb", title: "Play here", "aria-label": `Play ${c.title} here`, onclick: playHere },
     ...(c.thumb_url ? [el("img", { src: c.thumb_url, alt: "", loading: "lazy" })] : []),
     el("span", { className: "thumb-play", "aria-hidden": "true", textContent: "▶" }),
     el("span", { className: "thumb-len", textContent: fmt(c.duration, false) }));
-  const publicBtn = el("button", {
-    className: "link small public-btn", textContent: c.public ? "Make private" : "Make public",
-    title: c.public ? "Only people with the site password can open the link"
-                    : "Anyone with the link can watch, no password needed",
-    disabled: c.public_by_setting,  // PUBLIC_CLIP_LINKS=true makes every clip public
-  });
-  publicBtn.onclick = async () => {
-    if (!c.public && !confirm(`Make "${c.title}" public?\n\nAnyone with its link will be able to watch and download it, ` +
-                              "no password needed. You can make it private again later.")) return;
-    publicBtn.disabled = true;
+
+  const mayEdit = canSetPrivate(c);
+  const priv = el("input", { type: "checkbox", checked: !c.public, disabled: !mayEdit });
+  priv.onchange = async () => {
+    priv.disabled = true;
     try {
-      const res = await api(`/api/clips/${c.id}/public`, { method: "PUT", body: JSON.stringify({ public: !c.public }) });
+      const res = await api(`/api/clips/${c.id}/public`, { method: "PUT", body: JSON.stringify({ public: !priv.checked, session_id: c.session_id }) });
       c.public = res.public;
-      renderClips();
-    } catch (err) { showError(err.message); publicBtn.disabled = false; }
+    } catch (err) { showError(err.message); priv.checked = !c.public; }
+    priv.disabled = false;
   };
+  const privLabel = el("label", { className: `clip-private${mayEdit ? "" : " locked"}`,
+    title: mayEdit ? "Private: requires a smash-clips password to open the link"
+                   : `Only ${c.by_name || "whoever clipped it"} or a Pro can change this` }, priv, " Private");
+
   const done = analysisFor("clip", c.id);  // this clip already has a notebook
+  const shareBtn = el("button", { className: "clip-share", title: "Share", "aria-label": "Share", "aria-haspopup": "menu" });
+  shareBtn.innerHTML = SHARE_ICON;
+  shareBtn.onclick = (e) => {
+    e.stopPropagation();
+    const open = document.querySelector(".clip-actions .share-menu");
+    open?.remove();
+    if (open?.dataset.clip === c.id) return;  // second click closes it
+    const copy = el("button", { textContent: "Copy link" });
+    copy.onclick = async () => {
+      try { await navigator.clipboard.writeText(shareUrl); copy.textContent = "Link copied ✓"; }
+      catch { prompt("Copy this link:", shareUrl); }
+      setTimeout(() => menu.remove(), 900);
+    };
+    const menu = el("div", { className: "share-menu", role: "menu" },
+      copy,
+      el("a", { href: c.download_url, textContent: "Download", onclick: () => menu.remove() }),
+      el("button", { className: "an-open", textContent: done ? "Open analysis" : "Analyze",
+        onclick: () => { menu.remove(); main.pause(); main.currentTime = c.start; analyzeTarget({ clip: c.id, clipObj: c }); } }));
+    menu.dataset.clip = c.id;
+    shareBtn.after(menu);
+    menu.style.left = `${shareBtn.offsetLeft}px`;
+  };
+
   const found = gameForClip(c);
   const gameLine = found ? `${gameName(found.game)}${matchupText(found.game) ? ` · ${matchupText(found.game)}` : ""}` : "";
   return el("li", { className: `clip-card${isNew ? " new" : ""}` },
     thumb,
     el("div", { className: "clip-info" },
       el("strong", { textContent: c.title },
-        ...(c.public ? [el("span", { className: "badge-public", textContent: "Public" })] : []),
         ...(done ? [el("span", { className: "badge-analyzed", title: `${done.title}: ${done.entries} entr${done.entries === 1 ? "y" : "ies"}${done.private ? " (private)" : ""}`,
           textContent: `${done.private ? "🔒 " : ""}Analyzed${done.entries ? ` · ${done.entries}` : ""}` })] : [])),
       ...(gameLine ? [el("span", { className: "small clip-game-line", textContent: gameLine })] : []),
-      el("span", { className: "muted small", textContent: [fmt(c.start, false), ago(c.created_at)].filter(Boolean).join(" · ") }),
-      el("span", { className: "clip-actions" },
-        el("a", { href: c.share_url, target: "_blank", rel: "noopener", className: "small", textContent: "Watch" }),
-        el("a", { href: c.download_url, className: "small", textContent: "Download" }),
-        copyBtn,
-        publicBtn,
-        el("button", { className: "link small an-open", textContent: done ? "Open analysis" : "Analyze",
-          title: done ? `Open "${done.title}"` : "Snap and annotate moments from this clip, with notes",
-          onclick: () => { main.pause(); main.currentTime = c.start; analyzeTarget({ clip: c.id, clipObj: c }); } }))));
+      el("span", { className: "muted small", textContent: [fmt(c.start, false), c.by_name && `clipped by ${c.by_name}`, ago(c.created_at)].filter(Boolean).join(" · ") }),
+      el("span", { className: "clip-actions" }, shareBtn, privLabel)));
 }
+document.addEventListener("click", (e) => { if (!e.target.closest(".share-menu")) document.querySelector(".clip-actions .share-menu")?.remove(); });
 
 $("logoutBtn").onclick = async () => {
   await fetch("/logout", { method: "POST" });

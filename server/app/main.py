@@ -370,6 +370,8 @@ def _clip_view(meta, public_ids=()):
             "public_by_setting": settings.public_clip_links}
     if meta.get("thumb"):
         view["thumb_url"] = f"/c/{meta['id']}/thumb"
+    if meta.get("by"):
+        view["by_name"] = _owner_name(meta["by"])  # "clipped by ..."
     return view
 
 
@@ -748,14 +750,25 @@ async def share_game_still(sid: str, number: int):
 
 class PublicBody(BaseModel):
     public: bool
+    session_id: str | None = None  # where the clip's info is (saves searching every session)
 
 
 @app.put("/api/clips/{clip_id}/public")
-def set_clip_public(clip_id: str, body: PublicBody):
-    """Makes one clip's link work without the password (or stops that). Anyone logged in
-    to the site can do this; they can already download and repost the clip anyway."""
+def set_clip_public(clip_id: str, body: PublicBody, request: Request):
+    """Makes one clip's link work without the password (or stops that). Pros can do this for
+    any clip; Discord users only for clips they made."""
     if not CLIP_ID.match(clip_id) or not storage.list_keys(f"clips/{clip_id}/"):
         raise HTTPException(404, "No such clip")
+    if not _is_admin(request):
+        user = _user(request)
+        meta = None
+        if body.session_id and SESSION_ID.match(body.session_id):
+            meta = storage.get_json(f"sessions/{body.session_id}/clips/{clip_id}.json")
+        if meta is None:
+            keys = [k for k in storage.list_keys("sessions/") if k.endswith(f"/clips/{clip_id}.json")]
+            meta = storage.get_json(keys[0]) if keys else None
+        if not (user and meta and meta.get("by") == user["id"]):
+            raise HTTPException(403, "Only the person who made this clip (or a Pro) can change who can open it.")
     if body.public:
         storage.put_json(f"public/{clip_id}", {"since": datetime.now(timezone.utc).isoformat(timespec="seconds")})
     else:

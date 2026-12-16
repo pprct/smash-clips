@@ -58,6 +58,7 @@ class PiecePlayer extends EventTarget {
     return this.piece.start + (this.el.currentTime || 0);
   }
   set currentTime(t) {
+    this.lastSeek = t;  // the page's game picker uses it to tell its own seek from any other
     if (!this.pieces.length) { this.pending = t; return; }
     this.gen = (this.gen || 0) + 1;  // a newer seek wins over a switch still waiting to load
     const i = this.indexAt(t);

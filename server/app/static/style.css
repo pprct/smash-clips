@@ -117,7 +117,7 @@ button.link.small { font-size: 14px; padding: 0 4px; min-height: 0; color: #7fb4
   position: relative; margin-top: 10px; padding: 30px 0 14px;
   cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none;
 }
-.tl-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; font-size: 13px; }
+.tl-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; font-size: 15px; line-height: 1.2; }
 .tl-bar + .timeline { margin-top: 0; }
 .tl-track {
   position: relative; height: 14px; border-radius: 5px;
@@ -125,7 +125,8 @@ button.link.small { font-size: 14px; padding: 0 4px; min-height: 0; color: #7fb4
 }
 /* The clip range: a frame with grab tabs at both ends (drag them to trim), its length above */
 .tl-range {
-  position: absolute; top: -8px; bottom: -8px; box-sizing: border-box;
+  /* content-box: the see-through window is exactly In→Out; the tabs sit just outside it */
+  position: absolute; top: -8px; bottom: -8px; box-sizing: content-box; margin-left: -14px;
   background: color-mix(in srgb, var(--accent) 22%, transparent);
   border: 3px solid var(--accent); border-left-width: 14px; border-right-width: 14px; border-radius: 7px;
   cursor: grab;  /* drag to slide the whole clip */
@@ -154,8 +155,8 @@ button.link.small { font-size: 14px; padding: 0 4px; min-height: 0; color: #7fb4
   content: ""; position: absolute; left: 50%; top: 50%; height: 14px; width: 3px; margin-top: -7px;
   background: #fff; border-radius: 2px;
 }
-.tl-in::before { margin-left: 5px; }
-.tl-out::before { margin-left: -8px; }
+.tl-in::before { margin-left: -8.5px; }
+.tl-out::before { margin-left: 5.5px; }
 .tl-hover {
   position: absolute; bottom: 100%; transform: translateX(-50%);
   font-size: 12px; font-variant-numeric: tabular-nums;
@@ -182,7 +183,7 @@ button.link.small { font-size: 14px; padding: 0 4px; min-height: 0; color: #7fb4
 .progress div { height: 100%; width: 0; background: var(--ok); transition: width .4s; }
 
 /* Clip list */
-.clip-list { display: flex; flex-direction: column; gap: 10px; }
+.clip-list { display: flex; flex-direction: column; }
 .clip-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .clip-actions a { padding: 8px 6px; }
 .badge-public {
@@ -285,17 +286,9 @@ main.session { max-width: none; }
 .session-head { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
 .session-head h2 { margin: 6px 0 10px; font-size: 20px; }
 .session-head .back { margin: 0; }
-.session-head .share-btn { align-self: center; }
-.share-btn { font-size: 15px !important; }
-.share-btn.copied { color: #3fb950; border-color: #2f6b3a; }
 .session-head .quality-btn { margin-left: auto; align-self: center; font-weight: 700; letter-spacing: .04em; }
 .player-sticky { position: sticky; top: 0; z-index: 6; background: var(--bg); padding: 6px 0 4px; }
-.now-playing { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 6px 10px; margin-bottom: 8px;
-  background: var(--panel); border: 1px solid var(--line); border-radius: 10px; font-size: 15px; }
-.np-label { font-size: 11px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: #3fb950; }
-.np-match { color: #c9cdd8; }
 .np-spacer { flex: 1; }
-.now-playing button { min-height: 32px; padding: 0 12px; font-size: 18px; line-height: 1; }
 .nudge { margin: 6px 0 0; }
 .controls { margin-top: 12px; }
 .controls .inout { margin-bottom: 4px; }
@@ -315,9 +308,9 @@ main.session { max-width: none; }
 .side-tabs .count { color: var(--muted); font-weight: 500; margin-left: 4px; }
 
 /* Clip cards */
-.clip-card { display: flex; gap: 12px; padding: 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+.clip-card { display: flex; gap: 12px; padding: 12px 4px; border-bottom: 1px solid var(--line); }  /* flat rows, a light line between */
 .clip-card.new { animation: just-made 4s ease-out forwards; }  /* brief glow on a clip you just made, then fades */
-@keyframes just-made { 0%, 40% { border-color: var(--ok); } 100% { border-color: var(--line); } }
+@keyframes just-made { 0%, 40% { background: color-mix(in srgb, var(--ok) 12%, transparent); } 100% { background: transparent; } }
 .clip-thumb { position: relative; flex: none; width: 132px; aspect-ratio: 16 / 9; padding: 0; min-height: 0;
   background: #0b0c10; border: none; border-radius: 6px; overflow: hidden; display: flex; align-items: center; justify-content: center; }
 .clip-thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
@@ -330,12 +323,10 @@ main.session { max-width: none; }
 .clip-card .clip-actions a, .clip-card .clip-actions .link { padding: 4px 0; min-height: 0; }
 
 /* Game rows */
-.game-list { display: flex; flex-direction: column; gap: 8px; }
-.game-row { padding: 4px 8px 4px 4px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+.game-list { display: flex; flex-direction: column; }
+.game-row { padding: 6px 8px 6px 0; border-bottom: 1px solid var(--line); }  /* flat rows like the clips */
 .game-head { display: flex; align-items: center; gap: 8px; }
-.game-row.open { border-color: var(--accent); }
-.game-editor { padding: 4px 6px 8px 8px; border-top: 1px solid var(--line); margin-top: 4px; }
-.game-row.now { border-color: #3fb950; box-shadow: inset 3px 0 0 #3fb950; }
+.game-editor { padding: 4px 6px 8px 8px; margin-top: 4px; }
 .row-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; text-align: left;
   background: none; border: none; padding: 6px; }
 .game-num { flex: none; width: 28px; height: 28px; border-radius: 6px; background: #22252f; color: var(--muted);
@@ -356,19 +347,9 @@ main.session { max-width: none; }
 @media (max-width: 599px) {
   .wide-only { display: none; }
   .clip-thumb { width: 112px; }
-  /* Keep the pinned player compact: one-line Now playing bar, one row of play buttons. */
-  .now-playing { flex-wrap: nowrap; gap: 8px; padding: 4px 6px 4px 10px; margin-bottom: 6px; }
-  .now-playing .np-label, .now-playing #npIn, .now-playing .np-spacer { display: none; }
-  .np-match { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 14px; }
-  .now-playing strong { white-space: nowrap; font-size: 14px; }
-  .now-playing button { flex: none; min-height: 36px; width: 36px; padding: 0; }
-  .player-sticky .nudge { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
-  .player-sticky .nudge button { padding: 6px 2px; font-size: 13px; min-height: 40px; flex: none; }
-  .player-sticky .nudge .play { min-width: 0; }
-  /* Phone: ✂ is a sixth, narrow column; no "?" (no keyboard) */
-  .player-sticky .nudge { grid-template-columns: repeat(5, minmax(0, 1fr)) 44px; }
-  .player-sticky .nudge .clip-toggle { margin: 0; }
-  .clip-word, .keys-link { display: none; }
+  /* The players get their own line under ‹ Game N › and the actions. */
+  .tl-bar .np-match.np-match { order: 3; flex-basis: 100%; margin-left: 0; font-size: 14px; }
+  .keys-link { display: none; }  /* no keyboard */
 }
 /* Phone/tablet: let the pinned player stick for the whole page (its wrapper would otherwise
    end after the controls and take the player with it). */
@@ -830,12 +811,11 @@ button.link.an-open.done { font-weight: 700; }
 
 /* Games tab: locked until "Edit games"; whole game card opens / closes on tap */
 .games-top { display: flex; align-items: center; gap: 10px; padding: 12px 0 4px; }
-.games-top .edit-games.on { background: var(--text); color: var(--bg); border-color: var(--text); font-weight: 600; }
 .games-edit-bar { padding: 8px 0 4px; }
 .games-top + .game-list, .games-top + p { margin-top: 8px; }
 .game-row { padding-right: 4px; }
 .game-row .row-open { cursor: pointer; }
-.game-details { padding: 8px 8px 8px 44px; border-top: 1px solid var(--line); margin-top: 4px; display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
+.game-details { padding: 8px 8px 8px 44px; margin-top: 0; display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
 .detail-player { display: flex; align-items: center; gap: 8px; }
 .detail-player .team-dot { width: 10px; height: 10px; min-height: 0; }
 .detail-name { font-weight: 600; }
@@ -882,8 +862,8 @@ body.viewer #playersPanel input, body.viewer #playersPanel button { display: non
 
 .clip-toast { display: flex; align-items: center; gap: 10px; padding: 8px; box-shadow: 0 8px 30px rgb(0 0 0 / .5); }
 .clip-toast img { width: 72px; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 6px; }
-.clip-toast-text { display: flex; flex-direction: column; margin-right: 8px; white-space: nowrap; }
-.clip-toast-text strong::before { content: "✓ "; color: var(--ok); }
+.clip-toast-text { margin-right: 8px; white-space: nowrap; }
+.clip-toast-text::before { content: "✓ "; color: var(--ok); }
 .clip-toast a.small-btn { display: inline-flex; align-items: center; text-decoration: none; color: inherit;
   background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
 .toast-x { background: none; border: none; color: var(--muted); padding: 4px 6px; }
@@ -916,3 +896,80 @@ body.viewer #playersPanel input, body.viewer #playersPanel button { display: non
   .ma-list { grid-template-columns: 18px 1fr repeat(3, 48px); gap: 10px 8px; }
   .ma-bar, .ma-hbar { display: none; }
 }
+
+/* Clip mode: Save clip fills up as the clip is cut */
+.save-clip { margin-left: 8px; font-weight: 700; white-space: nowrap; color: #fff; border-color: var(--accent);
+  background: linear-gradient(90deg, rgb(255 255 255 / .25) var(--done, 0%), transparent 0) var(--accent); }
+.save-clip:disabled { opacity: 1; }
+.save-dialog { position: fixed; inset: 0; margin: auto; height: fit-content; width: min(440px, calc(100vw - 32px)); color: var(--text); padding: 18px; }
+.save-dialog::backdrop { background: rgb(0 0 0 / .55); }
+.save-dialog form { display: flex; flex-direction: column; gap: 12px; }
+.save-dialog h2 { margin: 0; font-size: 18px; }
+.save-private { display: flex; align-items: center; gap: 8px; font-size: 14px; cursor: pointer; }
+.save-btns { display: flex; justify-content: flex-end; gap: 8px; }
+
+/* Clip card: Private box + Share menu */
+.clip-card .clip-actions { position: relative; gap: 10px; margin-top: 6px; }
+.clip-private { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; cursor: pointer; }
+.clip-private.locked { color: var(--muted); cursor: default; }
+.clip-share { width: 34px; height: 34px; min-height: 0; padding: 0; border: none; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center; background: var(--line); color: var(--text); }
+.clip-share:hover { background: #3a4052; }
+.share-menu { position: absolute; top: calc(100% + 4px); left: 0; z-index: 20; display: flex; flex-direction: column;
+  min-width: 160px; padding: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+  box-shadow: 0 10px 30px rgb(0 0 0 / .5); }
+.share-menu > * { display: block; width: 100%; box-sizing: border-box; font: inherit; text-align: left; background: none; border: none; color: var(--text); text-decoration: none;
+  padding: 8px 10px; border-radius: 6px; font-size: 14px; min-height: 0; }
+.share-menu > *:hover { background: var(--line); }
+.clip-card .clip-actions .share-menu > * { padding: 8px 10px; }
+.clip-card:last-child, .game-row:last-child { border-bottom: none; }
+
+/* Clip actions sit on the timeline's label row: no row of player buttons */
+.tl-actions { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+.tl-bar .clip-toggle, .tl-bar .save-clip, .tl-bar .clip-cancel { margin: 0; min-height: 34px; padding: 4px 12px; font-size: 15px; line-height: 1.2; border-radius: 8px; }
+.tl-bar .clip-toggle { padding-right: 0; }  /* text lines up with the timeline's right edge */
+.tl-bar .clip-toggle { background: none; border: none; color: #ff8f88; font-weight: 700; }
+.tl-bar .clip-toggle:hover { color: #ffb3ae; }
+.tl-bar .clip-cancel { background: none; border: none; color: var(--muted); }
+.tl-bar .clip-cancel:hover { color: var(--text); }
+.tl-bar .keys-link { margin: 0; }
+.tl-bar .clip-toggle { padding: 0; min-height: 0; }
+
+/* Under the player: ‹ Game N ›, who's playing (character icons), then share / ✂ Clip / ? evenly spaced */
+.tl-bar { flex-wrap: wrap; row-gap: 2px; }
+.tl-actions { gap: 20px; }
+.tl-game { display: inline-flex; align-items: center; gap: 2px; white-space: nowrap; }
+.game-arrow { background: none; border: none; color: var(--muted); font-size: 22px; line-height: 1; padding: 0 6px; min-height: 30px; }
+.game-arrow:first-child { padding-left: 0; }
+.game-arrow:hover { color: var(--text); }
+.tl-bar .np-match { flex: 1 1 auto; min-width: 0; margin-left: 8px; color: var(--muted); }
+.matchup { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+.mu-player { display: inline-flex; align-items: center; gap: 4px; color: var(--text); }
+.char-ic { width: 22px; height: 22px; object-fit: contain; }
+.mu-sep { color: var(--muted); margin: 0 2px; }
+.icon-btn { background: none; border: none; padding: 0; min-height: 0; color: var(--muted); display: inline-flex; align-items: center; cursor: pointer; }
+.icon-btn:hover { color: var(--text); }
+.share-wrap { position: relative; display: inline-flex; align-items: center; }
+.share-wrap[hidden] { display: none; }
+.share-wrap .share-menu { left: auto; right: 0; white-space: nowrap; font-size: 15px; }
+.share-wrap .share-menu > * { padding: 8px 12px; }
+.link-toast { padding: 10px 16px; font-weight: 600; box-shadow: 0 8px 30px rgb(0 0 0 / .5); }
+.link-toast .ok-tick { color: var(--ok); }
+/* Games tab: plain text links instead of buttons */
+.edit-games, .text-link { background: none; border: none; padding: 0; min-height: 0; font: inherit; font-size: 15px; cursor: pointer; }
+.edit-games { color: var(--muted); }
+.edit-games:hover, .edit-games.on { color: var(--text); }
+.games-top .edit-games.on { background: none; font-weight: 600; }
+.text-link.clip-game-btn { color: #ff8f88; font-weight: 700; }
+.text-link.clip-game-btn:hover { color: #ffb3ae; }
+.text-link.clipped { color: var(--muted); }
+.game-share { margin-right: 14px; }
+.view-recap { color: var(--muted); text-decoration: none; font-size: 15px; }
+.view-recap:hover { color: var(--text); }
+/* Clip mode: Cancel / Save clip are text links the same size as ✂ Clip, so the row doesn't move */
+.tl-bar .save-clip, .tl-bar .clip-cancel { padding: 0; min-height: 0; border: none; background: none; }
+.tl-bar .save-clip { color: #ff8f88; }
+.tl-bar .save-clip:hover { color: #ffb3ae; }
+/* The winner's name in gold (no trophy) */
+.mu-won .mu-name, .detail-name.mu-won-name { color: #f2c94c; font-weight: 700; }
+.mu-break { flex-basis: 100%; height: 0; }

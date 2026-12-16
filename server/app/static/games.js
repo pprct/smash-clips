@@ -78,7 +78,7 @@ function statsEditor(g, changed) {
 }
 const teamNames = (g, team) => (g.players || []).filter((p) => p.team === team && (p.name || p.character)).map((p) => p.name || p.character).join(" & ");
 
-// "Sam (Kirby) vs Mark (Pikachu)", "Sam & Ana vs Mark & Joe", with a trophy for the winner.
+// "Sam (Kirby) vs Mark (Pikachu)", "Sam & Ana vs Mark & Joe", with a trophy for the winner (plain-text places).
 function matchupText(g) {
   // Rows not filled in yet (no name, no character) don't count.
   const ps = (g.players || []).map((p, i) => ({ p, i })).filter(({ p }) => p.name || p.character);
@@ -88,9 +88,40 @@ function matchupText(g) {
   }
   return ps.map(({ p, i }) => playerText(p) + (g.winner?.player === i ? " 🏆" : "")).join(g.mode === "ffa" ? " · " : " vs ");
 }
+// The same, with character icons in place of character names: "Sam [Kirby icon] 🏆 vs Mark [Pikachu icon]".
+function charImg(p) {
+  const img = el("img", { className: "char-ic", src: charIcon(p.character), alt: p.character,
+    title: p.random ? `Picked Random, got ${p.character}` : p.character });
+  img.onerror = () => img.replaceWith(el("span", { className: "muted", textContent: `(${p.character})` }));
+  return img;
+}
+function playerNode(p, won = false) {
+  const name = p.name || (p.character ? "" : "?");
+  return el("span", { className: `mu-player${won ? " mu-won" : ""}`, title: won ? "Won" : "" },
+    ...(name ? [el("span", { className: "mu-name", textContent: name })] : []), ...(p.character ? [charImg(p)] : []));
+}
 function matchup(g) {
-  const text = matchupText(g);
-  return text ? el("span", { textContent: text }) : el("span", { className: "muted", textContent: "No players yet" });
+  const ps = (g.players || []).map((p, i) => ({ p, i })).filter(({ p }) => p.name || p.character);
+  if (!ps.length) return el("span", { className: "muted", textContent: "No players yet" });
+  const sep = (t) => el("span", { className: "mu-sep", textContent: t });
+  const brk = () => el("span", { className: "mu-break" });  // 4 players: two names per line
+  const parts = [];
+  if (g.mode === "teams") {
+    ["red", "blue"].forEach((t, k) => {
+      if (k && ps.length === 4) parts.push(brk());
+      if (k) parts.push(sep("vs"));
+      const team = ps.filter(({ p }) => p.team === t);
+      if (!team.length) parts.push("?");
+      team.forEach(({ p }, j) => { if (j) parts.push(sep("&")); parts.push(playerNode(p, g.winner?.team === t)); });
+    });
+  } else {
+    ps.forEach(({ p, i }, k) => {
+      if (k === 2 && ps.length === 4) parts.push(brk());
+      else if (k) parts.push(sep(g.mode === "ffa" ? "·" : "vs"));
+      parts.push(playerNode(p, g.winner?.player === i));
+    });
+  }
+  return el("span", { className: "matchup" }, ...parts);
 }
 function winnerText(g) {
   if (g.winner?.team) return `${teamNames(g, g.winner.team) || "Team"} won`;
@@ -141,6 +172,12 @@ function viewSegments(len) {
   else segs[segs.length - 1].hi = len;
   return segs;
 }
+// The game named under the player (‹ Game N ›) at time t: same segments as the timeline, so its
+// lead-in and win screen count, and the Games tab's green number always matches the label.
+function shownGame(t) {
+  const seg = viewSegments(totalTime()).find((x) => x.lo <= t && t < x.hi);
+  return seg && seg.kind === "game" ? seg : gameAtTime(t);
+}
 const gameNumber = (g) => gameWindows().find((w) => w.g.id === g.id)?.number ?? 0;
 const gameName = (g) => g.name || `Game ${gameNumber(g)}`;
 
@@ -158,26 +195,39 @@ function gameAtTime(t) {
   return found;
 }
 
-// ---------- "Now playing" bar ----------
+// ---------- the game on screen ----------
+// A game the person picks (taps it, ‹ ›) is the game straight away: green number, label and
+// timeline switch at once and stay put while the video catches up. Once the video is there
+// (or after 8 s), everything simply follows what's playing again.
+let picked = null;  // { id, t, at }
+function pickGame(g, t) {
+  picked = { id: g.id, t, at: Date.now() };
+  main.currentTime = t;
+  updateNowPlaying(true);
+  refreshView(true);
+}
+function nowTime() {
+  if (picked) {
+    const t = main.currentTime;
+    const w = shownGame(t);
+    const arrived = w && w.g.id === picked.id && Math.abs(t - picked.t) < 3;
+    const otherSeek = main.lastSeek !== picked.t;  // something else moved the video since
+    if (!arrived && !otherSeek && Date.now() - picked.at < 8000) return picked.t;
+    picked = null;
+  }
+  return main.currentTime;
+}
+
 function updateNowPlaying(force = false) {
-  const bar = $("nowPlaying");
-  if (!session || !gameList().length) { bar.hidden = true; nowGameId = null; return; }
-  bar.hidden = false;
-  const w = gameAtTime(main.currentTime);
+  const hasGames = !!session && gameList().length > 0;
+  $("npPrev").hidden = $("npNext").hidden = !hasGames;
+  $("shareWrap").hidden = !session || clipMode;
+  if (!hasGames) { $("npMatch").replaceChildren(); nowGameId = null; return; }
+  const w = shownGame(nowTime());
   const id = w ? w.g.id : null;
-  if (w) $("npIn").textContent = `· ${fmt(Math.max(0, main.currentTime - (w.g.start ?? w.lo)), false)} in`;
   if (id === nowGameId && !force) return;
   nowGameId = id;
-  if (clipView === "game" && !clipGameId) renderClips();  // "This game" follows the video
-  $("npShare").hidden = !w;
-  if (w) {
-    $("npGame").textContent = gameName(w.g);
-    $("npMatch").textContent = matchupText(w.g);
-  } else {
-    $("npGame").textContent = "Between games";
-    $("npMatch").textContent = "";
-    $("npIn").textContent = "";
-  }
+  $("npMatch").replaceChildren(...(w ? [matchup(w.g)] : []));
   document.querySelectorAll(".game-row").forEach((r) => r.classList.toggle("now", r.dataset.id === id));
   // Keep the Games list on the game on screen, unless the person is scrolling it themselves.
   const pane = $("gamesPane");
@@ -189,7 +239,7 @@ function updateNowPlaying(force = false) {
 
 function jumpGame(dir) {
   const wins = gameWindows();
-  const t = main.currentTime;
+  const t = nowTime();
   const startOf = (w) => w.g.start ?? w.lo;
   let target;
   if (dir > 0) target = wins.find((w) => startOf(w) > t + 0.5);
@@ -201,7 +251,7 @@ function jumpGame(dir) {
       target = wins.filter((w) => startOf(w) < from - 0.5).pop();
     }
   }
-  if (target) main.currentTime = startOf(target);
+  if (target) pickGame(target.g, startOf(target));
 }
 
 // ---------- saving: every change saves by itself, a moment later ----------
@@ -338,8 +388,8 @@ function renderGames() {
     .map((w) => gameRow(w, counts[w.g.id] || 0));
   const chip = (key, label) => el("button", { className: `chip${gameFilter === key ? " on" : ""}`, textContent: label,
     onclick: () => { gameFilter = key; keepIfMatching(openGameObj()); renderGames(); } });
-  const editBtn = el("button", { className: `small-btn edit-games${gamesEdit ? " on" : ""}`, "aria-pressed": String(gamesEdit),
-    textContent: gamesEdit ? "Done editing" : "✎ Edit games",
+  const editBtn = el("button", { className: `edit-games${gamesEdit ? " on" : ""}`, "aria-pressed": String(gamesEdit),
+    textContent: gamesEdit ? "Done editing" : "Edit games",
     title: gamesEdit ? "Lock the games again" : "Fix players, characters, winners, names and times; add, reset or delete games",
     onclick: () => setGamesEdit(!gamesEdit) });
   box.replaceChildren(
@@ -363,7 +413,7 @@ function rowHeaderText(g) {
   return el("span", { className: "game-text" },
     g.name ? el("strong", { className: "game-name", textContent: g.name }) : "",
     matchup(g),
-    el("span", { className: "muted small", textContent: [timesText(g), winnerText(g)].filter(Boolean).join(" · ") }));
+    el("span", { className: "muted small", textContent: timesText(g) }));  // the winner is the gold name above
 }
 
 // Update a game's header (and the Now playing bar) as its details are typed, without redrawing
@@ -398,7 +448,7 @@ function gameRow(w, clipCount) {
 }
 
 function openGame(g, seek = true) {
-  if (seek) main.currentTime = g.start ?? gameWindows().find((w) => w.g.id === g.id)?.lo ?? 0;
+  if (seek) pickGame(g, g.start ?? gameWindows().find((w) => w.g.id === g.id)?.lo ?? 0);
   if (!editing || editing.id !== g.id) {
     if (g.fourMode == null) g.fourMode = g.players.length === MAX_PLAYERS && g.mode === "ffa" ? "ffa" : "teams";
     // Times are locked until someone taps Edit next to them (detection is usually right);
@@ -452,11 +502,11 @@ function clipGame(g) {
   const w = gameWindows().find((x) => x.g.id === g.id);
   // No start known: begin just after the previous game's win screen (or at the very start).
   const start = g.start != null ? g.start - GAME_LEAD_IN : w ? w.lo + (w.lo > 0 ? GAME_TAIL : 0) : 0;
+  enterClipMode();
   inPoint = Math.max(0, start);
   outPoint = g.end != null ? Math.min(totalTime(), g.end + GAME_TAIL) : totalTime();
   main.pause();
   main.currentTime = inPoint;
-  setClipControls(true);
   updateInOut();
 }
 
@@ -481,12 +531,20 @@ function modeFor(g) {
   return n <= 2 ? "1v1" : n === 3 ? "ffa" : (g.fourMode === "ffa" || (g.fourMode == null && g.mode === "ffa") ? "ffa" : "teams");
 }
 
+// Copies this game's link (share sheet on phones).
+function shareGameButton(g) {
+  const btn = el("button", { className: "icon-btn game-share", type: "button", title: "Copy this game's link", "aria-label": "Share this game",
+    onclick: () => { const w = gameWindows().find((x) => x.g.id === g.id); if (w) shareGame(w); } });
+  btn.innerHTML = SHARE_ICON;
+  return btn;
+}
+
 function clipGameButton(g) {
   const done = wholeGameClip(g);
   return done
-    ? el("button", { className: "small-btn clipped", textContent: "✓ Game already clipped", title: `Show "${done.title}"`,
+    ? el("button", { className: "text-link clipped", textContent: "✓ Game already clipped", title: `Show "${done.title}"`,
                      onclick: () => { clipGameId = g.id; clipView = "newest"; showTab("clips"); renderClips(done.id); } })
-    : el("button", { className: "small-btn clip-game-btn", textContent: "✂ Clip game", title: "Set In/Out to this whole game", onclick: () => clipGame(g) });
+    : el("button", { className: "text-link clip-game-btn", textContent: "✂ Clip game", title: "Set In/Out to this whole game", onclick: () => clipGame(g) });
 }
 
 // The open game while the Games tab is locked: who played what, who won, and Clip game.
@@ -497,10 +555,10 @@ function details(g) {
     const won = teams ? g.winner?.team === p.team : g.winner?.player === k;
     return el("div", { className: "detail-player" },
       teams ? el("span", { className: `team-dot team-${p.team}`, "aria-label": `${p.team} team` }) : "",
-      el("span", { className: "detail-name", textContent: p.name || (p.read ? `Who's this? ("${p.read}")` : "?") }),
+      el("span", { className: `detail-name${won ? " mu-won-name" : ""}`, title: won ? "Won" : "", textContent: p.name || (p.read ? `Who's this? ("${p.read}")` : "?") }),
       el("span", { className: "muted", textContent: p.character ? `${p.random ? "🎲 " : ""}${p.character}` : (p.char_read ? "Which Mii?" : ""),
                    title: p.random ? `Picked Random, got ${p.character}` : "" }),
-      won ? el("span", { className: "detail-win", textContent: "🏆", title: "Won" }) : "");
+      "");
   };
   const unsure = g.players.some((p) => (!p.name && p.read) || (!p.character && p.char_read));
   // Pro, once any player has numbers: a mini scoreboard (KOs, Falls, SDs, damage) in place of the plain rows.
@@ -515,6 +573,7 @@ function details(g) {
       el("span", { className: "muted small", textContent: `${modeFor(g) === "ffa" ? "Free-for-all · " : teams ? "Teams · " : ""}${timesRange(g)}` }),
       el("span", { className: "np-spacer" }),
       ...(unsure || !named.length ? [el("button", { className: "link small fill-in-btn", textContent: "Fill in…", onclick: () => setGamesEdit(true) })] : []),
+      shareGameButton(g),
       clipGameButton(g)));
 }
 

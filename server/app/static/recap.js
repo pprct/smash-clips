@@ -11,11 +11,10 @@ function recapWanted() {
   return /[?&]view=recap\b/.test(location.hash);
 }
 
-// Session / Recap switch (one in the session header, one in the recap header).
+// "View recap" link in the session header. (The recap's own way back is "Watch the night".)
 function viewSwitch() {
-  return el("span", { className: "seg view-switch", role: "group", "aria-label": "Session view" },
-    el("button", { className: recapOn ? "" : "on", textContent: "Session", "aria-pressed": String(!recapOn), onclick: () => setRecap(false) }),
-    el("button", { className: recapOn ? "on" : "", textContent: "Recap", "aria-pressed": String(recapOn), onclick: () => setRecap(true) }));
+  return el("a", { href: `#/s/${session.id}?view=recap`, className: "view-recap", textContent: "View recap",
+    onclick: (e) => { e.preventDefault(); setRecap(true); } });
 }
 
 function setRecap(on, seekTo = null) {
@@ -197,7 +196,7 @@ async function renderRecap() {
       el("h2", { textContent: start.toLocaleDateString([], { weekday: "long", month: "short", day: "numeric" }) }),
       el("span", { className: "muted", textContent: [session.title, span, plural(d.wins.length, "game"),
         playSec ? `${fmt(playSec, false)} of play` : "", d.players.map((p) => p.name).join(", ")].filter(Boolean).join(" · ") })),
-    el("div", { className: "recap-actions" }, viewSwitch(), el("button", { className: "primary", textContent: "Watch the night", onclick: watch }),
+    el("div", { className: "recap-actions" }, el("button", { className: "primary", textContent: "Watch the night", onclick: watch }),
       ...(sessionHasRandom() ? [el("button", { className: `rnd-toggle${recapRnd ? " on" : ""}`, "aria-pressed": String(recapRnd),
         textContent: "🎲 Combine Random", title: recapRnd ? "Random picks show as one \"Random\" character. Tap to show what Random gave them."
           : "Show every Random pick as one \"Random\" character", onclick: () => { recapRnd = !recapRnd; renderRecap(); } })] : [])));
@@ -359,6 +358,6 @@ function recapGate(box) {
       ? el("a", { className: "primary-link", href: "/auth/discord", textContent: "Log in with Discord" })
       : el("button", { className: "primary", textContent: "✂ Clip this night", onclick: () => {
         setRecap(false);
-        if ($("clipControls").hidden) $("clipToggle").click();
+        if (!clipMode) $("clipToggle").click();
       } })));
 }
