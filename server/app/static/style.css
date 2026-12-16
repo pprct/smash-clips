@@ -326,7 +326,6 @@ main.session { max-width: none; }
 .game-list { display: flex; flex-direction: column; }
 .game-row { padding: 6px 8px 6px 0; border-bottom: 1px solid var(--line); }  /* flat rows like the clips */
 .game-head { display: flex; align-items: center; gap: 8px; }
-.game-row.open .game-num { box-shadow: 0 0 0 2px var(--accent); }
 .game-editor { padding: 4px 6px 8px 8px; margin-top: 4px; }
 .row-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; text-align: left;
   background: none; border: none; padding: 6px; }

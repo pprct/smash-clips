@@ -204,11 +204,11 @@ $("shareBtn").innerHTML = SHARE_ICON;
 $("shareBtn").onclick = (e) => {
   e.stopPropagation();
   const open = $("shareMenu").hidden;
-  $("shareGameBtn").hidden = !(session && gameAtTime(main.currentTime));
+  $("shareGameBtn").hidden = !(session && shownGame(main.currentTime));
   $("shareMenu").hidden = !open;
   $("shareBtn").setAttribute("aria-expanded", String(open));
 };
-$("shareGameBtn").onclick = () => { closeShareMenu(); const w = session && gameAtTime(main.currentTime); if (w) shareGame(w); };
+$("shareGameBtn").onclick = () => { closeShareMenu(); const w = session && shownGame(main.currentTime); if (w) shareGame(w); };
 $("shareSessionBtn").onclick = () => { closeShareMenu(); if (session) shareLink(`/s/${session.id}`, session.title, "Session link copied"); };
 document.addEventListener("click", (e) => { if (!$("shareMenu").hidden && !e.target.closest("#shareWrap")) closeShareMenu(); });
 $("npNext").onclick = () => jumpGame(1);
@@ -689,7 +689,7 @@ $("timeline").addEventListener("pointerup", endDrag);
 $("timeline").addEventListener("pointercancel", endDrag);
 $("timeline").addEventListener("pointerleave", () => { if (!drag) $("tlHover").hidden = true; });
 
-main.addEventListener("loadedmetadata", () => { renderTimelineMarkers(); renderTimeline(); });
+main.addEventListener("loadedmetadata", () => { renderTimelineMarkers(); renderTimeline(); updateNowPlaying(true); });
 main.addEventListener("timeupdate", () => { refreshView(); renderTimeline(); });
 main.addEventListener("seeking", () => { refreshView(); renderTimeline(); });
 main.addEventListener("seeked", () => updateNowPlaying());
