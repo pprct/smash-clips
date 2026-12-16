@@ -812,6 +812,9 @@ function ago(iso) {
   return new Date(iso).toLocaleDateString();
 }
 
+const SHARE_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" ' +
+  'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 5l7 6-7 6v-3.5c-5 0-8.5 1.5-11 5 1-5 4-9.5 11-10.5z"/></svg>';
+
 // Who may flip a clip's Private box: Pros for any clip, Discord users for clips they made.
 const canSetPrivate = (c) => !c.public_by_setting && (isAdmin || (!!myLogin.user && c.by === myLogin.user.id));
 
@@ -839,7 +842,8 @@ function clipCard(c, isNew) {
                    : `Only ${c.by_name || "whoever clipped it"} or a Pro can change this` }, priv, " Private");
 
   const done = analysisFor("clip", c.id);  // this clip already has a notebook
-  const shareBtn = el("button", { className: "small-btn clip-share", textContent: "Share", "aria-haspopup": "menu" });
+  const shareBtn = el("button", { className: "clip-share", title: "Share", "aria-label": "Share", "aria-haspopup": "menu" });
+  shareBtn.innerHTML = SHARE_ICON;
   shareBtn.onclick = (e) => {
     e.stopPropagation();
     const open = document.querySelector(".share-menu");
@@ -871,7 +875,7 @@ function clipCard(c, isNew) {
           textContent: `${done.private ? "🔒 " : ""}Analyzed${done.entries ? ` · ${done.entries}` : ""}` })] : [])),
       ...(gameLine ? [el("span", { className: "small clip-game-line", textContent: gameLine })] : []),
       el("span", { className: "muted small", textContent: [fmt(c.start, false), c.by_name && `clipped by ${c.by_name}`, ago(c.created_at)].filter(Boolean).join(" · ") }),
-      el("span", { className: "clip-actions" }, privLabel, shareBtn)));
+      el("span", { className: "clip-actions" }, shareBtn, privLabel)));
 }
 document.addEventListener("click", (e) => { if (!e.target.closest(".share-menu")) document.querySelector(".share-menu")?.remove(); });
 
