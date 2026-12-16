@@ -67,24 +67,11 @@
       <div class="session-head">
         <a href="#/" class="back">&larr; All sessions</a>
         <h2 id="sessionTitle"></h2>
-        <button id="shareSession" class="share-btn small-btn" type="button" aria-label="Share this session" title="Share this session">🔗</button>
         <button id="qualityBtn" class="quality-btn small-btn" hidden></button>
         <span id="viewSwitchBox" class="view-switch-box" hidden></span>
       </div>
 
       <div class="player-sticky">
-        <!-- Which game is on screen right now (follows the video) -->
-        <div id="nowPlaying" class="now-playing" hidden>
-          <span class="np-label">Now playing</span>
-          <strong id="npGame"></strong>
-          <span id="npMatch" class="np-match"></span>
-          <span id="npIn" class="muted small"></span>
-          <span class="np-spacer"></span>
-          <button id="npShare" class="share-btn" type="button" aria-label="Share this game" title="Share this game" hidden>🔗</button>
-          <button id="npPrev" aria-label="Previous game" title="Previous game (↑)">&lsaquo;</button>
-          <button id="npNext" aria-label="Next game" title="Next game (↓)">&rsaquo;</button>
-        </div>
-
         <div id="stage" class="stage">
           <!-- #frame has the game video's exact shape, so webcam positions here = positions in the clip -->
           <div id="frame" class="frame">
@@ -94,11 +81,23 @@
 
         <!-- Timeline: games as bands, clips as dots, In/Out range with draggable handles -->
         <div class="tl-bar">
-          <span id="tlLabel" class="tl-label"></span>
+          <span class="tl-game">
+            <button id="npPrev" class="game-arrow" type="button" aria-label="Previous game" title="Previous game (↑)">&lsaquo;</button>
+            <span id="tlLabel" class="tl-label"></span>
+            <button id="npNext" class="game-arrow" type="button" aria-label="Next game" title="Next game (↓)">&rsaquo;</button>
+          </span>
+          <span id="npMatch" class="np-match"></span>
           <span class="tl-actions">
             <button id="wholeBtn" class="small-btn" type="button" hidden aria-pressed="false">Whole session</button>
             <!-- Clip mode: ✂ Clip shows the clip frame on the timeline; Cancel / Save clip replace it.
                  Play, skipping and frame steps: the video's own controls and the keyboard (?) -->
+            <span id="shareWrap" class="share-wrap" hidden>
+              <button id="shareBtn" class="icon-btn" type="button" aria-label="Share" title="Share" aria-haspopup="menu" aria-expanded="false"></button>
+              <span id="shareMenu" class="share-menu" role="menu" hidden>
+                <button id="shareGameBtn" type="button" role="menuitem">Share game</button>
+                <button id="shareSessionBtn" type="button" role="menuitem">Share whole session</button>
+              </span>
+            </span>
             <button id="clipToggle" class="clip-toggle" type="button" title="Make a clip (I / O)">&#9986; Clip</button>
             <button id="cancelClipBtn" class="clip-cancel" type="button" title="Esc" hidden>Cancel</button>
             <button id="saveClipBtn" class="save-clip" type="button" hidden>Save clip</button>

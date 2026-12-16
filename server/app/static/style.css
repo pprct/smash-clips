@@ -286,17 +286,9 @@ main.session { max-width: none; }
 .session-head { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
 .session-head h2 { margin: 6px 0 10px; font-size: 20px; }
 .session-head .back { margin: 0; }
-.session-head .share-btn { align-self: center; }
-.share-btn { font-size: 15px !important; }
-.share-btn.copied { color: #3fb950; border-color: #2f6b3a; }
 .session-head .quality-btn { margin-left: auto; align-self: center; font-weight: 700; letter-spacing: .04em; }
 .player-sticky { position: sticky; top: 0; z-index: 6; background: var(--bg); padding: 6px 0 4px; }
-.now-playing { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 6px 10px; margin-bottom: 8px;
-  background: var(--panel); border: 1px solid var(--line); border-radius: 10px; font-size: 15px; }
-.np-label { font-size: 11px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: #3fb950; }
-.np-match { color: #c9cdd8; }
 .np-spacer { flex: 1; }
-.now-playing button { min-height: 32px; padding: 0 12px; font-size: 18px; line-height: 1; }
 .nudge { margin: 6px 0 0; }
 .controls { margin-top: 12px; }
 .controls .inout { margin-bottom: 4px; }
@@ -356,12 +348,8 @@ main.session { max-width: none; }
 @media (max-width: 599px) {
   .wide-only { display: none; }
   .clip-thumb { width: 112px; }
-  /* Keep the pinned player compact: one-line Now playing bar, one row of play buttons. */
-  .now-playing { flex-wrap: nowrap; gap: 8px; padding: 4px 6px 4px 10px; margin-bottom: 6px; }
-  .now-playing .np-label, .now-playing #npIn, .now-playing .np-spacer { display: none; }
-  .np-match { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 14px; }
-  .now-playing strong { white-space: nowrap; font-size: 14px; }
-  .now-playing button { flex: none; min-height: 36px; width: 36px; padding: 0; }
+  /* The players get their own line under ‹ Game N › and the actions. */
+  .tl-bar .np-match.np-match { order: 3; flex-basis: 100%; margin-left: 0; font-size: 14px; }
   .keys-link { display: none; }  /* no keyboard */
 }
 /* Phone/tablet: let the pinned player stick for the whole page (its wrapper would otherwise
@@ -824,7 +812,6 @@ button.link.an-open.done { font-weight: 700; }
 
 /* Games tab: locked until "Edit games"; whole game card opens / closes on tap */
 .games-top { display: flex; align-items: center; gap: 10px; padding: 12px 0 4px; }
-.games-top .edit-games.on { background: var(--text); color: var(--bg); border-color: var(--text); font-weight: 600; }
 .games-edit-bar { padding: 8px 0 4px; }
 .games-top + .game-list, .games-top + p { margin-top: 8px; }
 .game-row { padding-right: 4px; }
@@ -946,4 +933,37 @@ body.viewer #playersPanel input, body.viewer #playersPanel button { display: non
 .tl-bar .clip-toggle:hover { color: #ffb3ae; }
 .tl-bar .clip-cancel { background: none; border: none; color: var(--muted); }
 .tl-bar .clip-cancel:hover { color: var(--text); }
-.tl-bar .keys-link { margin-left: 4px; }
+.tl-bar .keys-link { margin: 0; }
+.tl-bar .clip-toggle { padding: 0; min-height: 0; }
+
+/* Under the player: ‹ Game N ›, who's playing (character icons), then share / ✂ Clip / ? evenly spaced */
+.tl-bar { flex-wrap: wrap; row-gap: 2px; }
+.tl-actions { gap: 20px; }
+.tl-game { display: inline-flex; align-items: center; gap: 2px; white-space: nowrap; }
+.game-arrow { background: none; border: none; color: var(--muted); font-size: 22px; line-height: 1; padding: 0 6px; min-height: 30px; }
+.game-arrow:first-child { padding-left: 0; }
+.game-arrow:hover { color: var(--text); }
+.tl-bar .np-match { flex: 1 1 auto; min-width: 0; margin-left: 8px; color: var(--muted); }
+.matchup { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+.mu-player { display: inline-flex; align-items: center; gap: 4px; color: var(--text); }
+.char-ic { width: 22px; height: 22px; object-fit: contain; }
+.mu-sep { color: var(--muted); margin: 0 2px; }
+.icon-btn { background: none; border: none; padding: 0; min-height: 0; color: var(--muted); display: inline-flex; align-items: center; cursor: pointer; }
+.icon-btn:hover { color: var(--text); }
+.share-wrap { position: relative; display: inline-flex; align-items: center; }
+.share-wrap[hidden] { display: none; }
+.share-wrap .share-menu { left: auto; right: 0; white-space: nowrap; font-size: 15px; }
+.share-wrap .share-menu > * { padding: 8px 12px; }
+.link-toast { padding: 10px 16px; font-weight: 600; box-shadow: 0 8px 30px rgb(0 0 0 / .5); }
+.link-toast .ok-tick { color: var(--ok); }
+/* Games tab: plain text links instead of buttons */
+.edit-games, .text-link { background: none; border: none; padding: 0; min-height: 0; font: inherit; font-size: 15px; cursor: pointer; }
+.edit-games { color: var(--muted); }
+.edit-games:hover, .edit-games.on { color: var(--text); }
+.games-top .edit-games.on { background: none; font-weight: 600; }
+.text-link.clip-game-btn { color: #ff8f88; font-weight: 700; }
+.text-link.clip-game-btn:hover { color: #ffb3ae; }
+.text-link.clipped { color: var(--muted); }
+.game-share { margin-right: 14px; }
+.view-recap { color: var(--muted); text-decoration: none; font-size: 15px; }
+.view-recap:hover { color: var(--text); }

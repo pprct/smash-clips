@@ -175,8 +175,11 @@ $("tabClips").onclick = () => showTab("clips");
 $("tabGames").onclick = () => showTab("games");
 $("tabPlayers").onclick = () => showTab("players");
 $("npPrev").onclick = () => jumpGame(-1);
+const SHARE_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" ' +
+  'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 5l7 6-7 6v-3.5c-5 0-8.5 1.5-11 5 1-5 4-9.5 11-10.5z"/></svg>';
 // Share links: /s/<id> and /s/<id>/<game number> show a preview (title, players, a still) in chats.
-async function shareLink(btn, path, title) {
+// Phones get the share sheet; elsewhere the link is copied and a toast says so.
+async function shareLink(path, title, copiedText = "Link copied") {
   const url = new URL(path, location.origin).href;
   if (navigator.share && matchMedia("(pointer: coarse)").matches) {
     try { await navigator.share({ url, title }); } catch { /* closed the share sheet */ }
@@ -184,14 +187,30 @@ async function shareLink(btn, path, title) {
   }
   try { await navigator.clipboard.writeText(url); }
   catch { prompt("Copy this link:", url); return; }
-  btn.classList.add("copied"); btn.textContent = "✓";
-  setTimeout(() => { btn.classList.remove("copied"); btn.textContent = "🔗"; }, 1500);
+  linkToast(copiedText);
 }
-$("shareSession").onclick = (e) => session && shareLink(e.currentTarget, `/s/${session.id}`, session.title);
-$("npShare").onclick = (e) => {
-  const w = session && gameAtTime(main.currentTime);
-  if (w) shareLink(e.currentTarget, `/s/${session.id}/${w.number}`, `${gameName(w.g)} · ${session.title}`);
+let linkToastTimer = 0;
+function linkToast(text) {
+  document.querySelectorAll(".link-toast").forEach((t) => t.remove());
+  const t = el("div", { className: "toast link-toast", role: "status" }, el("span", { className: "ok-tick", textContent: "✓ " }), text);
+  document.body.append(t);
+  clearTimeout(linkToastTimer);
+  linkToastTimer = setTimeout(() => t.remove(), 2200);
+}
+const shareGame = (w) => shareLink(`/s/${session.id}/${w.number}`, `${gameName(w.g)} · ${session.title}`, "Game link copied");
+// The share icon by ✂ Clip: a menu with this game (when one is on screen) or the whole session.
+function closeShareMenu() { $("shareMenu").hidden = true; $("shareBtn").setAttribute("aria-expanded", "false"); }
+$("shareBtn").innerHTML = SHARE_ICON;
+$("shareBtn").onclick = (e) => {
+  e.stopPropagation();
+  const open = $("shareMenu").hidden;
+  $("shareGameBtn").hidden = !(session && gameAtTime(main.currentTime));
+  $("shareMenu").hidden = !open;
+  $("shareBtn").setAttribute("aria-expanded", String(open));
 };
+$("shareGameBtn").onclick = () => { closeShareMenu(); const w = session && gameAtTime(main.currentTime); if (w) shareGame(w); };
+$("shareSessionBtn").onclick = () => { closeShareMenu(); if (session) shareLink(`/s/${session.id}`, session.title, "Session link copied"); };
+document.addEventListener("click", (e) => { if (!$("shareMenu").hidden && !e.target.closest("#shareWrap")) closeShareMenu(); });
 $("npNext").onclick = () => jumpGame(1);
 $("gamesPane").addEventListener("wheel", () => { lastPaneScroll = Date.now(); }, { passive: true });
 $("gamesPane").addEventListener("touchmove", () => { lastPaneScroll = Date.now(); }, { passive: true });
@@ -225,6 +244,8 @@ function enterClipMode() {
   if (clipMode) return;
   clipMode = true;
   $("clipToggle").hidden = true;
+  $("shareWrap").hidden = true;
+  closeShareMenu();
   $("saveClipBtn").hidden = false;
   $("cancelClipBtn").hidden = false;
   showError("");
@@ -234,6 +255,7 @@ function exitClipMode() {
   inPoint = outPoint = null;
   if (stopAt != null) stopAt = null;
   $("clipToggle").hidden = false;
+  $("shareWrap").hidden = !session;
   $("saveClipBtn").hidden = true;
   $("cancelClipBtn").hidden = true;
   if (!clipSaving) $("saveClipBtn").textContent = "Save clip";
@@ -529,12 +551,9 @@ function computeView(t) {
 function renderViewBar() {
   const label = $("tlLabel");
   if (view.kind === "game") {
-    const g = view.g;
-    label.replaceChildren(el("strong", { textContent: gameName(g) }),
-      el("span", { className: "muted", textContent: g.start != null && g.end != null ? ` · ${fmt(g.end - g.start, false)}` : "" }));
+    label.replaceChildren(el("strong", { textContent: gameName(view.g) }));
   } else {
-    label.replaceChildren(el("strong", { textContent: view.kind === "between" ? "Between games" : "Whole session" }),
-      el("span", { className: "muted", textContent: ` · ${fmt(view.hi - view.lo, false)}` }));
+    label.replaceChildren(el("strong", { textContent: view.kind === "between" ? "Between games" : "Whole session" }));
   }
   const b = $("wholeBtn");
   b.hidden = !session || !gameList().length || !gamesEdit;  // Whole session: only while editing games
@@ -814,8 +833,6 @@ function ago(iso) {
   return new Date(iso).toLocaleDateString();
 }
 
-const SHARE_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" ' +
-  'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 5l7 6-7 6v-3.5c-5 0-8.5 1.5-11 5 1-5 4-9.5 11-10.5z"/></svg>';
 
 // Who may flip a clip's Private box: Pros for any clip, Discord users for clips they made.
 const canSetPrivate = (c) => !c.public_by_setting && (isAdmin || (!!myLogin.user && c.by === myLogin.user.id));
@@ -848,7 +865,7 @@ function clipCard(c, isNew) {
   shareBtn.innerHTML = SHARE_ICON;
   shareBtn.onclick = (e) => {
     e.stopPropagation();
-    const open = document.querySelector(".share-menu");
+    const open = document.querySelector(".clip-actions .share-menu");
     open?.remove();
     if (open?.dataset.clip === c.id) return;  // second click closes it
     const copy = el("button", { textContent: "Copy link" });
@@ -879,7 +896,7 @@ function clipCard(c, isNew) {
       el("span", { className: "muted small", textContent: [fmt(c.start, false), c.by_name && `clipped by ${c.by_name}`, ago(c.created_at)].filter(Boolean).join(" · ") }),
       el("span", { className: "clip-actions" }, shareBtn, privLabel)));
 }
-document.addEventListener("click", (e) => { if (!e.target.closest(".share-menu")) document.querySelector(".share-menu")?.remove(); });
+document.addEventListener("click", (e) => { if (!e.target.closest(".share-menu")) document.querySelector(".clip-actions .share-menu")?.remove(); });
 
 $("logoutBtn").onclick = async () => {
   await fetch("/logout", { method: "POST" });
