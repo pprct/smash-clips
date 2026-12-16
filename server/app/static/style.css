@@ -973,3 +973,4 @@ body.viewer #playersPanel input, body.viewer #playersPanel button { display: non
 .tl-bar .save-clip:hover { color: #ffb3ae; }
 /* The winner's name in gold (no trophy) */
 .mu-won .mu-name, .detail-name.mu-won-name { color: #f2c94c; font-weight: 700; }
+.mu-break { flex-basis: 100%; height: 0; }

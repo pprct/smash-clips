@@ -104,9 +104,11 @@ function matchup(g) {
   const ps = (g.players || []).map((p, i) => ({ p, i })).filter(({ p }) => p.name || p.character);
   if (!ps.length) return el("span", { className: "muted", textContent: "No players yet" });
   const sep = (t) => el("span", { className: "mu-sep", textContent: t });
+  const brk = () => el("span", { className: "mu-break" });  // 4 players: two names per line
   const parts = [];
   if (g.mode === "teams") {
     ["red", "blue"].forEach((t, k) => {
+      if (k && ps.length === 4) parts.push(brk());
       if (k) parts.push(sep("vs"));
       const team = ps.filter(({ p }) => p.team === t);
       if (!team.length) parts.push("?");
@@ -114,7 +116,8 @@ function matchup(g) {
     });
   } else {
     ps.forEach(({ p, i }, k) => {
-      if (k) parts.push(sep(g.mode === "ffa" ? "·" : "vs"));
+      if (k === 2 && ps.length === 4) parts.push(brk());
+      else if (k) parts.push(sep(g.mode === "ffa" ? "·" : "vs"));
       parts.push(playerNode(p, g.winner?.player === i));
     });
   }
