@@ -360,7 +360,22 @@ function setClipControls(open, remember = true) {
   if (remember) try { localStorage.setItem(CLIP_KEY, open ? "1" : ""); } catch { /* not remembered */ }
 }
 try { setClipControls(localStorage.getItem(CLIP_KEY) === "1", false); } catch { setClipControls(false, false); }
-$("clipToggle").onclick = () => setClipControls($("clipControls").hidden);
+// Opening the card drops In at the playhead and Out 15 s later
+// (or at the end of the game on screen, if that comes first).
+const AUTO_CLIP_SECONDS = 15;
+function autoInOut() {
+  const t = main.currentTime;
+  const w = gameAtTime(t);
+  const end = w ? Math.min(totalTime(), w.hi) : totalTime();
+  inPoint = t;
+  outPoint = Math.max(t + 0.5, Math.min(t + AUTO_CLIP_SECONDS, end));
+  updateInOut();
+}
+$("clipToggle").onclick = () => {
+  const open = $("clipControls").hidden;
+  setClipControls(open);
+  if (open) autoInOut();
+};
 
 function updateInOut() {
   $("inTime").textContent = fmt(inPoint);
@@ -816,17 +831,38 @@ async function watchJob(jobId, sessionId) {
         session.clips.unshift(job.clip);
         $("clipTitle").value = "";  // next clip starts untitled, not with this one's name
         renderGames();  // e.g. "Game already clipped"
-        clipView = "newest";  // show the new clip at the top of the Clips tab
+        clipView = "newest";
         clipGameId = null;
-        showTab("clips");
         renderClips(job.clip.id);
-        $("clipsPane").scrollTop = 0;
+        clipDoneToast(job.clip);
       }
       setTimeout(() => { $("jobStatus").hidden = true; }, 2000);
       return;
     }
     await new Promise((r) => setTimeout(r, 1000));
   }
+}
+
+// A finished clip: its link is copied straight away; the toast offers the next steps.
+async function clipDoneToast(c) {
+  document.querySelector(".clip-toast")?.remove();
+  const url = new URL(c.share_url, location.origin).href;
+  let copied = false;
+  try { await navigator.clipboard.writeText(url); copied = true; } catch { /* Copy link button instead */ }
+  const close = () => toast.remove();
+  const copyBtn = el("button", { className: "small-btn", textContent: copied ? "Copied ✓" : "Copy link" });
+  copyBtn.onclick = async () => { try { await navigator.clipboard.writeText(url); copyBtn.textContent = "Copied ✓"; } catch { prompt("Copy this link:", url); } };
+  const toast = el("div", { className: "toast clip-toast", role: "status" },
+    c.thumb_url ? el("img", { src: c.thumb_url, alt: "" }) : "",
+    el("div", { className: "clip-toast-text" },
+      el("strong", { textContent: "Clip saved" }),
+      el("span", { className: "muted small", textContent: copied ? "Link copied" : c.title })),
+    copyBtn,
+    el("a", { className: "small-btn", href: c.download_url, textContent: "Download" }),
+    el("button", { className: "small-btn", textContent: "Show", onclick: () => { showTab("clips"); renderClips(c.id); $("clipsPane").scrollTop = 0; close(); } }),
+    el("button", { className: "toast-x", "aria-label": "Close", textContent: "✕", onclick: close }));
+  document.body.append(toast);
+  setTimeout(close, 12000);
 }
 
 // ---------- Clips tab ----------
