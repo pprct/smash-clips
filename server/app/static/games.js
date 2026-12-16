@@ -452,11 +452,11 @@ function clipGame(g) {
   const w = gameWindows().find((x) => x.g.id === g.id);
   // No start known: begin just after the previous game's win screen (or at the very start).
   const start = g.start != null ? g.start - GAME_LEAD_IN : w ? w.lo + (w.lo > 0 ? GAME_TAIL : 0) : 0;
+  enterClipMode();
   inPoint = Math.max(0, start);
   outPoint = g.end != null ? Math.min(totalTime(), g.end + GAME_TAIL) : totalTime();
   main.pause();
   main.currentTime = inPoint;
-  setClipControls(true);
   updateInOut();
 }
 

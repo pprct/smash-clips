@@ -367,7 +367,7 @@ main.session { max-width: none; }
   .player-sticky .nudge .play { min-width: 0; }
   /* Phone: ✂ is a sixth, narrow column; no "?" (no keyboard) */
   .player-sticky .nudge { grid-template-columns: repeat(5, minmax(0, 1fr)) 44px; }
-  .player-sticky .nudge .clip-toggle { margin: 0; }
+  .player-sticky .nudge .clip-toggle, .player-sticky .nudge .save-clip { margin: 0; }
   .clip-word, .keys-link { display: none; }
 }
 /* Phone/tablet: let the pinned player stick for the whole page (its wrapper would otherwise
@@ -916,3 +916,14 @@ body.viewer #playersPanel input, body.viewer #playersPanel button { display: non
   .ma-list { grid-template-columns: 18px 1fr repeat(3, 48px); gap: 10px 8px; }
   .ma-bar, .ma-hbar { display: none; }
 }
+
+/* Clip mode: Save clip fills up as the clip is cut */
+.save-clip { margin-left: 8px; font-weight: 700; white-space: nowrap; color: #fff; border-color: var(--accent);
+  background: linear-gradient(90deg, rgb(255 255 255 / .25) var(--done, 0%), transparent 0) var(--accent); }
+.save-clip:disabled { opacity: 1; }
+.save-dialog { position: fixed; inset: 0; margin: auto; height: fit-content; width: min(440px, calc(100vw - 32px)); color: var(--text); padding: 18px; }
+.save-dialog::backdrop { background: rgb(0 0 0 / .55); }
+.save-dialog form { display: flex; flex-direction: column; gap: 12px; }
+.save-dialog h2 { margin: 0; font-size: 18px; }
+.save-private { display: flex; align-items: center; gap: 8px; font-size: 14px; cursor: pointer; }
+.save-btns { display: flex; justify-content: flex-end; gap: 8px; }
