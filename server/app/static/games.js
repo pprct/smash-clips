@@ -169,6 +169,7 @@ function updateNowPlaying(force = false) {
   if (id === nowGameId && !force) return;
   nowGameId = id;
   if (clipView === "game" && !clipGameId) renderClips();  // "This game" follows the video
+  $("npShare").hidden = !w;
   if (w) {
     $("npGame").textContent = gameName(w.g);
     $("npMatch").textContent = matchupText(w.g);
