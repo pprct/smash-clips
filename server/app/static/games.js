@@ -382,7 +382,7 @@ function rowHeaderText(g) {
   return el("span", { className: "game-text" },
     g.name ? el("strong", { className: "game-name", textContent: g.name }) : "",
     matchup(g),
-    el("span", { className: "muted small", textContent: [timesText(g), winnerText(g)].filter(Boolean).join(" · ") }));
+    el("span", { className: "muted small", textContent: timesText(g) }));  // the winner is the gold name above
 }
 
 // Update a game's header (and the Now playing bar) as its details are typed, without redrawing
