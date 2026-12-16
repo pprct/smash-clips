@@ -195,13 +195,35 @@ function gameAtTime(t) {
   return found;
 }
 
-// ---------- "Now playing" bar ----------
+// ---------- the game on screen ----------
+// A game the person picks (taps it, ‹ ›) is the game straight away: green number, label and
+// timeline switch at once and stay put while the video catches up. Once the video is there
+// (or after 8 s), everything simply follows what's playing again.
+let picked = null;  // { id, t, at }
+function pickGame(g, t) {
+  picked = { id: g.id, t, at: Date.now() };
+  main.currentTime = t;
+  updateNowPlaying(true);
+  refreshView(true);
+}
+function nowTime() {
+  if (picked) {
+    const t = main.currentTime;
+    const w = shownGame(t);
+    const arrived = w && w.g.id === picked.id && Math.abs(t - picked.t) < 3;
+    const otherSeek = main.lastSeek !== picked.t;  // something else moved the video since
+    if (!arrived && !otherSeek && Date.now() - picked.at < 8000) return picked.t;
+    picked = null;
+  }
+  return main.currentTime;
+}
+
 function updateNowPlaying(force = false) {
   const hasGames = !!session && gameList().length > 0;
   $("npPrev").hidden = $("npNext").hidden = !hasGames;
   $("shareWrap").hidden = !session || clipMode;
   if (!hasGames) { $("npMatch").replaceChildren(); nowGameId = null; return; }
-  const w = shownGame(main.currentTime);
+  const w = shownGame(nowTime());
   const id = w ? w.g.id : null;
   if (id === nowGameId && !force) return;
   nowGameId = id;
@@ -217,7 +239,7 @@ function updateNowPlaying(force = false) {
 
 function jumpGame(dir) {
   const wins = gameWindows();
-  const t = main.currentTime;
+  const t = nowTime();
   const startOf = (w) => w.g.start ?? w.lo;
   let target;
   if (dir > 0) target = wins.find((w) => startOf(w) > t + 0.5);
@@ -229,7 +251,7 @@ function jumpGame(dir) {
       target = wins.filter((w) => startOf(w) < from - 0.5).pop();
     }
   }
-  if (target) { main.currentTime = startOf(target); updateNowPlaying(true); refreshView(); }
+  if (target) pickGame(target.g, startOf(target));
 }
 
 // ---------- saving: every change saves by itself, a moment later ----------
@@ -426,8 +448,7 @@ function gameRow(w, clipCount) {
 }
 
 function openGame(g, seek = true) {
-  if (seek) main.currentTime = g.start ?? gameWindows().find((w) => w.g.id === g.id)?.lo ?? 0;
-  if (seek) { updateNowPlaying(true); refreshView(); }
+  if (seek) pickGame(g, g.start ?? gameWindows().find((w) => w.g.id === g.id)?.lo ?? 0);
   if (!editing || editing.id !== g.id) {
     if (g.fourMode == null) g.fourMode = g.players.length === MAX_PLAYERS && g.mode === "ffa" ? "ffa" : "teams";
     // Times are locked until someone taps Edit next to them (detection is usually right);

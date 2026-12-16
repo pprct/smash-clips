@@ -55,16 +55,10 @@ class PiecePlayer extends EventTarget {
   get piece() { return this.pieces[this.active]; }
   get currentTime() {
     if (!this.piece) return this.pending ?? 0;
-    // While a seek is still loading, report where it's going, so the page (game label, green
-    // game number, timeline) moves at once instead of after the video catches up.
-    if (this.target != null) {
-      if (this.el.seeking || this.el.readyState < 1) return this.target;
-      this.target = null;
-    }
     return this.piece.start + (this.el.currentTime || 0);
   }
   set currentTime(t) {
-    this.target = t;
+    this.lastSeek = t;  // the page's game picker uses it to tell its own seek from any other
     if (!this.pieces.length) { this.pending = t; return; }
     this.gen = (this.gen || 0) + 1;  // a newer seek wins over a switch still waiting to load
     const i = this.indexAt(t);
