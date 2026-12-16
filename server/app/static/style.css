@@ -874,3 +874,32 @@ body.viewer #playersPanel input, body.viewer #playersPanel button { display: non
 .clip-toast a.small-btn { display: inline-flex; align-items: center; text-decoration: none; color: inherit;
   background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
 .toast-x { background: none; border: none; color: var(--muted); padding: 4px 6px; }
+
+/* Recap gate: blurred until you've made a clip (recap.js recapGate) */
+.recap-view.locked { position: relative; }
+.recap-view.locked > :not(.recap-head):not(.recap-lock) { filter: blur(7px) brightness(.5); pointer-events: none; user-select: none; }
+.recap-lock { position: absolute; top: 170px; left: 50%; transform: translateX(-50%); width: min(380px, calc(100% - 32px));
+  text-align: center; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 28px 24px;
+  box-shadow: 0 12px 40px #000a; }
+.recap-lock-icon { font-size: 40px; line-height: 1; }
+.recap-lock h3 { margin: 10px 0 6px; font-size: 20px; }
+.recap-lock p { margin: 0 0 18px; }
+.primary-link { display: inline-block; background: var(--accent); color: var(--accent-text); font-weight: 600;
+  text-decoration: none; border-radius: 8px; padding: 9px 16px; }
+
+/* Most active (Stats, Fun mode; library.js funMostActive) */
+.ma-list { display: grid; grid-template-columns: 22px minmax(120px, 200px) 1fr repeat(3, 64px); align-items: center; gap: 12px 12px; }
+.ma-h { color: var(--muted); font-size: 13px; text-align: right; white-space: nowrap; }
+.ma-rank { color: var(--muted); font-weight: 700; }
+.ma-name { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ma-name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ma-avatar { width: 26px; height: 26px; border-radius: 50%; background: var(--line); flex: none; }
+.ma-n { text-align: right; font-variant-numeric: tabular-nums; }
+.ma-n.zero { color: var(--muted); }
+.ma-bar { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
+.ma-bar i { display: block; height: 100%; background: var(--viz); border-radius: 4px; }
+.ma-me { font-weight: 700; }
+@media (max-width: 640px) {
+  .ma-list { grid-template-columns: 18px 1fr repeat(3, 48px); gap: 10px 8px; }
+  .ma-bar, .ma-hbar { display: none; }
+}
