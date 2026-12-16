@@ -168,7 +168,7 @@ async function openSession(id, jumpTo = null) {
   setSaveStatus("");
   showTab(savedTab());
   updateNowPlaying(true);
-  setRecap(recapWanted());  // admin only; ?view=recap opens on the recap
+  setRecap(recapWanted());  // ?view=recap opens on the recap
   if (notebookId) openNotebookFromUrl(notebookId);
 }
 

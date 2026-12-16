@@ -661,7 +661,7 @@ button.rt-row:hover { background: var(--bg); }
   .rt-seg img { width: 18px; height: 18px; }
 }
 
-/* Night recap (admin only, recap.js): replaces the player and sidebar while it's on */
+/* Night recap (recap.js): replaces the player and sidebar while it's on */
 .view-switch-box { align-self: center; }
 .session-head .view-switch-box:not([hidden]) { margin-left: auto; }
 .session-head .quality-btn:not([hidden]) ~ .view-switch-box { margin-left: 8px; }
@@ -717,6 +717,13 @@ main.session.recap-on { display: block; }
 .recap-grid .recap-cell.icon.L { border: 2px solid #4a5163; }
 .recap-grid .recap-cell.icon.L img { opacity: .75; filter: grayscale(.25); }
 .recap-grid .recap-cell.icon.U { border: 2px dashed #6b7385; }
+/* Everyone's recap: no results, just the character, with a red/blue edge in team games */
+.recap-grid .recap-cell.icon.N.red { border: 2px solid #e2423b; }
+.recap-grid .recap-cell.icon.N.blue { border: 2px solid #338ced; }
+.recap-combos { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 4px 18px; }
+.recap-combo { display: flex; align-items: center; gap: 4px; background: none; border: none; padding: 4px 0; min-height: 0; color: var(--text); text-align: left; }
+.recap-combo-n { width: 66px; flex: none; }
+.recap-combo-icon { width: 34px; height: 34px; padding: 3px; border-radius: 6px; background: var(--viz-track); object-fit: contain; }
 .recap-grid-title { margin: 0 0 10px; }
 
 /* ---------- Analysis room (Pro): analysis.js ---------- */
