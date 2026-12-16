@@ -279,16 +279,15 @@ with RapidOCR, from `requirements.txt`; it runs offline) and fills in the Games 
   results screen's "1".
 - **KOs, falls, self-destructs and damage dealt** from each player's results panel (the stock
   icons under "KOs" and "Falls", or the plain numbers on the "Out at 3:36" version of the
-  screen, which has no damage). A panel disappears the moment its player presses A, sometimes
-  after one or two frames, so once the screen (or its "READY FOR THE NEXT BATTLE") is spotted
-  every frame around it is read, and a number counts once two frames agree. A panel seen on
-  a single frame still gives its damage and SDs; its KOs and falls are only kept if the
-  game's totals add up exactly (sparkles on a panel's first frame can pass for a stock
-  icon). Every fall is someone's KO or a self-destruct, so the totals must add up, and in a
-  1v1 or teams game each side's KOs must match the other side's falls; if not, none of that
-  game's numbers are used. If everyone skips the screen before it shows, the game gets no
-  stats. Panels are matched to players by nickname (a "P4" stuck to it is ignored), else by
-  character, else by the nickname shown while the panel slid in.
+  screen, which has no damage). A panel disappears the moment its player presses A,
+  sometimes after one or two frames. The screen (or its "READY FOR THE NEXT BATTLE") is read
+  10 times a second and a number counts once two frames agree; only if a panel is still
+  missing numbers is it read again frame by frame. A panel seen on a single frame still gives
+  its damage and SDs; its KOs and falls are only kept if the game's totals add up exactly
+  (KOs + SDs = falls, and in a 1v1 or teams game, side by side), since sparkles on a panel's
+  first frame can pass for a stock icon. If everyone skips the screen before it shows, the
+  game gets no stats. Panels are matched to players by nickname (a "P4" stuck to it is
+  ignored), else by character, else by the nickname shown while the panel slid in.
 - **Random picks** (🎲) from the last character select screen before the versus screen (or
   the online arena's "Ready to Fight" screen): a player whose card says "Random" is marked,
   and their character is what Random gave them. Screens that were backed out of without a
@@ -315,7 +314,7 @@ right on every number. Panels someone skipped within a fraction of a second are 
 (164 of 191 player results read). Reading the results screen adds about half a minute per
 game.
 
-Dec 16 update (every frame around the screen): Dec 15's three empty games read in full, and
+Dec 16 update (frame by frame when a panel is missed): Dec 15's three empty games read in full, and
 re-reading Dec 2-3 gave the same numbers as before plus some that were missing.
 
 Sessions uploaded before this have no KOs or damage. `python dev/backfill_stats.py` reads
