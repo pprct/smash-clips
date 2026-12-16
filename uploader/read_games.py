@@ -482,9 +482,17 @@ def read_versus(path, start, chars):
 READY_ROWS = (530, 700)   # the panels' names and nicknames (720p)
 READY_NAME_ROWS = (540, 670)
 READY_LOOKBACK = 30       # seconds before the game's start to look back (the screen ends 6-15 s before)
-READY_FPS = 2             # the last choice stays up at least ~1 s before the screen fades
+READY_FPS = 2             # finding the screen (a pick made last can be up only ~0.5 s: see READY_END_FPS)
 READY_FRAMES = 3          # agreeing frames wanted, all within READY_SPAN of the last one
 READY_SPAN = 2.0
+# In person the game can start the moment the last player locks in, so a Random pick made last
+# may be on screen for only ~0.5 s: too short for READY_FPS. The screen's last moment is read
+# again at READY_END_FPS; once everyone has locked in, the panels can't change any more, so the
+# newest READY_END_FRAMES frames agreeing settle it (a cursor passing over Random mid-pick is
+# never the last thing shown).
+READY_END_FPS = 8
+READY_END_FRAMES = 3
+READY_END_FADE = 0.75     # frames dimmer than this share of the brightest are fading out
 RANDOM_KEY = "random"
 
 
@@ -545,10 +553,14 @@ def read_ready(path, start, chars):
         end -= 10
     if not hits:
         return None
-    shape = vote([tuple(p["random"] for p in panels) for _, panels in hits])
-    agree = [panels for _, panels in hits if tuple(p["random"] for p in panels) == shape]
-    if len(agree) < 2:  # one frame can catch someone mid-pick (a cursor passing over Random)
-        return None
+    agree = read_ready_end(path, hits[0][0], chars)
+    if agree:
+        shape = tuple(p["random"] for p in agree[0])
+    else:
+        shape = vote([tuple(p["random"] for p in panels) for _, panels in hits])
+        agree = [panels for _, panels in hits if tuple(p["random"] for p in panels) == shape]
+        if len(agree) < 2:  # one frame can catch someone mid-pick (a cursor passing over Random)
+            return None
     out = []
     for k, r in enumerate(shape):
         out.append({"random": r,
@@ -556,6 +568,27 @@ def read_ready(path, start, chars):
                     "read": vote([p[k]["read"] for p in agree]) or "",
                     "cpu": any(p[k]["cpu"] for p in agree)})
     return out
+
+
+def read_ready_end(path, last, chars):
+    """The select screen's final frames around `last` (its newest frame seen at READY_FPS), read
+    at READY_END_FPS: the panels in its newest READY_END_FRAMES frames if every one of them
+    was read and they agree on who is Random, else None. (A newest frame that couldn't be read
+    could be hiding the real last choice, so it's never skipped.)"""
+    seen = []  # (brightness, panels or None), oldest first
+    for _, img in frames(path, last - 0.5, 1.5, READY_END_FPS, *READY_ROWS):
+        bright = img.mean()
+        if bright >= 25:  # not black (between screens)
+            seen.append((bright, read_ready_frame(img, chars)))
+    if not seen:
+        return None
+    top = max(b for b, _ in seen)
+    tail = [panels for b, panels in seen if b >= READY_END_FADE * top][-READY_END_FRAMES:]
+    if len(tail) < READY_END_FRAMES or not all(tail):
+        return None
+    if len({tuple(p["random"] for p in panels) for panels in tail}) != 1:
+        return None
+    return tail
 
 
 def random_picks(ready, panels):
