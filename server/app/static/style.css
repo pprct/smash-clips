@@ -114,19 +114,28 @@ button.link.small { font-size: 14px; padding: 0 4px; min-height: 0; color: #7fb4
 
 /* Clip timeline under the video */
 .timeline {
-  position: relative; margin-top: 10px; padding: 18px 0 10px;
+  position: relative; margin-top: 10px; padding: 30px 0 14px;
   cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none;
 }
 .tl-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; font-size: 13px; }
 .tl-bar + .timeline { margin-top: 0; }
-.tl-track { position: relative; height: 10px; background: var(--line); border-radius: 5px; }
+.tl-track {
+  position: relative; height: 14px; border-radius: 5px;
+  background: repeating-linear-gradient(90deg, var(--line) 0 3px, #262a36 3px 9px);
+}
+/* The clip range: a frame with grab tabs at both ends (drag them to trim), its length above */
 .tl-range {
-  position: absolute; top: 0; bottom: 0;
-  background: color-mix(in srgb, var(--accent) 55%, transparent);
-  border-radius: 2px;
+  position: absolute; top: -8px; bottom: -8px; box-sizing: border-box;
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  border: 3px solid var(--accent); border-left-width: 14px; border-right-width: 14px; border-radius: 7px;
+}
+.tl-range::after {
+  content: attr(data-len); position: absolute; left: 50%; top: -26px; transform: translateX(-50%);
+  font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 1px 6px;
 }
 .tl-playhead {
-  position: absolute; top: -6px; bottom: -6px; width: 2px; margin-left: -1px;
+  position: absolute; top: -6px; bottom: -6px; width: 2px; margin-left: -1px; z-index: 3;
   background: var(--text); border-radius: 1px; pointer-events: none;
 }
 .tl-marker {
@@ -136,20 +145,16 @@ button.link.small { font-size: 14px; padding: 0 4px; min-height: 0; color: #7fb4
 .tl-marker.kind-game_start { background: #3fb950; top: -7px; bottom: -7px; width: 3px; }
 .tl-marker.kind-game_end { background: #f0883e; top: -7px; bottom: -7px; width: 3px; }
 .tl-handle {
-  /* wide invisible hit area, thin visible line + label */
-  position: absolute; top: -16px; bottom: -8px; width: 28px; margin-left: -14px;
+  /* wide invisible hit area over a grab tab of the frame; the white line is its grip */
+  position: absolute; top: -12px; bottom: -12px; width: 28px; margin-left: -14px;
   cursor: ew-resize; z-index: 2;
 }
 .tl-handle::before {
-  content: ""; position: absolute; left: 50%; top: 12px; bottom: 0; width: 4px; margin-left: -2px;
-  background: var(--accent); border-radius: 2px;
+  content: ""; position: absolute; left: 50%; top: 50%; height: 14px; width: 3px; margin-top: -7px;
+  background: #fff; border-radius: 2px;
 }
-.tl-handle span {
-  position: absolute; top: 0; font-size: 10px; font-weight: 800; line-height: 1;
-  color: var(--accent-text); background: var(--accent); padding: 2px 4px; border-radius: 3px;
-}
-.tl-in span { left: 50%; margin-left: -2px; border-bottom-left-radius: 0; }
-.tl-out span { right: 50%; margin-right: -2px; border-bottom-right-radius: 0; }
+.tl-in::before { margin-left: 5px; }
+.tl-out::before { margin-left: -8px; }
 .tl-hover {
   position: absolute; bottom: 100%; transform: translateX(-50%);
   font-size: 12px; font-variant-numeric: tabular-nums;
