@@ -187,6 +187,23 @@ $("tabClips").onclick = () => showTab("clips");
 $("tabGames").onclick = () => showTab("games");
 $("tabPlayers").onclick = () => showTab("players");
 $("npPrev").onclick = () => jumpGame(-1);
+// Share links: /s/<id> and /s/<id>/<game number> show a preview (title, players, a still) in chats.
+async function shareLink(btn, path, title) {
+  const url = new URL(path, location.origin).href;
+  if (navigator.share && matchMedia("(pointer: coarse)").matches) {
+    try { await navigator.share({ url, title }); } catch { /* closed the share sheet */ }
+    return;
+  }
+  try { await navigator.clipboard.writeText(url); }
+  catch { prompt("Copy this link:", url); return; }
+  btn.classList.add("copied"); btn.textContent = "✓";
+  setTimeout(() => { btn.classList.remove("copied"); btn.textContent = "🔗"; }, 1500);
+}
+$("shareSession").onclick = (e) => session && shareLink(e.currentTarget, `/s/${session.id}`, session.title);
+$("npShare").onclick = (e) => {
+  const w = session && gameAtTime(main.currentTime);
+  if (w) shareLink(e.currentTarget, `/s/${session.id}/${w.number}`, `${gameName(w.g)} · ${session.title}`);
+};
 $("npNext").onclick = () => jumpGame(1);
 $("gamesPane").addEventListener("wheel", () => { lastPaneScroll = Date.now(); }, { passive: true });
 $("gamesPane").addEventListener("touchmove", () => { lastPaneScroll = Date.now(); }, { passive: true });

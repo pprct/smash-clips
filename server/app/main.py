@@ -22,6 +22,7 @@ from . import accounts as acc
 from . import auth, clipper
 from . import games as gm
 from . import pieces as pc
+from . import preview as pv
 from .config import settings
 from .storage import Storage
 
@@ -44,8 +45,10 @@ def _is_public(path):
     # /admin pages handle their own (separate) login; /api/admin/* is checked below.
     # /c/<id> checks the login itself, because single clips can be made public.
     # /auth/* and /invite/* are the Discord login itself.
+    # /s/* are share links: chat apps read their preview (title, players, a still), then the
+    # browser goes on to /#/s/<id>, which needs the login as before.
     return (path in ("/login", "/healthz", "/admin", "/admin/login", "/admin/logout", "/api/login-options")
-            or path.startswith(("/static/", "/c/", "/auth/", "/invite/")))
+            or path.startswith(("/static/", "/c/", "/auth/", "/invite/", "/s/")))
 
 
 def _user(request):
@@ -650,6 +653,86 @@ def clip_thumb(request: Request, clip_id: str):
     if not _can_view_clip(request, clip_id):
         return _login_redirect(request)
     return RedirectResponse(storage.presign(f"clips/{clip_id}/{THUMB}", settings.presign_seconds), status_code=302)
+
+
+# ---------------------------------------------------------------------------
+# Share links for sessions and games: /s/<id> and /s/<id>/<game number>.
+# They show a link preview in iMessage/Discord (see preview.py), then open the session.
+# ---------------------------------------------------------------------------
+_still_lock = None
+
+
+def _share_target(sid, number):
+    """(session, games data, picked game or None) for a share link; 404 if it doesn't exist."""
+    session = _load_session(sid)
+    data = _load_games(sid, session)
+    picked = None
+    if number is not None:
+        picked = pv.pick_game(data["games"], number)
+        if not picked:
+            raise HTTPException(404, "No such game")
+    return session, data, picked
+
+
+def _share_page(request, sid, number=None):
+    session, data, picked = _share_target(sid, number)
+    games = data["games"]
+    base = str(request.base_url).rstrip("/")
+    title = session.get("title") or sid
+    if picked:
+        n, g, start = picked
+        label = g.get("name") or f"Game {n}"
+        title, description = f"{label} · {title}", pv.matchup(g)
+        go_to = f"/#/s/{sid}?t={max(0.0, round(start or 0, 2))}"
+        path = f"/s/{sid}/{n}"
+    else:
+        names = pv.session_players(games, data.get("players"))
+        description = " · ".join(x for x in (f"{len(games)} game{'s' if len(games) != 1 else ''}" if games else "",
+                                             ", ".join(names[:8]) + (f" +{len(names) - 8}" if len(names) > 8 else ""))
+                                  if x)
+        go_to = f"/#/s/{sid}"
+        path = f"/s/{sid}"
+    has_still = pv.still_time(games, picked[1] if picked else None) is not None
+    return Response(pv.page(title=title, description=description, url=base + path,
+                            image_url=f"{base}{path}/still.jpg" if has_still else None, go_to=go_to),
+                    media_type="text/html", headers={"Cache-Control": "no-store"})
+
+
+async def _share_still(sid, number=None):
+    global _still_lock
+    session, data, picked = await asyncio.to_thread(_share_target, sid, number)
+    t = pv.still_time(data["games"], picked[1] if picked else None)
+    if t is None:
+        raise HTTPException(404, "No picture")
+    out = settings.work_dir / "previews" / f"{sid}-{number or 0}-{t:.1f}.jpg"  # new time (game edited) = new picture
+    if _still_lock is None:
+        _still_lock = asyncio.Lock()
+    async with _still_lock:  # one ffmpeg at a time; the second asker gets the saved file
+        if not out.exists():
+            url, seek = pv.video_at(session, t, lambda k: storage.presign(k, 600))
+            if not url or not await pv.make_still(url, seek, out):
+                raise HTTPException(404, "No picture")
+    return FileResponse(out, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=86400"})
+
+
+@app.get("/s/{sid}")
+def share_session(request: Request, sid: str):
+    return _share_page(request, sid)
+
+
+@app.get("/s/{sid}/still.jpg")
+async def share_session_still(sid: str):
+    return await _share_still(sid)
+
+
+@app.get("/s/{sid}/{number}")
+def share_game(request: Request, sid: str, number: int):
+    return _share_page(request, sid, number)
+
+
+@app.get("/s/{sid}/{number}/still.jpg")
+async def share_game_still(sid: str, number: int):
+    return await _share_still(sid, number)
 
 
 class PublicBody(BaseModel):
