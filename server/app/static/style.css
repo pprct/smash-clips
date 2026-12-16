@@ -117,7 +117,7 @@ button.link.small { font-size: 14px; padding: 0 4px; min-height: 0; color: #7fb4
   position: relative; margin-top: 10px; padding: 30px 0 14px;
   cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none;
 }
-.tl-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; font-size: 13px; }
+.tl-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; font-size: 15px; line-height: 1.2; }
 .tl-bar + .timeline { margin-top: 0; }
 .tl-track {
   position: relative; height: 14px; border-radius: 5px;
@@ -940,7 +940,8 @@ body.viewer #playersPanel input, body.viewer #playersPanel button { display: non
 
 /* Clip actions sit on the timeline's label row: no row of player buttons */
 .tl-actions { display: flex; align-items: center; gap: 6px; margin-left: auto; }
-.tl-bar .clip-toggle, .tl-bar .save-clip, .tl-bar .clip-cancel { margin: 0; min-height: 34px; padding: 4px 12px; font-size: 15px; border-radius: 8px; }
+.tl-bar .clip-toggle, .tl-bar .save-clip, .tl-bar .clip-cancel { margin: 0; min-height: 34px; padding: 4px 12px; font-size: 15px; line-height: 1.2; border-radius: 8px; }
+.tl-bar .clip-toggle { padding-right: 0; }  /* text lines up with the timeline's right edge */
 .tl-bar .clip-toggle { background: none; border: none; color: #ff8f88; font-weight: 700; }
 .tl-bar .clip-toggle:hover { color: #ffb3ae; }
 .tl-bar .clip-cancel { background: none; border: none; color: var(--muted); }
