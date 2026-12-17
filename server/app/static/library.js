@@ -1205,16 +1205,20 @@ function barList(rows, describe, max, hint, limit = 10) {
     wrap.replaceChildren(...(all ? rows : rows.slice(0, limit)).map((r) => {
       const d = describe(r);
       const segs = d.segs.filter(([n]) => n > 0);
-      const track = el("span", { className: "stack", "aria-hidden": "true" }, ...segs.map(([n, color, tip], i) => {
-        const s = el("span", { className: `stack-seg${i === segs.length - 1 ? " last" : ""}`, title: tip || "" });
+      // A segment with a link (4th item) is an <a>; so is a label with r.href, and r.subLinks' names.
+      const track = el("span", { className: "stack", ...(segs.some((x) => x[3]) ? {} : { "aria-hidden": "true" }) }, ...segs.map(([n, color, tip, href], i) => {
+        const s = el(href ? "a" : "span", { className: `stack-seg${i === segs.length - 1 ? " last" : ""}`, title: tip || "",
+          ...(href ? { href, "aria-label": tip || "" } : {}) });
         s.style.width = `${(n / max) * 100}%`;
         s.style.background = color;
         return s;
       }));
       const tip = [r.label, ...d.segs.map(([, , t]) => t).filter(Boolean)].join(" · ");
       return el(r.onclick ? "button" : "div", { className: "wr-row", title: tip, ...(r.onclick ? { onclick: r.onclick } : {}) },
-        el("span", { className: "wr-label" }, el("span", { textContent: r.label }),
-          ...(r.sub ? [el("span", { className: "muted small wr-sub", textContent: r.sub })] : [])),
+        el("span", { className: "wr-label" }, r.href ? el("a", { className: "wr-link", href: r.href, textContent: r.label }) : el("span", { textContent: r.label }),
+          ...(r.subLinks ? [el("span", { className: "muted small wr-sub" }, ...r.subLinks.flatMap(([t, h], i) =>
+            [...(i ? [", "] : []), h ? el("a", { className: "wr-link", href: h, textContent: t }) : t]))]
+            : r.sub ? [el("span", { className: "muted small wr-sub", textContent: r.sub })] : [])),
         track,
         el("span", { className: "wr-val" }, el("strong", { textContent: d.value }), el("span", { className: "muted small", textContent: d.unit })));
     }));
