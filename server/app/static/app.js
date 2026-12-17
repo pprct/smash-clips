@@ -913,7 +913,7 @@ async function loadMe() {
   isAdmin = !!myLogin.admin;
   document.body.classList.toggle("is-admin", isAdmin);
   document.body.classList.toggle("viewer", myLogin.level === "viewer");
-  $("adminTag").hidden = !isAdmin;
+  setupViewAs();
   $("homeTabStorage").hidden = !isAdmin;
   $("homeTabPeople").hidden = !isAdmin;
   const who = myLogin.user ? (myLogin.user.player || myLogin.user.display || myLogin.user.username) : (myLogin.level === "viewer" ? "Viewing only" : "");
@@ -924,6 +924,37 @@ async function loadMe() {
     ...(myLogin.level === "viewer" && myLogin.discord ? [" · ", el("a", { href: "/auth/discord", textContent: "Log in with Discord" })] : []));
   if (myLogin.user && !myLogin.user.player) askWhoAmI();
 }
+
+// "View as": the Pro tag opens a small menu so a Pro can see the site as Standard or a
+// viewer would. The server honours it (and only ever to take rights away), so everything,
+// including what the API sends, matches what those people get. While previewing, the tag
+// is outlined and names the level you're viewing as; pick Pro to go back.
+const VIEW_AS_LEVELS = [["pro", "Pro"], ["standard", "Standard"], ["viewer", "Viewer"]];
+function setViewAs(level) {
+  const secure = location.protocol === "https:" ? "; secure" : "";
+  document.cookie = level === "pro"
+    ? `smashclips_view_as=; path=/; max-age=0; samesite=lax${secure}`
+    : `smashclips_view_as=${level}; path=/; max-age=${7 * 86400}; samesite=lax${secure}`;
+  location.reload();
+}
+function setupViewAs() {
+  const tag = $("adminTag");
+  const current = myLogin.view_as || "pro";
+  tag.hidden = !myLogin.real_pro;
+  tag.classList.toggle("previewing", current !== "pro");
+  tag.textContent = VIEW_AS_LEVELS.find(([k]) => k === current)[1];
+  tag.title = current === "pro" ? "View the site as Standard or a viewer" : "Previewing. Click to go back to Pro";
+  tag.onclick = (e) => {
+    e.stopPropagation();
+    const open = document.querySelector(".view-as-menu");
+    if (open) { open.remove(); return; }
+    const menu = el("div", { className: "share-menu view-as-menu", role: "menu" },
+      ...VIEW_AS_LEVELS.map(([k, label]) => el("button", { type: "button", role: "menuitem", textContent: label,
+        className: k === current ? "on" : "", onclick: () => (k === current ? menu.remove() : setViewAs(k)) })));
+    tag.after(menu);
+  };
+}
+document.addEventListener("click", (e) => { if (!e.target.closest(".view-as-menu")) document.querySelector(".view-as-menu")?.remove(); });
 
 // Shown when a viewer tries to change something (the server said no).
 let viewOnlyShown = 0;
