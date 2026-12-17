@@ -203,8 +203,13 @@ button.link.small { font-size: 14px; padding: 0 4px; min-height: 0; color: #7fb4
 }
 
 /* Admin page */
-.brand .admin-tag { margin-left: 4px; }
+.brand-wrap { position: relative; display: inline-flex; align-items: center; gap: 8px; }
 .admin-tag { font-size: 12px; font-weight: 700; background: var(--accent); color: var(--accent-text); padding: 2px 6px; border-radius: 4px; vertical-align: middle; }
+button.admin-tag { border: 1px solid var(--accent); min-height: 0; line-height: 1.3; cursor: pointer; font-family: inherit; }
+/* Previewing as Standard / viewer: outlined, so it's clear this isn't your real level */
+button.admin-tag.previewing { background: none; color: var(--accent); }
+.view-as-menu { left: 0; top: calc(100% + 6px); min-width: 150px; }
+.view-as-menu .on::after { content: " ✓"; color: var(--ok); }
 .admin-login { margin: 40px auto; }
 .admin-list, .admin-clips { list-style: none; padding: 0; margin: 0; }
 .admin-list > li { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; margin-bottom: 8px; padding: 10px 14px; }

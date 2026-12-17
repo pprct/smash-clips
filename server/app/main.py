@@ -51,22 +51,45 @@ def _is_public(path):
             or path.startswith(("/static/", "/c/", "/auth/", "/invite/", "/s/")))
 
 
-def _user(request):
-    """The logged-in person's account (Discord login), or None. Checked once per request."""
+def _account(request):
+    """The logged-in person's real account (Discord login), or None. Checked once per request."""
     if not hasattr(request.state, "user"):
         found = auth.read_user_token(settings, request.cookies.get(auth.USER_COOKIE_NAME))
         request.state.user = acc.user_for_cookie(storage, *found) if found else None
     return request.state.user
 
 
+def _user(request):
+    """The account the site acts for: none while a Pro previews the site as a viewer."""
+    return None if _view_as(request) == "viewer" else _account(request)
+
+
+def _real_admin(request):
+    """Pro, ignoring "View as": an account with Pro switched on, or the old admin password's cookie."""
+    user = _account(request)
+    return bool(user and user.get("pro")) or auth.admin_token_valid(settings, request.cookies.get(auth.ADMIN_COOKIE_NAME))
+
+
+# "View as" lets a Pro see the site as Standard or a viewer, to test it. It can only take
+# rights away (it's ignored unless you're really Pro), so the cookie needn't be signed.
+VIEW_AS_COOKIE = "smashclips_view_as"
+
+
+def _view_as(request):
+    v = request.cookies.get(VIEW_AS_COOKIE)
+    return v if v in ("standard", "viewer") and _real_admin(request) else None
+
+
 def _logged_in(request):
-    return (_user(request) is not None
+    return (_account(request) is not None
             or auth.token_valid(settings, request.cookies.get(auth.COOKIE_NAME))
             or auth.admin_token_valid(settings, request.cookies.get(auth.ADMIN_COOKIE_NAME)))
 
 
 def _can_edit(request):
     """Standard and Pro can change things. The shared password is view-only."""
+    if _view_as(request) == "viewer":
+        return False
     return _user(request) is not None or auth.admin_token_valid(settings, request.cookies.get(auth.ADMIN_COOKIE_NAME))
 
 
@@ -75,9 +98,8 @@ def _level(request):
 
 
 def _is_admin(request):
-    """Pro: an account with Pro switched on, or the old admin password's cookie."""
-    user = _user(request)
-    return bool(user and user.get("pro")) or auth.admin_token_valid(settings, request.cookies.get(auth.ADMIN_COOKIE_NAME))
+    """Pro, unless a Pro is previewing the site as Standard or a viewer ("View as")."""
+    return _real_admin(request) and not _view_as(request)
 
 
 def _can_view_clip(request, clip_id):
@@ -141,6 +163,7 @@ def logout():
     resp.delete_cookie(auth.COOKIE_NAME)
     resp.delete_cookie(auth.ADMIN_COOKIE_NAME)
     resp.delete_cookie(auth.USER_COOKIE_NAME)
+    resp.delete_cookie(VIEW_AS_COOKIE)
     return resp
 
 
@@ -150,7 +173,8 @@ def me(request: Request):
     # is true (each of those is also checked on the server). "user" is the Discord account.
     user = _user(request)
     return JSONResponse({"admin": _is_admin(request), "level": _level(request), "user": acc.public_view(user) if user else None,
-                         "discord": auth.discord_enabled(settings), "recap_unlocked": _recap_unlocked(request)},
+                         "discord": auth.discord_enabled(settings), "recap_unlocked": _recap_unlocked(request),
+                         "real_pro": _real_admin(request), "view_as": _view_as(request)},
                         headers={"Cache-Control": "no-store"})
 
 
