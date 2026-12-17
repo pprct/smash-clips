@@ -239,9 +239,18 @@ async function renderRecap() {
         const cls = c === "-" ? "A" : !pro ? `N ${p.teamAt[i] || ""}` : c === "?" ? "U" : p.streak[i] ? "S" : c;
         const ch = p.charAt[i];
         return el("button", { className: `recap-cell ${cls}${ch ? " icon" : ""}`, title: cellTitle(w, c, ch),
-          "aria-label": cellTitle(w, c, ch), onclick: () => jump(w) },
+          "aria-label": cellTitle(w, c, ch), onclick: () => jump(w), onmouseenter: () => colHl(i), onfocus: () => colHl(i) },
           ...(ch && c !== "-" ? [el("img", { src: charIcon(ch), alt: "", loading: "lazy" })] : []));
       })]));
+  // Hovering a square outlines that game's whole column (every player), so it reads as one link.
+  const hl = el("span", { className: "recap-colhl", hidden: true, "aria-hidden": "true" });
+  grid.append(hl);
+  grid.addEventListener("mouseleave", () => { hl.hidden = true; });
+  function colHl(i) {
+    hl.style.gridColumn = `${i + 2} / span 1`;
+    hl.style.gridRow = `1 / span ${d.players.length}`;
+    hl.hidden = false;
+  }
   parts.push(card("", el("h3", { className: "recap-grid-title", textContent: "Game by game" }),
     el("div", { className: "recap-scroll" }, grid)));
 
