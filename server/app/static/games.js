@@ -561,8 +561,8 @@ function details(g) {
       "");
   };
   const unsure = g.players.some((p) => (!p.name && p.read) || (!p.character && p.char_read));
-  // Pro, once any player has numbers: a mini scoreboard (KOs, Falls, SDs, damage) in place of the plain rows.
-  const board = isAdmin && named.length && named.some(({ p }) => p.kos != null || p.damage != null);
+  // Once any player has numbers: a mini scoreboard (KOs, Falls, SDs, damage) in place of the plain rows.
+  const board = named.length && named.some(({ p }) => p.kos != null || p.damage != null);
   const num = (v, suffix = "") => el("span", { className: `num${v === 0 ? " zero" : ""}`, textContent: v == null ? "–" : `${v}${suffix}` });
   const scoreboard = () => el("div", { className: "scoreboard" },
     el("span", {}), ...["KOs", "Falls", "SDs", "Dmg"].map((h) => el("span", { className: "muted small num", textContent: h })),

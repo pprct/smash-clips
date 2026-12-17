@@ -839,9 +839,8 @@ function funEntries(q, bounds) {
       if (!q.P.all && !q.P.has(p.name || "")) continue;
       if (!q.MC.all && !q.MC.has(p.character || "")) continue;
       const x = p.name ? perspective(g, p.name) : null;
-      // KOs and damage are Pro-only while they're tried out: everyone else sees "Not tracked yet".
-      out.push({ g, p, x, won: x?.result === "W", decided: !!x?.result, kos: isAdmin && Number.isInteger(p.kos) ? p.kos : null,
-        damage: isAdmin && Number.isFinite(p.damage) ? p.damage : null });
+      out.push({ g, p, x, won: x?.result === "W", decided: !!x?.result, kos: Number.isInteger(p.kos) ? p.kos : null,
+        damage: Number.isFinite(p.damage) ? p.damage : null });
     }
   }
   return out;
