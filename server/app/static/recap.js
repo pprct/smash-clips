@@ -166,7 +166,8 @@ function recapCharacters(d) {
   const color = (n) => (n === "Others" ? OTHERS_COLOR : library ? playerColor(n) : PLAYER_COLORS[d.players.findIndex((p) => p.name === n)] || OTHERS_COLOR);
   const rows = [...byChar].map(([char, m]) => {
     const parts = [...m].filter(([, n]) => n).sort((a, b) => b[1] - a[1]);
-    return { label: char, total: parts.reduce((s, [, n]) => s + n, 0), parts, sub: parts.map(([n]) => n).join(", ") };
+    return { label: char, total: parts.reduce((s, [, n]) => s + n, 0), parts, href: charStatsLink(char),
+      subLinks: parts.map(([n]) => [n, n === "Others" ? null : charStatsLink(char, n)]) };
   }).filter((r) => r.total).sort((a, b) => b.total - a.total || a.label.localeCompare(b.label));
   const unit = kos ? " KOs" : " games";
   const head = el("div", { className: "row-between wrap" }, el("h3", { textContent: "Characters played" }),
@@ -178,9 +179,17 @@ function recapCharacters(d) {
   }
   const names = d.players.map((p) => p.name).filter((n) => rows.some((r) => r.parts.some(([x]) => x === n)));
   if (names.length > 1) box.append(legend(names.map((n) => [n, color(n)])));
-  box.append(barList(rows, (r) => ({ segs: r.parts.map(([n, k]) => [k, color(n), `${n}: ${k}${unit}`]), value: String(r.total), unit }),
+  box.append(barList(rows, (r) => ({ segs: r.parts.map(([n, k]) => [k, color(n), `${n}: ${k}${unit}`, n === "Others" ? null : charStatsLink(r.label, n)]), value: String(r.total), unit }),
     Math.max(1, ...rows.map((r) => r.total)), "", 10));
   return box;
+}
+
+// Stats (Fun), filtered to games played as this character (and by this player, if given);
+// "Random" keeps the 🎲 combine on.
+function charStatsLink(char, player = "") {
+  const q = new URLSearchParams({ view: "fun", ...(player ? { p: player } : {}), mc: char });
+  if (char === RANDOM) q.set("rnd", "1");
+  return `#/stats?${q}`;
 }
 
 async function renderRecap() {
