@@ -95,7 +95,7 @@ function recapData() {
 const MODE_NAME = { "1v1": "1v1", teams: "Teams", ffa: "Free-for-all" };
 const MODE_ORDER = ["1v1", "teams", "ffa"];
 let recapHidden = new Set();   // game types left out by the filter at the top
-let recapCount = "games";      // Characters card: games or KOs (KOs are Pro)
+let recapCount = "games";      // Characters card: games or KOs
 let recapRnd = false;          // 🎲 Combine Random: every Random pick shows as one "Random" character
 let recapAllCombos = false;    // New character combinations: show them all
 
@@ -149,7 +149,7 @@ function winLossCard(title, rows, note) {
 
 // Characters, each bar stacked by who played them (the Stats chart, for this session only).
 function recapCharacters(d) {
-  const kos = recapCount === "kos" && session.admin;
+  const kos = recapCount === "kos";
   const byChar = new Map();
   d.wins.forEach((w) => (w.g.players || []).forEach((p) => {
     p = shownPlayer(p);
@@ -165,7 +165,7 @@ function recapCharacters(d) {
   }).filter((r) => r.total).sort((a, b) => b.total - a.total || a.label.localeCompare(b.label));
   const unit = kos ? " KOs" : " games";
   const head = el("div", { className: "row-between wrap" }, el("h3", { textContent: "Characters played" }),
-    ...(session.admin ? [seg("", recapCount, [["games", "Games"], ["kos", "KOs"]], (v) => { recapCount = v; renderRecap(); })] : []));
+    seg("", recapCount, [["games", "Games"], ["kos", "KOs"]], (v) => { recapCount = v; renderRecap(); }));
   const box = el("section", { className: "card recap-card" }, head);
   if (!rows.length) {
     box.append(el("p", { className: "muted small", textContent: kos ? "No KOs read for these games yet." : "No characters set in these games." }));
