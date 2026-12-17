@@ -11,10 +11,15 @@ function recapWanted() {
   return /[?&]view=recap\b/.test(location.hash);
 }
 
-// "View recap" link in the session header. (The recap's own way back is "Watch the night".)
+// "View recap" link in the session header (a small bar chart + words). The recap's way back is "Back to session".
+const RECAP_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" ' +
+  'stroke-linecap="round" aria-hidden="true"><path d="M5 20V11M12 20V4M19 20v-6"/></svg>';
 function viewSwitch() {
-  return el("a", { href: `#/s/${session.id}?view=recap`, className: "view-recap", textContent: "View recap",
+  const a = el("a", { href: `#/s/${session.id}?view=recap`, className: "view-recap",
     onclick: (e) => { e.preventDefault(); setRecap(true); } });
+  a.innerHTML = RECAP_ICON;
+  a.append(el("span", { textContent: "View recap" }));
+  return a;
 }
 
 function setRecap(on, seekTo = null) {
@@ -187,21 +192,21 @@ async function renderRecap() {
   const playSec = timed.reduce((s, w) => s + (w.g.end - w.g.start), 0);
   const at = (sec) => new Date(start.getTime() + sec * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   const span = timed.length ? `${at(timed[0].g.start)} – ${at(timed[timed.length - 1].g.end)}` : "";
-  const watch = () => setRecap(false, d.wins.length ? (d.wins[0].g.start ?? d.wins[0].lo) : null);
 
   const head = el("div", { className: "recap-head" },
     el("div", { className: "recap-title" },
-      el("a", { href: "#/", className: "back", textContent: "← All sessions" }),
+      el("a", { href: `#/s/${session.id}`, className: "back", textContent: "← Back to session",
+        onclick: (e) => { e.preventDefault(); setRecap(false); } }),
       el("span", { className: "recap-kicker", textContent: "Night recap" }),
       el("h2", { textContent: start.toLocaleDateString([], { weekday: "long", month: "short", day: "numeric" }) }),
       el("span", { className: "muted", textContent: [session.title, span, plural(d.wins.length, "game"),
-        playSec ? `${fmt(playSec, false)} of play` : "", d.players.map((p) => p.name).join(", ")].filter(Boolean).join(" · ") })),
-    el("div", { className: "recap-actions" }, el("button", { className: "primary", textContent: "Watch the night", onclick: watch }),
-      ...(sessionHasRandom() ? [el("button", { className: `rnd-toggle${recapRnd ? " on" : ""}`, "aria-pressed": String(recapRnd),
-        textContent: "🎲 Combine Random", title: recapRnd ? "Random picks show as one \"Random\" character. Tap to show what Random gave them."
-          : "Show every Random pick as one \"Random\" character", onclick: () => { recapRnd = !recapRnd; renderRecap(); } })] : [])));
-
-  const parts = [head, ...(session.admin ? [recapFilter()] : [])];
+        playSec ? `${fmt(playSec, false)} of play` : "", d.players.map((p) => p.name).join(", ")].filter(Boolean).join(" · ") })));
+  // Game type filter (Pro) and Combine Random (nights with Random picks) share one row.
+  const rnd = sessionHasRandom() ? [el("button", { className: `rnd-toggle${recapRnd ? " on" : ""}`, "aria-pressed": String(recapRnd),
+    textContent: "🎲 Combine Random", title: recapRnd ? "Random picks show as one \"Random\" character. Tap to show what Random gave them."
+      : "Show every Random pick as one \"Random\" character", onclick: () => { recapRnd = !recapRnd; renderRecap(); } })] : [];
+  const tools = [...(session.admin ? [recapFilter()] : []), ...rnd];
+  const parts = [head, ...(tools.length ? [el("div", { className: "recap-tools" }, ...tools)] : [])];
   if (!d.wins.length) {
     parts.push(el("p", { className: "muted", textContent: gameWindows().length ? "No games of the ticked types." : "No games in this session yet." }));
     box.replaceChildren(...parts);
