@@ -980,3 +980,18 @@ body.viewer #playersPanel input, body.viewer #playersPanel button { display: non
 /* The winner's name in gold (no trophy) */
 .mu-won .mu-name, .detail-name.mu-won-name { color: #f2c94c; font-weight: 700; }
 .mu-break { flex-basis: 100%; height: 0; }
+
+/* Most common teams (Fun mode) */
+.tm-list { display: flex; flex-direction: column; gap: 2px; margin-top: 10px; }
+.tm-row { display: grid; grid-template-columns: 64px minmax(120px, 1.2fr) 2fr 28px; align-items: center; gap: 12px; padding: 5px 8px; }
+.tm-icons { display: flex; gap: 2px; }
+.tm-icons img { width: 30px; height: 30px; object-fit: contain; }
+.tm-name { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
+.tm-name .small { font-weight: 400; }
+.tm-track { height: 12px; background: var(--viz-track); border-radius: 3px; overflow: hidden; }
+.tm-fill { display: block; height: 100%; background: var(--viz); border-radius: 0 4px 4px 0; }
+.tm-n { text-align: right; font-variant-numeric: tabular-nums; }
+@media (max-width: 640px) {
+  .tm-row { grid-template-columns: 64px 1fr 28px; gap: 4px 8px; }
+  .tm-track { grid-column: 2 / -1; grid-row: 2; }
+}

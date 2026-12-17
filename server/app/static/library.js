@@ -113,7 +113,7 @@ function refreshButton(rerender) {
 // p / mc / vs / vc are checkbox lists: "a,b" keeps only those, and xp / xmc / xvs / xvc ("a,b")
 // leave those out. Neither set = everyone / every character.
 const STATS_DEFAULTS = { view: "fun", p: "", xp: "", mc: "", xmc: "", vs: "", xvs: "", vc: "", xvc: "", mode: "", xmode: "",
-  range: "all", from: "", to: "", show: "rate", sort: "rate", min: "0", count: "games", rs: "games", rnd: "" };
+  range: "all", from: "", to: "", show: "rate", sort: "rate", min: "0", count: "games", rs: "pct", rnd: "" };
 // Mode is a checkbox list too (mode / xmode). "" with no xmode = the view's default (Sweat: 1v1,
 // Fun: every mode); "all" = every mode, written when Sweat's default is cleared.
 const MODE_NAMES = { "1v1": "1v1", ffa: "FFA", teams: "Teams" };
@@ -881,7 +881,7 @@ function funStats(q, bounds, change) {
 
   if (!COUNTS.some(([k]) => k === q.count)) q = { ...q, count: "games" };  // old links: count=wins
   const countSeg = () => seg("", q.count, COUNTS, (v) => change({ count: v }));
-  return [...funQuads(q, entries, change), tiles, funPlayers(q, entries, change, countSeg),
+  return [...funQuads(q, entries, change), funTeams(games), tiles, funPlayers(q, entries, change, countSeg),
     funCharacters(q, entries, change, countSeg), funActivity(games, bounds)];
 }
 
@@ -1027,8 +1027,52 @@ function funQuads(q, entries, change) {
   return [rosterChart(ps, q, change), sharedChart(ps, entries, change)];
 }
 
-// Top 3 characters vs the rest of the roster: one stacked bar per player. rs = games (bar length
-// = games played, so players compare) or pct (every bar full width, so habits compare).
+// ---------- Most common teams: two characters on the same side of a Teams game ----------
+function funTeams(games) {
+  const pairs = new Map();
+  for (const g of games) {
+    if (g.mode !== "teams") continue;
+    const sides = new Map();
+    for (const p of g.players || []) {
+      if (!p.character || !p.team) continue;
+      if (!sides.has(p.team)) sides.set(p.team, []);
+      sides.get(p.team).push(p);
+    }
+    for (const side of sides.values()) {
+      if (side.length !== 2) continue;
+      side.sort((a, b) => a.character.localeCompare(b.character));
+      const k = side.map((p) => p.character).join("|");
+      if (!pairs.has(k)) pairs.set(k, { chars: side.map((p) => p.character), n: 0, who: new Map() });
+      const r = pairs.get(k);
+      r.n++;
+      const duo = side.map((p) => p.name || "?").sort((a, b) => a.localeCompare(b)).join(" & ");
+      r.who.set(duo, (r.who.get(duo) || 0) + 1);
+    }
+  }
+  const rows = [...pairs.values()].sort((a, b) => b.n - a.n || a.chars.join().localeCompare(b.chars.join()));
+  if (!rows.length) return el("span");
+  const max = rows[0].n;
+  const list = el("div", { className: "tm-list" });
+  const draw = (all) => {
+    list.replaceChildren(...(all ? rows : rows.slice(0, 8)).map((r) => {
+      const who = [...r.who].sort((a, b) => b[1] - a[1]);
+      const fill = el("span", { className: "tm-fill" });
+      fill.style.width = `${(r.n / max) * 100}%`;
+      return el("div", { className: "tm-row", title: `${r.chars.join(" + ")}: ${plural(r.n, "game")}\n${who.map(([d, n]) => `${d}: ${n}`).join("\n")}` },
+        el("span", { className: "tm-icons" }, ...r.chars.map((c) => el("img", { src: charIcon(c), alt: c, width: 30, height: 30 }))),
+        el("span", { className: "tm-name" }, el("span", { textContent: r.chars.join(" + ") }),
+          el("span", { className: "muted small", textContent: who.slice(0, 2).map(([d]) => d).join(", ") + (who.length > 2 ? ` +${who.length - 2}` : "") })),
+        el("span", { className: "tm-track" }, fill),
+        el("strong", { className: "tm-n", textContent: String(r.n) }));
+    }));
+    if (rows.length > 8) list.append(el("button", { className: "link small wr-more", textContent: all ? "Show fewer" : `Show all ${rows.length}`, onclick: () => draw(!all) }));
+  };
+  draw(false);
+  return el("section", { className: "card lib-section" }, el("h3", { textContent: "Most Common Teams" }), list);
+}
+
+// Top 3 characters vs the rest of the roster: one stacked bar per player. rs = pct (default: every
+// bar full width, so habits compare) or games (bar length = games played, so players compare).
 const TOP_SHADES = [1, 0.7, 0.45];
 let restTip = null;  // made on first use: el() comes from app.js, which loads after this file
 function showRest(seg, p, rest) {
