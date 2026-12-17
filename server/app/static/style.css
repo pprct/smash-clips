@@ -664,7 +664,6 @@ main.session.recap-on { display: block; }
 .recap-title .back { margin: 0; }
 .recap-title h2 { margin: 0; font-size: 32px; letter-spacing: -.01em; }
 .recap-kicker { font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; font-weight: 600; }
-.recap-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .recap-card h3 { margin: 0 0 10px; font-size: 18px; }
 .recap-highlights { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
 .recap-highlights .recap-hl { margin: 0; display: flex; flex-direction: column; gap: 6px; }
@@ -802,7 +801,9 @@ button.link.an-open.done { font-weight: 700; }
 .badge-analyzed.game-badge { margin-left: 0; flex: none; white-space: nowrap; }
 .mp-dates { padding: 6px; border-top: 1px solid var(--line); margin-top: 4px; }
 /* Recap filter (game type) and its cards */
-.recap-filter { display: flex; margin: 0 0 16px; }
+.recap-tools { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin: 0 0 16px; }
+.recap-tools .rnd-toggle { align-self: stretch; margin-top: auto; }
+.recap-filter { display: flex; }
 .recap-filter .mp { position: relative; min-width: 240px; }
 .recap-view > .recap-card { margin: 0 0 12px; }
 .recap-pair { margin-bottom: 12px; }
@@ -964,8 +965,9 @@ body.viewer #playersPanel input, body.viewer #playersPanel button { display: non
 .text-link.clip-game-btn:hover { color: #ffb3ae; }
 .text-link.clipped { color: var(--muted); }
 .game-share { margin-right: 14px; }
-.view-recap { color: var(--muted); text-decoration: none; font-size: 15px; }
-.view-recap:hover { color: var(--text); }
+.view-recap { display: inline-flex; align-items: center; gap: 6px; color: #7fb4ff; text-decoration: none; font-size: 16px; font-weight: 600; }
+.view-recap:hover { color: #a9ccff; }
+.view-recap svg { flex: none; }
 /* Clip mode: Cancel / Save clip are text links the same size as ✂ Clip, so the row doesn't move */
 .tl-bar .save-clip, .tl-bar .clip-cancel { padding: 0; min-height: 0; border: none; background: none; }
 .tl-bar .save-clip { color: #ff8f88; }
