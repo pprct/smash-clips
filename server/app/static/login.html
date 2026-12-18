@@ -10,10 +10,14 @@
   <link rel="icon" href="/static/favicon.svg?v=2" type="image/svg+xml">
   <link rel="icon" href="/static/favicon-32.png?v=2" type="image/png" sizes="32x32">
   <link rel="apple-touch-icon" href="/static/apple-touch-icon.png?v=2">
-  <link rel="stylesheet" href="/static/style.css?v=42">
+  <link rel="stylesheet" href="/static/style.css?v=60">
+  <link rel="stylesheet" href="/static/design.css?v=1">
+  <link rel="stylesheet" href="/static/themes.css?v=1">
+  <script>try { document.documentElement.dataset.theme = localStorage.getItem("smashclips.theme") || ""; } catch (e) { /* default */ }</script>
 </head>
 <body class="login-page">
   <div class="card login-card">
+    <h1 class="login-brand">Smash Clips</h1>
     <p id="msg" class="muted" hidden></p>
     <a id="discordBtn" class="button primary discord-btn" href="/auth/discord" hidden>Log in with Discord</a>
     <p id="or" class="muted small login-or" hidden>or, just to watch</p>

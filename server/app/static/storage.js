@@ -66,7 +66,7 @@ async function load() {
 
   const clipCount = data.sessions.reduce((n, s) => n + s.clips.length, 0);
   $("storageTotals").textContent =
-    `${size(data.total_bytes)} stored · ${data.sessions.length} session(s) · ${clipCount} clip(s)` +
+    `${size(data.total_bytes)} · ${data.sessions.length} sessions · ${clipCount} clips` +
     (data.orphan_clip_bytes ? ` · ${size(data.orphan_clip_bytes)} in clips with no session` : "");
 
   $("storageSessions").replaceChildren(...data.sessions.map(sessionRow));
@@ -76,24 +76,24 @@ async function load() {
 function sessionRow(s) {
   const isOpen = open.has(s.id);
   const toggle = el("button", {
-    className: "link expand", textContent: `${isOpen ? "▾" : "▸"} ${s.clips.length} clip(s)`,
+    className: "link expand", textContent: s.clips.length ? `${isOpen ? "▾" : "▸"} ${s.clips.length} clip${s.clips.length > 1 ? "s" : ""}` : "",
     disabled: s.clips.length === 0,
     onclick: () => { isOpen ? open.delete(s.id) : open.add(s.id); load(); },
   });
-  const del = el("button", { className: "danger", textContent: "Delete session" });
+  const del = iconButton(TRASH_ICON, "Delete session", "danger");
   del.onclick = () => deleteSession(s, del);
-  const ren = el("button", { textContent: "Rename", onclick: () => rename("session", s.id, s.title) });
+  const ren = iconButton(EDIT_ICON, "Rename");
+  ren.onclick = () => rename("session", s.id, s.title);
 
   const li = el("li", {},
     el("div", { className: "admin-row" },
       el("div", { className: "admin-main" },
         el("a", { href: `#/s/${s.id}`, textContent: s.title || s.id }),
         el("div", { className: "muted small", textContent:
-          [s.recorded_at && new Date(s.recorded_at).toLocaleDateString(), length(s.duration)].filter(Boolean).join(" · ") })),
+          [!/\b20\d\d\b/.test(s.title || "") && s.recorded_at && new Date(s.recorded_at).toLocaleDateString(), length(s.duration)].filter(Boolean).join(" · ") })),
       el("div", { className: "admin-size", textContent: size(s.bytes) }),
       toggle,
-      ren,
-      del));
+      el("span", { className: "row-tools" }, ren, del)));
   if (isOpen && s.clips.length) {
     li.append(el("ul", { className: "admin-clips" }, ...s.clips.map((c) => clipRow(c))));
   }
@@ -101,15 +101,16 @@ function sessionRow(s) {
 }
 
 function clipRow(c) {
-  const del = el("button", { className: "danger small-btn", textContent: "Delete" });
+  const del = iconButton(TRASH_ICON, "Delete clip", "danger");
   del.onclick = async () => {
     if (!confirm(`Delete the clip "${c.title || c.id}"?\n\nIts share link will stop working. This can't be undone.`)) return;
     del.disabled = true;
     try { await storageApi(`/api/admin/clips/${c.id}`, { method: "DELETE" }); load(); }
     catch (err) { if (err.message !== "login") showError(err.message); del.disabled = false; }
   };
-  const ren = el("button", { className: "small-btn", textContent: "Rename", onclick: () => rename("clip", c.id, c.title) });
-  const pub = el("button", { className: "small-btn", textContent: c.public ? "Make private" : "Make public",
+  const ren = iconButton(EDIT_ICON, "Rename");
+  ren.onclick = () => rename("clip", c.id, c.title);
+  const pub = el("button", { className: "link", textContent: c.public ? "Make private" : "Make public",
                              disabled: !c.share_url || c.public_by_setting });
   pub.onclick = async () => {
     pub.disabled = true;
@@ -125,8 +126,7 @@ function clipRow(c) {
         [c.created_at && new Date(c.created_at).toLocaleDateString(), c.duration && `${c.duration.toFixed(1)}s`].filter(Boolean).join(" · ") })),
     el("div", { className: "admin-size", textContent: size(c.bytes) }),
     pub,
-    ren,
-    del);
+    el("span", { className: "row-tools" }, ren, del));
 }
 
 async function deleteSession(s, button) {
