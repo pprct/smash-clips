@@ -1,0 +1,87 @@
+/* Colour themes (Dec 18 mockups). Every colour the pages use goes through these variables, so a
+   theme is just a list of values. Pick one with localStorage "smashclips.theme" (see index.html):
+   "" = today's dark, "arena" = dark with an indigo tint, "sections" = each tab its own colour,
+   "light" = light mode. */
+
+/* ---- Hard-coded colours routed through variables (needed for any theme) ---- */
+:root {
+  --side-bg: #14161c;
+  --sunk: #0b0c10;        /* behind thumbnails */
+  --chip-bg: #22252f;     /* game numbers */
+  --stripe: #262a36;      /* timeline stripes */
+  --quad: #59627a;        /* chart corner labels */
+  --sub-text: #c9cdd8;    /* the matchup line under a clip */
+  --shadow: rgb(0 0 0 / .5);
+  --section: var(--text); /* section headings */
+}
+.session-side { background: var(--side-bg); }
+.clip-thumb { background: var(--sunk); }
+.game-num { background: var(--chip-bg); }
+.game-row.now .game-num { background: var(--now); }
+.timeline .tl-track { background: repeating-linear-gradient(90deg, var(--line) 0 3px, var(--stripe) 3px 9px); }
+.q-quad { color: var(--quad); }
+.q-quad small { color: color-mix(in srgb, var(--quad) 75%, var(--bg)); }
+.clip-game-line { color: var(--sub-text); }
+.mu-won .mu-name, .detail-name.mu-won-name { color: var(--gold); }
+.view-recap, .who-am-i a, button.link.small, .link.inline, .an-time, button.link.an-time { color: var(--link); }
+.view-recap:hover { color: var(--link-hover); }
+.tl-bar .clip-toggle, .tl-bar .save-clip, .text-link.clip-game-btn { color: var(--act); }
+.tl-bar .clip-toggle:hover, .tl-bar .save-clip:hover, .text-link.clip-game-btn:hover { color: var(--act-hover); }
+.mp-menu, .share-menu, .clip-toast, .link-toast { box-shadow: 0 8px 30px var(--shadow); }
+.lib h3, .recap-view h3 { color: var(--section); }
+
+/* ---- Arena: the same layout, a deep indigo instead of grey, brighter accents ---- */
+html[data-theme=arena] {
+  --bg: #0e0f1d; --panel: #171a33; --line: #272b4d; --text: #eef0ff; --muted: #9da3cc;
+  --accent: #ff4f5e; --act: #ff7a85; --act-hover: #ffa3ab; --link: #8db5ff; --link-hover: #b5cfff;
+  --gold: #ffd34d; --now: #35d07f; --viz: #7d8bff; --viz-track: #232748; --viz-dim: #3c4590;
+  --side-bg: #12142a; --sunk: #08091a; --chip-bg: #22264a; --stripe: #20244a; --quad: #5f669c; --sub-text: #c8cbf0;
+}
+
+/* ---- Sections: today's dark, but each tab has its own colour (tab line, headings, values) ---- */
+html[data-theme=sections] { --sessions-c: #ff6b5e; --stats-c: #6aa7ff; --find-c: #3fd08a; --people-c: #c49bff; --storage-c: #f2b84b; }
+html[data-theme=sections] #homeTabSessions[aria-current=page] { border-bottom-color: var(--sessions-c); color: var(--sessions-c); }
+html[data-theme=sections] #homeTabStats[aria-current=page] { border-bottom-color: var(--stats-c); color: var(--stats-c); }
+html[data-theme=sections] #homeTabFind[aria-current=page] { border-bottom-color: var(--find-c); color: var(--find-c); }
+html[data-theme=sections] #homeTabStorage[aria-current=page] { border-bottom-color: var(--storage-c); color: var(--storage-c); }
+html[data-theme=sections] #homeTabPeople[aria-current=page] { border-bottom-color: var(--people-c); color: var(--people-c); }
+html[data-theme=sections] #statsPane { --section: var(--stats-c); --viz: var(--stats-c); }
+html[data-theme=sections] #statsPane .stat-value { color: var(--stats-c); }
+html[data-theme=sections] #findPane { --section: var(--find-c); }
+html[data-theme=sections] #findPane .chip.on { border-bottom-color: var(--find-c); }
+html[data-theme=sections] #sessionsPane .sl-top strong { color: var(--text); }
+html[data-theme=sections] #sessionsPane .session-list li a:hover { background: color-mix(in srgb, var(--sessions-c) 7%, transparent); }
+html[data-theme=sections] .recap-view { --section: #ffb44a; }
+
+/* ---- Light mode: warm paper, ink text; the video area stays black ---- */
+html[data-theme=light] {
+  color-scheme: light;
+  --bg: #f7f6f2; --panel: #ffffff; --line: #e2e0d8; --text: #16171b; --muted: #6a6e78;
+  --accent: #d8322b; --accent-text: #fff; --act: #d8322b; --act-hover: #a8211b; --link: #1d5fd6; --link-hover: #0f45a8;
+  --gold: #a87100; --now: #1f9d48; --ok: #1f9d48; --hover: rgb(0 0 0 / .035);
+  --viz: #3b7be0; --viz-track: #e8e6df; --viz-dim: #a9c3ee;
+  --side-bg: #f0eee8; --sunk: #dcdad2; --chip-bg: #e8e6df; --stripe: #ebe9e2; --quad: #9a9ea8; --sub-text: #3d4049;
+  --shadow: rgb(0 0 0 / .14);
+}
+html[data-theme=light] .stage { background: #000; }
+html[data-theme=light] .game-row.now .game-num { color: #fff; }
+html[data-theme=light] .mu-won .mu-name { color: var(--gold); }
+html[data-theme=light] .icon-btn:hover, html[data-theme=light] .clip-share:hover, html[data-theme=light] .ico:hover { background: var(--line); }
+html[data-theme=light] .tl-playhead { background: #16171b; }
+html[data-theme=light] .recap-cell.U, html[data-theme=light] .recap-grid .recap-cell.icon.L { border-color: #c9c6bc; }
+html[data-theme=light] .recap-cell.A { border-color: #d6d3c9; }
+html[data-theme=light] .char-icon, html[data-theme=light] .char-ic { filter: drop-shadow(0 0 1px rgb(0 0 0 / .35)); }
+html[data-theme=light] .admin-tag { color: #fff; }
+html[data-theme=light] .rt-n { text-shadow: 0 1px 2px #0006; }
+html[data-theme=light] .cc-dot, html[data-theme=light] .q-dot { background-color: #fff; }
+
+/* More hard-coded colours through variables */
+:root { --rest: #3a4150; --label-bg: #111318cc; }
+.q-name { background: var(--label-bg); }
+.side-handle { background: var(--panel) !important; }
+html[data-theme=arena] { --rest: #343a68; --label-bg: #0e0f1dcc; }
+html[data-theme=light] { --rest: #cfccc2; --label-bg: #f7f6f2e0; }
+html[data-theme=light] .rt-rest, html[data-theme=light] .rt-n { color: #fff; }
+html[data-theme=light] .side-handle { border: 1px solid var(--line); }
+html[data-theme=light] { --lost: #b9b6ac; --no-winner: #e2dfd6; }
+html[data-theme=arena] { --lost: #3e4475; --no-winner: #262a4c; }

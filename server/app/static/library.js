@@ -234,6 +234,11 @@ function renderStatsWith(f) {
   const bounds = dateBounds(q);
   const facets = fun ? funFacets(q, bounds) : sweatFacets(q, bounds);
 
+  // Fun / Sweat (Pro): two words at the end of the filter row, like the session page's tabs
+  const viewSwitch = !library.admin ? [] : [el("span", { className: "seg view-seg", role: "group", "aria-label": "Stats view" },
+    el("button", { className: fun ? "on" : "", textContent: "Fun", "aria-pressed": String(fun), onclick: () => change({ view: "fun" }) }),
+    el("button", { className: fun ? "" : "on", textContent: "Sweat", title: "Win rates. Only Pros see this.",
+      "aria-pressed": String(!fun), onclick: () => change({ view: "sweat" }) }))];
   const filters = el("div", { className: "lib-filters card" },
     el("div", { className: "lib-selects" },
       multiPick("Player", q.P, facets.players, change, "Everyone"),
@@ -247,20 +252,21 @@ function renderStatsWith(f) {
         textContent: "🎲 Combine Random",
         title: f.rnd ? "Random picks count as one \"Random\" character. Tap to count what Random gave them instead."
           : "Random picks count as what Random gave them. Tap to count them all as one \"Random\" character.",
-        onclick: () => change({ rnd: f.rnd ? "" : "1", mc: "", xmc: "", vc: "", xvc: "" }) })] : [])));
+        onclick: () => change({ rnd: f.rnd ? "" : "1", mc: "", xmc: "", vc: "", xvc: "" }) })] : []),
+      ...viewSwitch));
 
   const filtered = ["p", "xp", "mc", "xmc", "vs", "xvs", "vc", "xvc", "mode", "xmode", "from", "to"].some((k) => f[k]) || f.range !== "all";
   const head = el("div", { className: "row-between" },
     el("span", { className: "stats-title" },
       ...(history.state?.statsDepth > 0 ? [el("button", { className: "back-btn", textContent: "← Back",
         title: "Undo the last filter change", onclick: () => history.back() })] : []),
-      el("h2", { textContent: q.P.single ? `${q.P.single}'s stats` : "Stats" })),
+      ...(q.P.single ? [el("h2", { textContent: `${q.P.single}'s stats` })] : [])),
     el("span", { className: "stats-actions" },
+
       ...(filtered ? [el("button", { textContent: "Reset", title: "Clear every filter",
         onclick: () => change(Object.fromEntries(["p", "xp", "mc", "xmc", "vs", "xvs", "vc", "xvc", "mode", "xmode", "from", "to"]
-          .map((k) => [k, ""]).concat([["range", "all"]]))) })] : []),
-      refreshButton(renderStats)));
-  const foot = !library.admin ? null : el("div", { className: "mode-foot" },
+          .map((k) => [k, ""]).concat([["range", "all"]]))) })] : [])));
+  const foot = null && el("div", { className: "mode-foot" },
     el("div", { className: "seg", role: "group", "aria-label": "Stats view" },
       el("button", { className: fun ? "on" : "", textContent: "🎉 Fun mode", "aria-pressed": String(fun), onclick: () => change({ view: "fun" }) }),
       el("button", { className: fun ? "" : "on", textContent: "💪 Sweat mode", "aria-pressed": String(!fun), onclick: () => change({ view: "sweat" }) })),
@@ -543,7 +549,7 @@ function charChart(q, bounds, change) {
   const xAxis = el("div", { className: "cc-x" }, ...[1, 5, 10, 20, 50, 100, 200, 500].filter((g) => g <= maxG)
     .map((g) => { const t = el("span", { textContent: String(g) }); t.style.left = X(sx(g)); return t; }));
   section.append(el("div", { className: "cc-wrap" }, yAxis, plot, el("span"), xAxis),
-    el("p", { className: "muted small", textContent: "Games played → · Faded icons have fewer than 5 games with a winner. Hover (or tap) an icon for its numbers; click it (or tap again) to see only that character." }));
+    el("p", { className: "axis-x", textContent: "Games played →" }));
   return section;
 }
 
@@ -567,7 +573,7 @@ function leaderboard(f, bounds, change, players) {
   if (!rows.length) return [noGames()];
   return [el("section", { className: "card lib-section" },
     el("h3", { textContent: "Players" }),
-    ...(touch.matches ? [] : [el("p", { className: "muted small", textContent: "Pick one to see their characters, matchups and trend." })]),
+
     winRateBars(rows.map((r) => ({ label: r.name, sub: r.main ? `mostly ${r.main}` : "", t: r.t, onclick: openPlayer(change, r.name) })), f, "things"))];
 }
 
@@ -927,7 +933,7 @@ function funPlayers(q, entries, change, countSeg) {
         value: String(r.games), unit: " games" };
     }
     return { segs: [[r.kos, "var(--viz)", ""]], value: String(r.kos), unit: " KOs" };
-  }, max, q.P.single || touch.matches ? "" : "Tap a player to see only their games."));
+  }, max, ""));
   return section;
 }
 
@@ -950,7 +956,8 @@ function funCharacters(q, entries, change, countSeg) {
     const parts = [...byPlayer].map(([name, l]) => ({ name, n: countOf(l, what) })).filter((x) => x.n)
       .sort((a, b) => (a.name === "Others") - (b.name === "Others") || b.n - a.n);
     return { label: char, total: countOf(list, what), parts,
-      sub: q.P.single ? "" : parts.filter((x) => x.name !== "Others").map((x) => x.name).join(", "), onclick: () => change(onlyThis("mc", char)) };
+      subLinks: q.P.single ? null : parts.map((x) => [x.name === "Others" ? "others" : x.name, null, x.name === "Others" ? OTHERS_COLOR : playerColor(x.name)]),
+      onclick: () => change(onlyThis("mc", char)) };
   }).filter((r) => r.total).sort((a, b) => b.total - a.total || a.label.localeCompare(b.label));
 
   const section = el("section", { className: "card lib-section" },
@@ -959,15 +966,13 @@ function funCharacters(q, entries, change, countSeg) {
     section.append(el("p", { className: "muted small", textContent: what === "kos" ? "KOs aren't tracked yet." : "No characters set in these games." }));
     return section;
   }
-  const names = [...new Set(rows.flatMap((r) => r.parts.map((x) => x.name)))];
-  names.sort((a, b) => (a === "Others") - (b === "Others") || PLAYER_COLORS.indexOf(playerColor(a)) - PLAYER_COLORS.indexOf(playerColor(b)));
-  if (names.length > 1) section.append(legend(names.map((n) => [n, n === "Others" ? OTHERS_COLOR : playerColor(n)])));
+
   const unit = { games: " games", kos: " KOs" }[what];
   const max = Math.max(1, ...rows.map((r) => r.total));
   section.append(barList(rows, (r) => ({
     segs: r.parts.map((x) => [x.n, x.name === "Others" ? OTHERS_COLOR : playerColor(x.name), `${x.name}: ${x.n}${unit}`]),
     value: String(r.total), unit,
-  }), max, "Tap a character to see only their games."));
+  }), max, ""));
   return section;
 }
 
@@ -1054,7 +1059,7 @@ function rosterChart(ps, q, change) {
     const restN = rest.reduce((s, [, n]) => s + n, 0);
     const color = playerColor(p.name);
     const segs = [...top.map(([c, n], i) => ({ c, n, bg: color, op: TOP_SHADES[i] })),
-      ...(restN ? [{ c: "", n: restN, bg: "#3a4150", op: 1, rest: rest.length }] : [])];
+      ...(restN ? [{ c: "", n: restN, bg: "var(--rest, #3a4150)", op: 1, rest: rest.length }] : [])];
     const share = (n) => `${Math.round((100 * n) / p.games)}%`;
     const bar = el("span", { className: "rt-bar" }, ...segs.map((sg) => {
       const w = (sg.n / (pct ? p.games : max)) * 100;
@@ -1216,8 +1221,12 @@ function barList(rows, describe, max, hint, limit = 10) {
       const tip = [r.label, ...d.segs.map(([, , t]) => t).filter(Boolean)].join(" · ");
       return el(r.onclick ? "button" : "div", { className: "wr-row", title: tip, ...(r.onclick ? { onclick: r.onclick } : {}) },
         el("span", { className: "wr-label" }, r.href ? el("a", { className: "wr-link", href: r.href, textContent: r.label }) : el("span", { textContent: r.label }),
-          ...(r.subLinks ? [el("span", { className: "muted small wr-sub" }, ...r.subLinks.flatMap(([t, h], i) =>
-            [...(i ? [", "] : []), h ? el("a", { className: "wr-link", href: h, textContent: t }) : t]))]
+          // Names under a bar can carry their bar colour (3rd item), so no legend is needed
+          ...(r.subLinks ? [el("span", { className: "muted small wr-sub" }, ...r.subLinks.flatMap(([t, h, c], i) => {
+            const n = h ? el("a", { className: "wr-link", href: h, textContent: t }) : el("span", { textContent: t });
+            if (c) { n.style.color = c; n.classList.add("tinted"); }
+            return [...(i ? [", "] : []), n];
+          }))]
             : r.sub ? [el("span", { className: "muted small wr-sub", textContent: r.sub })] : [])),
         track,
         el("span", { className: "wr-val" }, el("strong", { textContent: d.value }), el("span", { className: "muted small", textContent: d.unit })));
@@ -1283,7 +1292,7 @@ function libGameRow(g, result, name) {
     el("a", { href: sessionLink(g.session_id, g.start ?? g.end), className: "lib-game" },
       el("span", { className: "lib-game-top" },
         ...(badge ? [badge] : []),
-        el("strong", { textContent: matchupText(meFirst(g, name)) || "No players yet" })),
+        matchup(meFirst(g, name))),
       el("span", { className: "muted small",
         textContent: [dateText(g.played_at), g.session_title, g.label, g.clip_ids.length ? `${g.clip_ids.length} clip${g.clip_ids.length > 1 ? "s" : ""}` : ""]
           .filter(Boolean).join(" · ") })));
@@ -1357,7 +1366,7 @@ function renderFind(focus = false) {
   search.oninput = () => change({ q: search.value }, true);
 
   const extra = f.vs || f.vc
-    ? [el("button", { className: "chip on", title: "Clear", textContent: `vs ${[f.vs, f.vc].filter(Boolean).join(" as ")} ✕`,
+    ? [el("button", { className: "act", title: "Clear", textContent: `vs ${[f.vs, f.vc].filter(Boolean).join(" as ")} ✕`,
       onclick: () => change({ vs: "", vc: "" }) })]
     : [];
   const facets = findFacets(f, bounds);
@@ -1372,8 +1381,7 @@ function renderFind(focus = false) {
 
   const showChips = el("div", { className: "chips" });
   const results = el("div", { className: "lib-results" });
-  pane.replaceChildren(el("div", { className: "row-between" }, el("h2", { textContent: "Find" }), refreshButton(() => renderFind())),
-    filters, showChips, results);
+  pane.replaceChildren(filters, showChips, results);
   if (focus && f.q) search.focus();
   if (pickFocus) pane.querySelector(`[data-pick="${CSS.escape(pickFocus)}"]`)?.focus();
 
@@ -1387,8 +1395,9 @@ function renderFind(focus = false) {
       if (needsGame ? !(g && findGameMatches(g, f, bounds)) : !inDates(c.played_at, bounds)) return false;
       return textMatches(words, c.title, c.session_title, ...(g ? gameText(g) : []));
     });
-    showChips.replaceChildren(...[["clips", `Clips (${clips.length})`], ["games", `Games (${games.length})`]].map(([key, label]) =>
-      el("button", { className: `chip${f.show === key ? " on" : ""}`, textContent: label, onclick: () => change({ show: key }, true) })));
+    showChips.replaceChildren(...[["clips", "Clips", clips.length], ["games", "Games", games.length]].map(([key, label, n]) =>
+      el("button", { className: `chip${f.show === key ? " on" : ""}`, onclick: () => change({ show: key }, true) },
+        label, el("span", { className: "chip-n", textContent: String(n) }))));
 
     const list = f.show === "games" ? games : clips;
     if (!list.length) {
@@ -1412,19 +1421,36 @@ function renderFind(focus = false) {
 function libClipCard(c) {
   const g = libClipGame(c);
   const open = sessionLink(c.session_id, c.start);
-  const thumb = el("a", { className: "clip-thumb", href: open, title: "Open in its session", "aria-label": `Open ${c.title} in its session` },
+  const thumb = el("a", { className: "clip-thumb", href: c.share_url, target: "_blank", rel: "noopener", title: "Watch", "aria-label": `Watch ${c.title}` },
     ...(c.thumb_url ? [el("img", { src: c.thumb_url, alt: "", loading: "lazy" })] : []),
     el("span", { className: "thumb-play", "aria-hidden": "true", textContent: "▶" }),
     el("span", { className: "thumb-len", textContent: fmt(c.duration, false) }));
+  const shareBtn = el("button", { className: "clip-share", title: "Share", "aria-label": "Share", "aria-haspopup": "menu" });
+  shareBtn.innerHTML = SHARE_ICON;
+  shareBtn.onclick = (e) => {
+    e.stopPropagation();
+    const was = document.querySelector(".clip-actions .share-menu");
+    was?.remove();
+    if (was?.dataset.clip === c.id) return;
+    const url = new URL(c.share_url, location.origin).href;
+    const copy = el("button", { textContent: "Copy link" });
+    copy.onclick = async () => {
+      try { await navigator.clipboard.writeText(url); copy.textContent = "Link copied ✓"; } catch { prompt("Copy this link:", url); }
+      setTimeout(() => menu.remove(), 900);
+    };
+    const menu = el("div", { className: "share-menu", role: "menu" }, copy,
+      el("a", { href: c.download_url, textContent: "Download", onclick: () => menu.remove() }),
+      el("a", { href: open, textContent: "Open in session" }));
+    menu.dataset.clip = c.id;
+    shareBtn.after(menu);
+    menu.style.left = `${shareBtn.offsetLeft}px`;
+  };
   return el("li", { className: "clip-card" },
     thumb,
     el("div", { className: "clip-info" },
-      el("strong", { textContent: c.title },
-        ...(c.public ? [el("span", { className: "badge-public", textContent: "Public" })] : [])),
-      ...(g && matchupText(g) ? [el("span", { className: "small clip-game-line", textContent: matchupText(g) })] : []),
-      el("span", { className: "muted small", textContent: [dateText(c.played_at || c.created_at), c.session_title, g?.label].filter(Boolean).join(" · ") }),
-      el("span", { className: "clip-actions" },
-        el("a", { href: c.share_url, target: "_blank", rel: "noopener", className: "small", textContent: "Watch" }),
-        el("a", { href: open, className: "small", textContent: "Open in session" }),
-        el("a", { href: c.download_url, className: "small", textContent: "Download" }))));
+      el("a", { href: open, className: "clip-title" }, el("strong", { textContent: c.title })),
+      ...(g && g.players?.length ? [el("span", { className: "small clip-game-line" }, matchup(g))] : []),
+      el("span", { className: "muted small", textContent: [c.session_title, g?.label, c.by_name && `clipped by ${c.by_name}`].filter(Boolean).join(" · ") }),
+      el("span", { className: "clip-actions" }, shareBtn,
+        ...(c.public ? [el("span", { className: "muted small", textContent: "Public" })] : []))));
 }

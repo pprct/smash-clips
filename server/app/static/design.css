@@ -1,0 +1,170 @@
+/* Site-wide design pass (Dec 18): the rest of the site in the session page's style.
+   Loaded after style.css. The rules, in short:
+   1. Flat, not nested: rows with a hairline between them, sections with a hairline on top.
+      No panels inside panels, no card around every item.
+   2. No pill buttons. Actions are words in an action colour (✂ Clip, View recap) or a small
+      round icon (share, edit, delete, refresh). Choices are text toggles, like the tabs.
+   3. Square: small radii (4-6px) on the few things that still have a box.
+   4. Pictures over words when they say the same thing (character icons, gold winner name).
+   5. Colour means something: red = make/act, blue = go somewhere, gold = winner, green = now.
+   6. No helper text a glance makes obvious. Label axes, not paragraphs.
+   7. One height and one text size per row; nothing jumps when a mode changes.
+   8. One good default instead of options (newest first). */
+
+:root {
+  --radius: 6px;
+  --link: #7fb4ff;
+  --link-hover: #a9ccff;
+  --act: #ff8f88;      /* red action words: Clip, Save clip, Make invite link */
+  --act-hover: #ffb3ae;
+  --gold: #f2c94c;     /* the winner */
+  --now: #3fb950;      /* the game playing now */
+  --hover: rgb(255 255 255 / .04);
+}
+a { color: var(--link); }
+
+/* ---- 1. Flat: no panels, hairlines instead ---- */
+.card, .lib-section, .stat-tile, .lib-filters.card, .ctl-row.card, .recap-card {
+  background: none; border: none; border-radius: 0; box-shadow: none;
+}
+.lib-section, .recap-view .card { border-top: 1px solid var(--line); padding: 20px 0 8px; margin: 8px 0 0; }
+.lib h3, .recap-card h3, .recap-view h3 { font-size: 15px; font-weight: 700; letter-spacing: .01em; margin: 0 0 10px; }
+.lib-filters.card { padding: 0; margin: 4px 0 12px; }
+
+/* ---- 2. No pills: toggles are words, the chosen one bright and underlined ---- */
+.seg, .segmented { background: none; border: none; padding: 0; gap: 14px; border-radius: 0; }
+.seg button, .segmented button, .segmented button:first-child, .segmented button:last-child {
+  background: none; border: none; border-radius: 0; min-height: 0; padding: 2px 0;
+  color: var(--muted); font-size: 14px; font-weight: 600; border-bottom: 2px solid transparent;
+}
+.seg button:hover, .segmented button:hover { color: var(--text); }
+.seg button.on, .segmented button.on { background: none; color: var(--text); border-bottom-color: var(--text); }
+.seg-label { font-size: 13px; }
+.ctl-row { padding: 0; gap: 10px 28px; }
+
+/* Chips (Find's Clips / Games) become tabs, like the session page's side tabs */
+.lib .chips { gap: 4px; border-bottom: 1px solid var(--line); padding: 0; margin: 8px 0 4px; }
+.lib .chip { background: none; border: none; border-bottom: 2px solid transparent; border-radius: 0;
+  color: var(--muted); font-weight: 600; font-size: 16px; padding: 10px 14px; min-height: 0; }
+.lib .chip.on { background: none; color: var(--text); border-color: transparent; border-bottom-color: var(--accent); }
+.lib .chip-n { opacity: 1; color: var(--muted); font-weight: 500; font-size: 16px; }
+
+/* Plain buttons left over: square, quiet */
+button, input[type=text], input[type=password], input[type=number] { border-radius: var(--radius); }
+button.primary { border-radius: var(--radius); }
+
+/* Icon buttons: a circle that only shows on hover, like the share icon */
+.icon-btn, .clip-share, .ico {
+  background: none; border: none; padding: 0; min-height: 0; width: 32px; height: 32px; border-radius: 50%;
+  color: var(--muted); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; flex: none;
+}
+.icon-btn:hover, .clip-share:hover, .ico:hover { color: var(--text); background: var(--line); }
+.ico.danger:hover { color: #ff7b72; }
+
+/* Action words */
+.act { background: none; border: none; padding: 0; min-height: 0; color: var(--act); font-weight: 700; font-size: 15px; cursor: pointer; }
+.act:hover { color: var(--act-hover); }
+.act:disabled { opacity: .45; }
+.go { color: var(--link); font-weight: 600; text-decoration: none; }
+.go:hover { color: var(--link-hover); }
+
+/* Dropdowns (filters): text and a caret on a hairline, not boxes */
+.mp-value, .lib select, .lib-search, .lib input[type=date] {
+  background: none; border: none; border-bottom: 1px solid var(--line); border-radius: 0; padding-left: 0;
+}
+.mp-value { padding: 6px 22px 6px 0; min-height: 0; font-weight: 600; }
+.mp-value::after { right: 2px; }
+.mp-value.set { border-color: var(--line); color: var(--link); }
+.mp[open] .mp-value { border-color: var(--text); }
+.mp-menu { border-radius: var(--radius); }
+.lib-field { font-size: 12px; gap: 2px; }
+.lib-selects { gap: 10px 20px; }
+.lib-search { width: 100%; font-size: 16px; padding: 8px 0; }
+.rnd-toggle { background: none; border: none; border-radius: 0; padding: 6px 0; min-height: 0; color: var(--muted); font-weight: 600; }
+.rnd-toggle.on { background: none; color: var(--text); border-bottom: 2px solid var(--text); }
+
+/* ---- Sessions list: flat rows ---- */
+.session-list li a {
+  background: none; border: none; border-bottom: 1px solid var(--line); border-radius: 0; margin: 0; padding: 14px 4px;
+}
+.session-list li a:hover { background: var(--hover); border-color: var(--line); }
+.sl-top { display: flex; align-items: baseline; gap: 12px; }
+.sl-top strong { font-size: 17px; }
+.sl-meta { margin-left: auto; color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.session-players { color: var(--muted); font-size: 14px; margin-top: 2px; }
+.session-chars { gap: 2px; margin-top: 8px; }
+.char-icon { width: 26px; height: 26px; }
+.pane-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 16px 0 4px; min-height: 32px; }
+.pane-head h2 { margin: 0; font-size: 20px; }
+
+/* ---- Stats ---- */
+.stat-tiles { display: flex; flex-wrap: wrap; gap: 12px 40px; border-top: 1px solid var(--line); padding: 20px 0 12px; margin: 8px 0 0; }
+.stat-tile { padding: 0; }
+.stat-value { font-size: 28px; line-height: 1.1; }
+.stat-label { font-size: 12px; text-transform: none; }
+.mode-switch { display: inline-flex; gap: 14px; }
+.stats-title h2 { font-size: 20px; }
+
+/* ---- Find ---- */
+.lib-clips .clip-card, .lib-games .lib-game { background: none; border: none; border-bottom: 1px solid var(--line); border-radius: 0; margin: 0; }
+.lib-games .lib-game { padding: 12px 4px; }
+.lib-games .lib-game:hover { background: var(--hover); }
+.lib-clips { gap: 0; }
+
+/* ---- Storage / People: flat rows ---- */
+.admin-list > li { background: none; border: none; border-bottom: 1px solid var(--line); border-radius: 0; margin: 0; padding: 12px 4px; }
+.admin-list > li.me { border-color: var(--line); }
+.admin-main a { text-decoration: none; color: var(--text); font-weight: 600; }
+.admin-main a:hover { color: var(--link); }
+.admin-row { gap: 8px; }
+.row-tools { display: inline-flex; gap: 2px; align-items: center; }
+
+/* ---- Recap ---- */
+.recap-kicker { display: none; }
+.recap-title h2 { font-size: 28px; }
+.recap-pair { gap: 0 32px; }
+
+/* ---- 3. Square ---- */
+.stage { border-radius: 4px; }
+.mp-menu, .share-menu, .toast { border-radius: var(--radius); }
+.clip-thumb { border-radius: 4px; }
+.home-tabs { align-items: center; }
+.side-tabs .tabs-refresh { margin-left: auto; padding: 0; border: none; }
+
+/* People */
+#peoplePane .people-pro { border-color: var(--line); }
+.people-invite { display: flex; align-items: center; gap: 14px; }
+.people-invite input[type=text], #peoplePane .admin-row input[type=text] {
+  background: none; border: none; border-bottom: 1px solid var(--line); border-radius: 0; padding: 4px 0; min-height: 0; width: 150px;
+}
+.people-invite input[type=text]:focus, #peoplePane .admin-row input[type=text]:focus { outline: none; border-color: var(--text); }
+.people-level button:disabled { opacity: 1; cursor: default; }
+.pane-head .count { color: var(--muted); font-weight: 500; font-size: 16px; }
+.people-fresh { padding: 10px 0; border-top: 1px solid var(--line); }
+.sub-head { font-size: 15px; margin: 24px 0 4px; }
+#peoplePane .admin-list { border-top: 1px solid var(--line); }
+.lib-selects { display: flex; flex-wrap: wrap; align-items: flex-end; }
+.lib-selects > .mp, .lib-selects > .lib-field { flex: 1 1 140px; max-width: 220px; }
+.view-seg { margin-left: auto; align-self: flex-end; padding-bottom: 4px; }
+.view-seg button { font-size: 15px; }
+.stats-title:empty + .stats-actions:empty { display: none; }
+.clip-title { color: var(--text); text-decoration: none; }
+.clip-title:hover { color: var(--link); }
+.mp-value::after { font-size: 12px; }
+.ico.danger { color: var(--muted); border: none; }
+.ico.danger:hover:not(:disabled) { color: #ff7b72; background: var(--line); }
+.wr-sub .tinted { font-weight: 600; }
+.back, .recap-title .back { text-decoration: none; }
+.back:hover { text-decoration: underline; }
+
+/* Login: the name, then the ways in. No box around them. */
+.login-brand { font-size: 28px; font-weight: 800; margin: 0 0 20px; text-align: center; letter-spacing: -.01em; }
+.login-card { padding: 0; }
+.login-card button[type=submit] { background: none; border: none; color: var(--act); font-weight: 700; min-height: 0; padding: 10px 0; }
+.login-card button[type=submit]:hover { color: var(--act-hover); }
+.axis-x { font-size: 12px; color: var(--muted); text-align: center; margin: 4px 0 0; }
+@media (max-width: 600px) {
+  .side-tabs .tabs-refresh { display: none; }  /* phones: reload the page instead */
+  .home-tabs a { padding: 12px 9px; }
+  .home-tabs a:first-child { padding-left: 2px; }
+}

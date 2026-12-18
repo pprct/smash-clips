@@ -11,6 +11,9 @@
   <link rel="icon" href="/static/favicon-32.png?v=2" type="image/png" sizes="32x32">
   <link rel="apple-touch-icon" href="/static/apple-touch-icon.png?v=2">
   <link rel="stylesheet" href="/static/style.css?v=60">
+  <link rel="stylesheet" href="/static/design.css?v=1">
+  <link rel="stylesheet" href="/static/themes.css?v=1">
+  <script>try { document.documentElement.dataset.theme = localStorage.getItem("smashclips.theme") || ""; } catch (e) { /* default */ }</script>
 </head>
 <body>
   <header class="topbar">
@@ -32,13 +35,10 @@
       <a href="#/find" id="homeTabFind">Find</a>
       <a href="#/storage" id="homeTabStorage" hidden>Storage</a>
       <a href="#/people" id="homeTabPeople" hidden>People</a>
+      <button id="homeRefresh" class="ico tabs-refresh" type="button" title="Fetch the latest" aria-label="Refresh"></button>
     </nav>
 
     <section id="sessionsPane">
-      <div class="row-between">
-        <h2>Sessions</h2>
-        <button id="refreshBtn">Refresh</button>
-      </div>
       <ul id="sessionList" class="session-list"></ul>
       <p id="emptyList" class="muted" hidden>No sessions yet. Upload one with <code>uploader/upload.py</code>.</p>
     </section>
@@ -52,10 +52,7 @@
 
     <!-- Admin only: what's stored, rename / delete (storage.js) -->
     <section id="storagePane" hidden>
-      <div class="row-between">
-        <h2>Storage</h2>
-        <button id="storageRefresh">Refresh</button>
-      </div>
+      <button id="storageRefresh" hidden></button>
       <p id="storageTotals" class="muted"></p>
       <p id="storageErr" class="error" hidden></p>
       <ul id="storageSessions" class="admin-list"></ul>
@@ -176,12 +173,12 @@
   </main>
 
   <script src="/static/player.js?v=4"></script>
-  <script src="/static/games.js?v=35"></script>
-  <script src="/static/library.js?v=28"></script>
-  <script src="/static/recap.js?v=12"></script>
-  <script src="/static/storage.js?v=1"></script>
-  <script src="/static/people.js?v=2"></script>
+  <script src="/static/games.js?v=36"></script>
+  <script src="/static/library.js?v=29"></script>
+  <script src="/static/recap.js?v=13"></script>
+  <script src="/static/storage.js?v=2"></script>
+  <script src="/static/people.js?v=3"></script>
   <script src="/static/analysis.js?v=4"></script>
-  <script src="/static/app.js?v=37"></script>
+  <script src="/static/app.js?v=38"></script>
 </body>
 </html>

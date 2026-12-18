@@ -30,13 +30,17 @@ function playerPicker(value, roster, onPick) {
 // land in Pro mode straight away (no admin password needed).
 function levelSwitch(u, isMe) {
   const btn = (pro, label) => el("button", { type: "button", textContent: label,
-    className: `small-btn${u.pro === pro ? " on" : ""}`, "aria-pressed": String(u.pro === pro),
+    className: u.pro === pro ? "on" : "", "aria-pressed": String(u.pro === pro),
     disabled: u.pro === pro || (isMe && !pro),
     onclick: () => (pro || confirm(`Take Pro away from ${u.display || u.username}?`))
       && act(() => api(`/api/admin/users/${u.id}`, { method: "PATCH", body: JSON.stringify({ pro }) })) });
-  return el("span", { className: "segmented people-level", title: "Standard: edit games, make clips, analyze. Pro: also Sweat mode, Storage, People and deleting." },
+  return el("span", { className: "seg people-level", title: "Standard: edit games, make clips, analyze. Pro: also Sweat mode, Storage, People and deleting." },
     btn(false, "Standard"), btn(true, "Pro"));
 }
+
+const LOGOUT_ICON = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" ' +
+  'stroke-linejoin="round" aria-hidden="true"><path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/></svg>';
+const withClick = (b, f) => { b.onclick = f; return b; };
 
 function userRow(u, data) {
   const isMe = u.id === data.me;
@@ -44,22 +48,23 @@ function userRow(u, data) {
     el("div", { className: "admin-row" },
       u.avatar ? el("img", { className: "who-avatar", src: u.avatar, alt: "", width: 32, height: 32 }) : el("span"),
       el("div", { className: "admin-main" },
-        el("div", {}, u.display || u.username, ...(u.pro ? [" ", el("span", { className: "admin-tag", textContent: "Pro" })] : [])),
+        el("div", {}, u.display || u.username),
         el("div", { className: "muted small", textContent:
           [`@${u.username}`, u.joined && `joined ${when(u.joined)}`, u.last_login && `last login ${when(u.last_login)}`]
             .filter(Boolean).join(" · ") })),
       levelSwitch(u, isMe),
       playerPicker(u.player, data.roster, (player) => act(() =>
         api(`/api/admin/users/${u.id}`, { method: "PATCH", body: JSON.stringify({ player }) }))),
-      el("button", { className: "small-btn", textContent: "Log out", title: "End their logins on every device",
-        onclick: () => act(() => api(`/api/admin/users/${u.id}/logout`, { method: "POST" })) }),
-      ...(isMe ? [] : [el("button", { className: "danger small-btn", textContent: "Remove",
-        onclick: () => confirm(`Remove ${u.display || u.username}? They'd need a new invite to get back in.`)
-          && act(() => api(`/api/admin/users/${u.id}`, { method: "DELETE" })) })])));
+      el("span", { className: "row-tools" },
+        withClick(iconButton(LOGOUT_ICON, "Log them out on every device"),
+          () => act(() => api(`/api/admin/users/${u.id}/logout`, { method: "POST" }))),
+        isMe ? el("span", { className: "ico" }) : withClick(iconButton(TRASH_ICON, "Remove", "danger"),
+          () => confirm(`Remove ${u.display || u.username}? They'd need a new invite to get back in.`)
+            && act(() => api(`/api/admin/users/${u.id}`, { method: "DELETE" }))))));
 }
 
 function inviteRow(i) {
-  const btn = el("button", { className: "small-btn", textContent: "Copy link" });
+  const btn = el("button", { className: "go link", textContent: "Copy link" });
   btn.onclick = () => copy(i.link, btn);
   return el("li", {},
     el("div", { className: "admin-row" },
@@ -76,13 +81,10 @@ function inviteForm(data) {
   const player = playerPicker("", data.roster, () => {});
   // Pro is just one account (Sam's). Offered only until that account exists.
   const pro = el("input", { type: "checkbox" });
-  const form = el("form", { className: "card people-invite" },
-    el("h3", { textContent: "Invite someone" }),
-    el("p", { className: "muted small", textContent:
-      "Makes a link to send them (Discord DM is fine). It works once, for 7 days. They log in with Discord and get Standard access: edit games, make clips, analyze." }),
-    el("div", { className: "chips" }, player,
-      ...(data.pro_taken ? [] : [el("label", { className: "small" }, pro, " Give this account Pro")]),
-      el("button", { type: "submit", className: "primary", textContent: "Make invite link" })));
+  const form = el("form", { className: "people-invite", title: "A link that works once, for 7 days. They log in with Discord and get Standard." },
+    player,
+    ...(data.pro_taken ? [] : [el("label", { className: "small" }, pro, " Pro")]),
+    el("button", { type: "submit", className: "act", textContent: "+ Invite" }));
   form.onsubmit = (e) => {
     e.preventDefault();
     act(async () => {
@@ -101,27 +103,19 @@ async function load() {
   try { data = await api("/api/admin/people"); }
   catch (err) { pane.replaceChildren(el("p", { className: "error", textContent: err.message })); return; }
   const fresh = lastLink;
-  const freshBtn = el("button", { className: "small-btn", textContent: "Copy" });
+  const freshBtn = el("button", { className: "act", textContent: "Copy" });
   freshBtn.onclick = () => copy(fresh, freshBtn);
   pane.replaceChildren(
-    el("div", { className: "row-between" }, el("h2", { textContent: "People" })),
-    el("p", { className: "muted small", textContent:
-      "Pro: Sweat mode, Storage, People and deleting. Standard: edit games, make clips, analyze. Anyone with the shared password can watch and filter but can't change anything." }),
+    el("div", { className: "pane-head" }, el("h2", {}, "People ", el("span", { className: "count", textContent: String(data.users.length) })), inviteForm(data)),
     ...(data.discord ? [] : [el("p", { className: "error", textContent:
       "Discord login isn't set up on the server yet (DISCORD_CLIENT_ID and DISCORD_CLIENT_SECRET)." })]),
     el("p", { id: "peopleErr", className: "error", hidden: true }),
     el("datalist", { id: "peopleRoster" }, ...data.roster.map((n) => el("option", { value: n }))),
-    ...(fresh ? [el("div", { className: "card people-fresh" },
-      el("div", { className: "small", textContent: "New invite link:" }),
+    ...(fresh ? [el("div", { className: "people-fresh" },
       el("code", { textContent: fresh }), freshBtn)] : []),
-    inviteForm(data),
-    el("h3", { textContent: `Accounts (${data.users.length})` }),
-    el("p", { className: "small" }, el("span", { className: "admin-tag", textContent: "Pro" }), " ",
-      data.users.filter((u) => u.pro).map((u) => u.player || u.display || u.username).join(", ")
-        || "Nobody has Pro on a Discord account yet. Switch yours to Pro below."),
     data.users.length ? el("ul", { className: "admin-list" }, ...data.users.map((u) => userRow(u, data)))
       : el("p", { className: "muted", textContent: "Nobody yet. Make an invite link for yourself first (tick \"This is me\")." }),
-    ...(data.invites.length ? [el("h3", { textContent: "Waiting invites" }),
+    ...(data.invites.length ? [el("h3", { className: "sub-head", textContent: "Waiting invites" }),
       el("ul", { className: "admin-list" }, ...data.invites.map(inviteRow))] : []));
 }
 

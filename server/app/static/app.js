@@ -102,19 +102,38 @@ function sessionWho(s) {
 async function showList(refresh = false) {
   const sessions = await api(`/api/sessions${refresh ? "?refresh=1" : ""}`);
   const list = $("sessionList");
-  list.replaceChildren(...sessions.map((s) => el("li", {},
-    el("a", { href: `#/s/${s.id}` },
-      el("strong", { textContent: s.title }),
-      el("span", { className: "muted", textContent:
-        ` ${new Date(s.recorded_at).toLocaleDateString()}` +
-        (s.games ? ` · ${s.games} game${s.games > 1 ? "s" : ""}` : "") +
-        ` · ${fmt(s.duration, false)}` +
-        (s.webcam_count ? ` · ${s.webcam_count} webcam${s.webcam_count > 1 ? "s" : ""}` : "") }),
-      ...sessionWho(s),
-    ))));
+  // Flat rows: the title, and on the right how many games and how long. The upload date only
+  // when the title doesn't already say when it was.
+  list.replaceChildren(...sessions.map((s) => {
+    const day = new Date(s.recorded_at);
+    const dated = /\b20\d\d\b/.test(s.title);
+    return el("li", {},
+      el("a", { href: `#/s/${s.id}` },
+        el("div", { className: "sl-top" },
+          el("strong", { textContent: s.title }),
+          ...(dated ? [] : [el("span", { className: "muted small", textContent: day.toLocaleDateString(undefined, { month: "short", day: "numeric" }) })]),
+          el("span", { className: "sl-meta", textContent:
+            [s.games ? `${s.games} game${s.games > 1 ? "s" : ""}` : "", fmt(s.duration, false)].filter(Boolean).join(" · ") })),
+        ...sessionWho(s)));
+  }));
   $("emptyList").hidden = sessions.length > 0;
 }
-$("refreshBtn").onclick = () => showList(true);
+// One refresh icon at the end of the tabs, for whichever tab is open.
+const REFRESH_ICON = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" ' +
+  'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>';
+$("homeRefresh").innerHTML = REFRESH_ICON;
+$("homeRefresh").onclick = async () => {
+  const b = $("homeRefresh");
+  b.disabled = true;
+  try {
+    if (!$("sessionsPane").hidden) await showList(true);
+    else if (!$("storagePane").hidden) $("storageRefresh").click();
+    else if (!$("statsPane").hidden || !$("findPane").hidden) {
+      await loadLibrary(true);
+      if (!$("statsPane").hidden) renderStats(); else showFind();
+    }
+  } finally { b.disabled = false; }
+};
 
 // ---------- one session ----------
 async function openSession(id, jumpTo = null) {
@@ -175,6 +194,17 @@ $("tabClips").onclick = () => showTab("clips");
 $("tabGames").onclick = () => showTab("games");
 $("tabPlayers").onclick = () => showTab("players");
 $("npPrev").onclick = () => jumpGame(-1);
+// Small round icon buttons (rename, delete), like the share icon on the session page.
+const EDIT_ICON = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" ' +
+'stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/></svg>';
+const TRASH_ICON = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" ' +
+'stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>';
+function iconButton(svg, label, extra = "") {
+const b = el("button", { className: `ico${extra ? ` ${extra}` : ""}`, type: "button", title: label, "aria-label": label });
+b.innerHTML = svg;
+return b;
+}
+
 const SHARE_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" ' +
   'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 5l7 6-7 6v-3.5c-5 0-8.5 1.5-11 5 1-5 4-9.5 11-10.5z"/></svg>';
 // Share links: /s/<id> and /s/<id>/<game number> show a preview (title, players, a still) in chats.
@@ -885,14 +915,16 @@ function clipCard(c, isNew) {
   };
 
   const found = gameForClip(c);
-  const gameLine = found ? `${gameName(found.game)}${matchupText(found.game) ? ` · ${matchupText(found.game)}` : ""}` : "";
+  // The game, then who played with character icons and the winner in gold (as in the Games tab)
+  const gameLine = found ? el("span", { className: "small clip-game-line" }, el("span", { className: "muted", textContent: gameName(found.game) }),
+    ...(found.game.players?.length ? [matchup(found.game)] : [])) : null;
   return el("li", { className: `clip-card${isNew ? " new" : ""}` },
     thumb,
     el("div", { className: "clip-info" },
       el("strong", { textContent: c.title },
         ...(done ? [el("span", { className: "badge-analyzed", title: `${done.title}: ${done.entries} entr${done.entries === 1 ? "y" : "ies"}${done.private ? " (private)" : ""}`,
           textContent: `${done.private ? "🔒 " : ""}Analyzed${done.entries ? ` · ${done.entries}` : ""}` })] : [])),
-      ...(gameLine ? [el("span", { className: "small clip-game-line", textContent: gameLine })] : []),
+      ...(gameLine ? [gameLine] : []),
       el("span", { className: "muted small", textContent: [fmt(c.start, false), c.by_name && `clipped by ${c.by_name}`, ago(c.created_at)].filter(Boolean).join(" · ") }),
       el("span", { className: "clip-actions" }, shareBtn, privLabel)));
 }

@@ -107,7 +107,7 @@ let recapAllCombos = false;    // New character combinations: show them all
 // A player as the recap shows them: with Combine Random on, a Random pick is the "Random" character.
 const shownPlayer = (p) => (recapRnd && p.random && p.character ? { ...p, character: RANDOM, got: p.character } : p);
 const sessionHasRandom = () => gameList().some((g) => (g.players || []).some((p) => p.random && p.character));
-const WON = "var(--viz)", LOST = "#4a5163", NO_WINNER = "#2b303c";
+const WON = "var(--viz)", LOST = "var(--lost, #4a5163)", NO_WINNER = "var(--no-winner, #2b303c)";
 
 function card(title, ...children) {
   return el("section", { className: "card recap-card" }, ...(title ? [el("h3", { textContent: title })] : []), ...children);
@@ -167,7 +167,7 @@ function recapCharacters(d) {
   const rows = [...byChar].map(([char, m]) => {
     const parts = [...m].filter(([, n]) => n).sort((a, b) => b[1] - a[1]);
     return { label: char, total: parts.reduce((s, [, n]) => s + n, 0), parts, href: charStatsLink(char),
-      subLinks: parts.map(([n]) => [n, n === "Others" ? null : charStatsLink(char, n)]) };
+      subLinks: parts.map(([n]) => [n, n === "Others" ? null : charStatsLink(char, n), color(n)]) };
   }).filter((r) => r.total).sort((a, b) => b.total - a.total || a.label.localeCompare(b.label));
   const unit = kos ? " KOs" : " games";
   const head = el("div", { className: "row-between wrap" }, el("h3", { textContent: "Characters played" }),
@@ -177,8 +177,7 @@ function recapCharacters(d) {
     box.append(el("p", { className: "muted small", textContent: kos ? "No KOs read for these games yet." : "No characters set in these games." }));
     return box;
   }
-  const names = d.players.map((p) => p.name).filter((n) => rows.some((r) => r.parts.some(([x]) => x === n)));
-  if (names.length > 1) box.append(legend(names.map((n) => [n, color(n)])));
+
   box.append(barList(rows, (r) => ({ segs: r.parts.map(([n, k]) => [k, color(n), `${n}: ${k}${unit}`, n === "Others" ? null : charStatsLink(r.label, n)]), value: String(r.total), unit }),
     Math.max(1, ...rows.map((r) => r.total)), "", 10));
   return box;
